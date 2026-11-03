@@ -80,6 +80,15 @@ private struct MenuBarMenu: View {
             Divider()
         }
 
+        // Hands-free is the chosen mode but off: Apple's on-device speech model is missing or
+        // failing, and there is no server fallback. Settings → Dictation says how to fix it.
+        if let block = dictation.handsFreeBlock {
+            Button(block.menuTitle) {
+                SettingsWindow.show(tab: .dictation, appDelegate: appDelegate)
+            }
+            Divider()
+        }
+
         Button("Settings…") {
             SettingsWindow.show(tab: SettingsWindow.preferredTab(for: appDelegate),
                                 appDelegate: appDelegate)
@@ -127,7 +136,8 @@ private struct MenuBarMenu: View {
 /// The menu-bar icon. Shows an hourglass while a model is still loading (most visible on the
 /// very first launch), a speaker while a dictated turn is armed to be spoken (the will-speak
 /// indicator), a slashed speaker while spoken replies are muted, an exclamation badge when a
-/// required permission is missing, and the waveform otherwise. The badge is the only permission signal visible with the window closed.
+/// required permission is missing or hands-free is off for want of Apple's on-device speech
+/// model, and the waveform otherwise. The badge is the only such signal visible with the window closed.
 private struct MenuBarStatusIcon: View {
     @ObservedObject var dictation: DictationManager
     @ObservedObject var server: ServerManager
@@ -135,10 +145,11 @@ private struct MenuBarStatusIcon: View {
 
     var body: some View {
         let loading = (!dictation.sttModelReady && !dictation.sttFailed) || server.status == .starting
-        let needsGrant = !accessibility.isGranted || !dictation.recorder.micPermission
+        let needsAttention = !accessibility.isGranted || !dictation.recorder.micPermission
+            || dictation.handsFreeBlock != nil
         if loading {
             Image(systemName: "hourglass")
-        } else if needsGrant {
+        } else if needsAttention {
             Image(systemName: "exclamationmark.triangle")
         } else {
             // Muted outranks the will-speak speaker: nothing will be spoken, so don't promise it.

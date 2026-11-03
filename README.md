@@ -212,7 +212,7 @@ Three modes for speech-to-text, all using your local Whisper model. Transcribed 
 
 ### Hands-Free
 
-No button press needed. Uses on-device keyword detection (Apple Speech framework).
+No button press needed. "initiate" and "hold on" are heard only by Apple's on-device speech model (Apple's Speech framework). Your voice is never sent to Apple's servers instead. Without the model, Hands-Free stays off, and Settings → Dictation, the overlay and the menubar say so. To get the model, open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages; then click **Check Again** in Settings → Dictation.
 
 1. say **"initiate"** — recording starts (cyan → red indicator)
 2. speak your message
@@ -220,12 +220,15 @@ No button press needed. Uses on-device keyword detection (Apple Speech framework
 4. returns to listening for "initiate" again
 5. say **"hold on"** during TTS playback — interrupts audio and starts recording
 
+"initiate" is ignored while a reply plays and for about a second after, so a reply that says it never starts a recording. "hold on" always works.
+
 > **Tip:** "Hold on" barge-in works best with headphones — without them the mic may pick up the TTS audio instead of your voice.
 
 ### Requirements
 
 - **Microphone permission** — macOS will prompt on first use
 - **Accessibility permission** — required for typing text into other apps. Grant in System Settings → Privacy & Security → Accessibility
+- **Hands-Free only:** Speech Recognition permission, and Apple's on-device speech model for English (United States) — see [Hands-Free](#hands-free)
 
 > **Note:** After rebuilding from source, you must remove and re-add the app in Accessibility settings (macOS caches the code signature).
 
@@ -296,6 +299,10 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 2. Test TTS directly: `echo "hello" | ./scripts/speak.sh`
 3. Check the hook path in `settings.json` is correct and absolute
 4. Remember only **dictated** turns are spoken — typed prompts stay silent by design
+
+**Hands-Free off ("on-device speech model missing" or "on-device speech failed"):**
+1. Open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages
+2. Click **Check Again** in Settings → Dictation (opening Settings → Dictation checks again too, when the model was missing)
 
 **Push-to-talk not typing text:**
 1. Check Accessibility permission is granted in System Settings

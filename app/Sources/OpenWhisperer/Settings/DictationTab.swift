@@ -121,6 +121,26 @@ struct DictationTab: View {
                                 .font(OWFont.caption())
                                 .foregroundColor(OWColor.warn)
                         }
+                        // On-device only: when Apple's model is missing, hands-free stays off
+                        // and says how to get it — never a server fallback.
+                        if let block = dictationManager.handsFreeBlock {
+                            Text(block.explanation)
+                                .font(OWFont.caption(11))
+                                .foregroundColor(OWColor.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            HStack(spacing: 8) {
+                                Button("Open Keyboard Settings") {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                }
+                                .buttonStyle(OWRowButtonStyle())
+                                Button("Check Again") { dictationManager.retryHandsFree() }
+                                    .buttonStyle(OWRowButtonStyle())
+                                Spacer()
+                            }
+                        }
                         if dictationManager.isCalibrating {
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.small)
@@ -338,6 +358,7 @@ struct DictationTab: View {
     }
 
     private var stateColor: Color {
+        if dictationManager.handsFreeBlock != nil { return OWColor.warn }
         switch dictationManager.recorderState {
         case .recording: return OWColor.recording
         case .uploading: return OWColor.warn
@@ -347,6 +368,7 @@ struct DictationTab: View {
     }
 
     private var stateGlows: Bool {
+        if dictationManager.handsFreeBlock != nil { return false }
         switch dictationManager.recorderState {
         case .recording, .listening: return true
         case .uploading: return false
@@ -355,6 +377,7 @@ struct DictationTab: View {
     }
 
     private var stateLabel: String {
+        if dictationManager.handsFreeBlock != nil { return "Hands-Free off" }
         if dictationManager.isCalibrating { return "Calibrating…" }
         if dictationManager.ttsPlaying { return "Playing…" }
         switch dictationManager.recorderState {
@@ -387,6 +410,11 @@ struct DictationTab: View {
         dictationManager.recorder.checkPermission()
         if selectedMode == .handsFree {
             dictationManager.keywordDetector.checkPermission()
+            // A model added in System Settings since the block shows up without a click.
+            // Only this reason: re-checking it opens nothing while the model is still missing.
+            if dictationManager.handsFreeBlock == .onDeviceModelMissing {
+                dictationManager.retryHandsFree()
+            }
         }
         overlayStyle = OverlayStyle.parse(try? String(contentsOf: Paths.overlayStyle, encoding: .utf8))
         vocabulary = (try? String(contentsOf: Paths.sttVocabulary, encoding: .utf8)) ?? ""

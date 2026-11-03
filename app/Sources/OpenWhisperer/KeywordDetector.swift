@@ -1,6 +1,7 @@
 import Foundation
 import Speech
 import AVFoundation
+import OpenWhispererKit
 
 private let kwFormatter = ISO8601DateFormatter()
 
@@ -18,8 +19,14 @@ private func kwLog(_ msg: String) {
     }
 }
 
-/// Lightweight on-device keyword detection using Apple SFSpeechRecognizer.
+/// On-device keyword detection using Apple SFSpeechRecognizer, on-device only.
 /// Used in hands-free mode to detect "initiate" (start recording) and "hold on" (barge-in).
+///
+/// Audio never leaves the Mac: every session sets `requiresOnDeviceRecognition`, and because
+/// Apple honours that only while `supportsOnDeviceRecognition` is true, `start()` re-checks it
+/// every time and refuses to run without it (`HandsFreeReadiness`). There is no server
+/// fallback — through 2.0.9 there was, and it could send the microphone, spoken replies
+/// included, to Apple. The decisions live in `HandsFreeKeywords` (Kit, unit-tested).
 class KeywordDetector: ObservableObject {
     enum DetectedKeyword {
         case initiate
@@ -34,11 +41,21 @@ class KeywordDetector: ObservableObject {
     /// Called on main thread when a keyword is detected.
     var onKeywordDetected: ((DetectedKeyword) -> Void)?
 
-    /// Configurable trigger word for starting recording (default: "initiate")
-    var triggerWord: String = "initiate"
+    /// Called on main thread when the detector cannot listen on-device. It has stopped and
+    /// will not restart by itself; `DictationManager` shows why and turns hands-free off.
+    var onBlocked: ((HandsFreeBlock) -> Void)?
 
-    /// Barge-in keyword (always "hold on")
-    private let bargeInKeyword = "hold on"
+    /// Asked on the main thread for each new transcript: may the start word start a recording
+    /// now? Gets the moment the current session began listening (see
+    /// `HandsFreeKeywords.startWordAllowed`). Nil = always. The stop phrase is never gated.
+    var startWordAllowed: ((_ sessionStartedAt: Date) -> Bool)?
+
+    /// Configurable trigger word for starting recording (default: "initiate")
+    var triggerWord: String = HandsFreeKeywords.defaultStartWord
+
+    /// Always en-US — trigger words ("initiate", "hold on") are English regardless of the
+    /// user's Whisper STT language setting.
+    private static let locale = Locale(identifier: "en-US")
 
     private var recognizer: SFSpeechRecognizer?
     /// Protects `recognitionRequest` which is written on main thread and read on
@@ -50,10 +67,21 @@ class KeywordDetector: ObservableObject {
     /// Proactive session recycling timer (Apple ~60s limit) (#10)
     private var recycleTimer: Timer?
 
+    /// Bumped by every `start()`. A callback carries the value its session started with and
+    /// is dropped when it no longer matches: a cancelled session's late result must never be
+    /// judged as the current one's (it may hold a reply's "initiate").
+    private var sessionGeneration = 0
+    /// When the current session began listening (main thread only).
+    private(set) var sessionStartedAt = Date.distantPast
+    /// True once the current session produced any transcript.
+    private var sessionHeardSpeech = false
+    /// Sessions that failed right after starting, in a row.
+    private var failures = KeywordSessionFailures()
+    /// Log an ignored start word once per session, not on every partial result.
+    private var loggedIgnoredStartWord = false
+
     init() {
-        // Always use en-US — trigger words ("initiate", "hold on") are English
-        // regardless of the user's Whisper STT language setting
-        recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+        recognizer = SFSpeechRecognizer(locale: Self.locale)
         checkPermission()
     }
 
@@ -74,6 +102,33 @@ class KeywordDetector: ObservableObject {
         }
     }
 
+    // MARK: - On-device readiness
+
+    /// Re-reads whether Apple's recognizer can run on this Mac without the network.
+    private func readiness() -> HandsFreeReadiness {
+        if recognizer?.supportsOnDeviceRecognition != true {
+            // The instance may predate the model's download; a fresh one reads the current state.
+            recognizer = SFSpeechRecognizer(locale: Self.locale)
+        }
+        return HandsFreeReadiness.evaluate(
+            permissionGranted: permissionGranted,
+            recognizerExists: recognizer != nil,
+            supportsOnDevice: recognizer?.supportsOnDeviceRecognition ?? false,
+            recognizerAvailable: recognizer?.isAvailable ?? false)
+    }
+
+    /// The block hands-free must show before opening the microphone, if any. Nil while the
+    /// permission is still unknown: `start()` checks again once it arrives.
+    func onDeviceBlock() -> HandsFreeBlock? {
+        dispatchPrecondition(condition: .onQueue(.main))
+        return readiness().block
+    }
+
+    /// Forget earlier failed sessions — a new hands-free activation gets a fresh count.
+    func resetFailures() {
+        failures.reset()
+    }
+
     // MARK: - Start/Stop
 
     /// Start listening for keywords. Feed audio buffers via `appendAudioBuffer(_:)`.
@@ -88,16 +143,25 @@ class KeywordDetector: ObservableObject {
             kwLog("start() skipped — already running")
             return
         }
-        guard let recognizer, recognizer.isAvailable else {
+        switch readiness() {
+        case .ready:
+            break
+        case .needsOnDeviceModel:
+            // Never a server fallback: Apple would ignore requiresOnDeviceRecognition here.
+            kwLog("start() BLOCKED — no on-device speech model for en-US; not using Apple's servers")
+            onBlocked?(.onDeviceModelMissing)
+            return
+        case .needsPermission, .recognizerUnavailable:
             kwLog("start() BLOCKED — recognizer unavailable")
             return
         }
+        guard let recognizer else { return }
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
-        // Don't require on-device — falls back to server if model not downloaded.
-        // This fixes "initiate" not working when on-device models are unavailable.
-        request.requiresOnDeviceRecognition = false
+        // Audio stays on this Mac. Honoured only while supportsOnDeviceRecognition is true,
+        // which readiness() has just checked.
+        request.requiresOnDeviceRecognition = true
         if #available(macOS 15.0, *) {
             request.addsPunctuation = false
         }
@@ -107,19 +171,27 @@ class KeywordDetector: ObservableObject {
         recognitionRequest = request
         requestLock.unlock()
         lastProcessedText = ""
+        sessionGeneration += 1
+        let generation = sessionGeneration
+        sessionStartedAt = Date()
+        sessionHeardSpeech = false
+        loggedIgnoredStartWord = false
 
         recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             guard let self else { return }
 
             // SFSpeech callback runs on arbitrary thread — dispatch all state access to main (C-4)
             DispatchQueue.main.async {
-                guard self.isRunning else { return }  // Guard against firing after stop() (Mi-6)
+                // Guard against firing after stop() (Mi-6), and against a replaced session.
+                guard self.isRunning, generation == self.sessionGeneration else { return }
 
                 if let result {
+                    self.sessionHeardSpeech = true
+                    self.failures.reset()
                     let text = result.bestTranscription.formattedString.lowercased()
                     kwLog("Heard: \"\(text)\"")
                     // Strip punctuation before matching (#11-minor)
-                    let cleaned = text.components(separatedBy: .punctuationCharacters).joined()
+                    let cleaned = HandsFreeKeywords.normalize(text)
                     // Always check full text — incremental dropFirst can split keywords
                     // across partial results (e.g. "in" + "itiate" never matches "initiate")
                     if cleaned != self.lastProcessedText {
@@ -131,19 +203,21 @@ class KeywordDetector: ObservableObject {
                 if let error {
                     let nsError = error as NSError
                     kwLog("Error: \(nsError.domain) code=\(nsError.code) \(error.localizedDescription)")
-                    // Ignore cancellation errors (normal during stop/restart)
-                    if nsError.domain != "kAFAssistantErrorDomain" || nsError.code != 216 {
-                        kwLog("Recognition error: \(error.localizedDescription)")
+                    guard self.isRunning, generation == self.sessionGeneration else { return }
+                    let ranFor = Date().timeIntervalSince(self.sessionStartedAt)
+                    if self.failures.sessionFailed(after: ranFor, heardSpeech: self.sessionHeardSpeech) {
+                        kwLog("On-device recognition failed \(KeywordSessionFailures.limit) times in a row right after starting — hands-free stops")
+                        self.stop()
+                        self.onBlocked?(.onDeviceRecognitionFailing)
+                        return
                     }
-                    if self.isRunning {
-                        self.restart()
-                    }
+                    self.restart()
                 }
             }
         }
 
         isRunning = true
-        kwLog("Started listening (triggerWord=\(triggerWord))")
+        kwLog("Started listening on-device (triggerWord=\(triggerWord))")
 
         // Proactive session recycling every 45s to avoid Apple's ~60s limit (#10)
         // Use .common RunLoop mode so timer fires even when menubar popover is open (L-6)
@@ -179,6 +253,15 @@ class KeywordDetector: ObservableObject {
         kwLog("Stopped")
     }
 
+    /// Replace the running session when it began before `date`: its transcript may hold a
+    /// reply's words, so it would never accept the start word (`startWordAllowed`).
+    func replaceSession(ifStartedBefore date: Date) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard isRunning, sessionStartedAt < date else { return }
+        kwLog("New session — the current one heard the last reply")
+        restart()
+    }
+
     /// Restart recognition (e.g. after timeout or error).
     private func restart() {
         stop()
@@ -202,22 +285,23 @@ class KeywordDetector: ObservableObject {
     // MARK: - Keyword Matching
 
     private func checkForKeywords(in text: String) {
-        // text is already lowercased from the caller
-        // Word boundary matching to avoid false positives on "initiating", "reinitiate" (#9)
-        if matchesWholeWord(text, keyword: triggerWord.lowercased()) {
+        // text is already normalized by the caller. Whole-word matching avoids false
+        // positives on "initiating", "reinitiate" (#9).
+        let allowed = startWordAllowed?(sessionStartedAt) ?? true
+        switch HandsFreeKeywords.detect(in: text, startWord: triggerWord, startWordAllowed: allowed) {
+        case .start:
             kwLog("Detected trigger: '\(triggerWord)'")
             onKeywordDetected?(.initiate)
             // Don't restart here — DictationManager controls lifecycle after trigger (#5)
-        } else if matchesWholeWord(text, keyword: bargeInKeyword) {
+        case .stop:
             kwLog("Detected barge-in: 'hold on'")
             onKeywordDetected?(.holdOn)
             restart()
+        case nil:
+            if !allowed, !loggedIgnoredStartWord, HandsFreeKeywords.containsWholeWord(text, triggerWord) {
+                loggedIgnoredStartWord = true
+                kwLog("Ignored '\(triggerWord)' — a reply is playing or just ended")
+            }
         }
-    }
-
-    /// Check if text contains keyword as a whole word (not substring of larger word) (#9)
-    private func matchesWholeWord(_ text: String, keyword: String) -> Bool {
-        let pattern = "\\b\(NSRegularExpression.escapedPattern(for: keyword))\\b"
-        return text.range(of: pattern, options: .regularExpression) != nil
     }
 }

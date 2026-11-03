@@ -11,6 +11,7 @@ failures += voicePersonaParityFailures()
 failures += piNudgeParityFailures()
 failures += readmeVersionFailures()
 failures += pocketVoiceParityFailures()
+failures += handsFreeOnDeviceFailures()
 
 if failures.isEmpty {
     print("✅ HookTests: all checks passed")
