@@ -112,11 +112,21 @@ func piNudgeParityFailures() -> [String] {
     return failures
 }
 
-/// `node --check <file>` (Node ≥ 23 strips TypeScript types itself). Empty when node is absent.
+/// Strips the types with node's own `stripTypeScriptTypes` and parses the result as a module,
+/// without running it. Not `node --check`: since Node 24.21 it no longer strips types, so it
+/// rejected every TypeScript file (`const x: number = 1` included). Empty when node is absent or
+/// too old to strip (no `stripTypeScriptTypes` before 22.13).
+private let parseTypeScript = """
+    const { stripTypeScriptTypes } = require("node:module");
+    if (typeof stripTypeScriptTypes !== "function") process.exit(0);
+    const src = require("node:fs").readFileSync(process.argv[1], "utf8");
+    new (require("node:vm").SourceTextModule)(stripTypeScriptTypes(src));
+    """
+
 private func nodeSyntaxFailures(for file: URL) -> [String] {
     let proc = Process()
     proc.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    proc.arguments = ["node", "--check", file.path]
+    proc.arguments = ["node", "--experimental-vm-modules", "--no-warnings", "-e", parseTypeScript, file.path]
     let err = Pipe()
     proc.standardOutput = FileHandle.nullDevice
     proc.standardError = err
@@ -127,6 +137,6 @@ private func nodeSyntaxFailures(for file: URL) -> [String] {
     case 0, 127: return []   // clean, or no node on PATH
     default:
         let firstLines = output.split(separator: "\n").prefix(6).joined(separator: "\n")
-        return ["pi/openwhisperer.ts does not parse (node --check exit \(proc.terminationStatus)):\n\(firstLines)"]
+        return ["pi/openwhisperer.ts does not parse (node exit \(proc.terminationStatus)):\n\(firstLines)"]
     }
 }
