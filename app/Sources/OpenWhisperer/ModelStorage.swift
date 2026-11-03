@@ -133,5 +133,8 @@ enum ModelStorage {
     static func deleteAll() {
         let fm = FileManager.default
         for loc in locations { try? fm.removeItem(at: loc.url) }
+        // The removed engines' folders are gone by now; this also takes FluidAudio's parent
+        // folders, but only if that left them empty (another app's models keep them).
+        OldVoiceFiles.remove(home: fm.homeDirectoryForCurrentUser)
     }
 }
