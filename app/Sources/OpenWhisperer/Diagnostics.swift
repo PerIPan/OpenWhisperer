@@ -34,18 +34,20 @@ enum Diagnostics {
         if let error = dictation.error { lines.append("Last error: \(error)") }
         lines.append("")
 
-        lines.append("— Voice model (Pocket TTS) —")
-        lines.append("Program bundled: \(PocketSpeaker.program != nil ? "yes" : "no (not a packaged app — Kokoro speaks)")")
-        let pocketWeights = Paths.pocketFolder.appendingPathComponent(PocketTTS.weights.name)
-        lines.append("Model on disk: \(FileManager.default.fileExists(atPath: pocketWeights.path) ? "yes" : "no")")
-        lines.append("Engine for selected voice: \(server.ttsModel)")
-        lines.append("")
-
-        lines.append("— Voice model (Kokoro) —")
-        let kokoroCache = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".cache/fluidaudio")
-        lines.append("Cache present: \(FileManager.default.fileExists(atPath: kokoroCache.path) ? "yes" : "no")")
+        lines.append("— Voice (Pocket TTS, the only engine) —")
+        lines.append("Program bundled: \(PocketSpeaker.program != nil ? "yes" : "no (not a packaged app — nothing is spoken)")")
+        let onDisk = PocketTTS.models.filter {
+            FileManager.default.fileExists(atPath: PocketSpeaker.weights($0).path)
+        }.map(\.name)
+        lines.append("Models on disk: \(onDisk.isEmpty ? "none" : onDisk.joined(separator: ", "))")
+        lines.append("Selected voice: \(server.ttsModel)")
+        if let moved = try? String(contentsOf: Paths.voiceMovedNote, encoding: .utf8) {
+            lines.append("Voice moved at upgrade: \(moved.trimmingCharacters(in: .whitespacesAndNewlines)) (Kokoro and Supertonic-3 removed)")
+        }
         lines.append("Server: \(server.status) on port \(server.port)")
+        if FileManager.default.fileExists(atPath: ModelStorage.removedEngines.path) {
+            lines.append("Kokoro and Supertonic-3 files: still at ~/.cache/fluidaudio (\(ModelStorage.format(ModelStorage.size(of: ModelStorage.removedEngines))), unused) — Settings → Advanced → Delete models removes them")
+        }
         lines.append("")
 
         lines.append("— Disk —")

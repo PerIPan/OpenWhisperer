@@ -135,7 +135,7 @@ struct FirstRunDictatePane: View {
 
 // MARK: - 3. Voice
 
-/// Carries the disclosure this whole pane exists for: a Kokoro voice attaches a national
+/// Carries the disclosure this whole pane exists for: an English voice attaches a national
 /// persona to every spoken reply, and until `VoicePersona` landed that was stated nowhere
 /// in the app.
 struct FirstRunVoicePane: View {
@@ -172,11 +172,12 @@ struct FirstRunVoicePane: View {
                 }
                 .onChange(of: selectedVoice) { _, newValue in
                     try? newValue.write(to: Paths.ttsVoice, atomically: true, encoding: .utf8)
+                    serverManager.prepareVoice(newValue)
                     voiceSections = SettingsData.voiceSections
                 }
 
-                // Exactly one of these two ever renders: Supertonic voices carry a reply
-                // language, Kokoro voices carry a persona.
+                // At most one of these two ever renders: a six-language voice carries a reply
+                // language, an English voice a persona (Alba carries neither).
                 if let language = SettingsData.voiceLanguageName(selectedVoice) {
                     Text("Replies will be spoken in \(language). Your on-screen reply stays in the language of the conversation.")
                         .font(OWFont.caption(11))
@@ -214,10 +215,7 @@ struct FirstRunVoicePane: View {
     private func preview() {
         let voice = selectedVoice
         Task {
-            await serverManager.playback.replaceNow(
-                text: TTSSampleText.sample(forVoiceID: voice),
-                voice: voice,
-                speed: TTSSpeed.parse(try? String(contentsOf: Paths.ttsSpeed, encoding: .utf8)))
+            await serverManager.playback.replaceNow(text: TTSSampleText.sample(forVoiceID: voice), voice: voice)
         }
     }
 

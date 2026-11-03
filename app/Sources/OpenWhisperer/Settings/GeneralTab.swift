@@ -208,7 +208,7 @@ struct GeneralTab: View {
                           detail: "\(SpeechTranscriber.activeChoice.displayName) — on the Apple Neural Engine, \(SettingsData.supportedLanguages.count) languages")
                 engineRow(icon: "speaker.wave.2",
                           title: "Text to speech",
-                          detail: "Kokoro-82M and Supertonic-3 — \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the Neural Engine")
+                          detail: "Pocket TTS — \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
 
                 OWInternalDivider()
 

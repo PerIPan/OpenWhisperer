@@ -1,7 +1,7 @@
 import Foundation
 
 /// Overlay analyzer style pref (`overlay_style` flat file). Same parse-with-default
-/// shape as `TTSSpeed`: bad/missing input never breaks the overlay.
+/// shape as `TTSVolume`: bad/missing input never breaks the overlay.
 public enum OverlayStyle: String, CaseIterable {
     case wave                       // 1.6.0 mirrored-line waveform + status dot (the default)
     case ledBars = "led_bars"

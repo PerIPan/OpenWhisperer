@@ -17,9 +17,42 @@ public struct PocketFile: Sendable, Equatable {
     }
 }
 
-/// One Pocket TTS voice: a precomputed voice state the program loads with `--voice`.
+/// One Pocket TTS model — one language: its weights, its tokenizer and the program's config for them.
+public struct PocketModel: Sendable, Equatable {
+    /// The release's name for the language (`english`, `spanish`, …). Its config is `<name>.yaml` in
+    /// Pocket's folder; the six other languages keep their files in a folder of this name.
+    public let name: String
+    /// ISO 639-1 code (`en`, `es`, …), as voice ids, the hook's language map and the detector name it.
+    public let language: String
+    public let weights: PocketFile
+    public let tokenizer: PocketFile
+    /// The config the release program embeds for this model, with `{weights}` and `{tokenizer}` where
+    /// its `hf://` addresses were: with those the program would reach the network at its start.
+    let config: String
+
+    public init(name: String, language: String, weights: PocketFile, tokenizer: PocketFile, config: String) {
+        self.name = name
+        self.language = language
+        self.weights = weights
+        self.tokenizer = tokenizer
+        self.config = config
+    }
+
+    public var configName: String { "\(name).yaml" }
+
+    /// The program's config for the checked weights and tokenizer. Paths in single quotes (YAML's
+    /// plain scalars would end at " #"), a quote inside doubled.
+    public func configText(weights: String, tokenizer: String) -> String {
+        func quoted(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "''") + "'" }
+        return config
+            .replacingOccurrences(of: "{weights}", with: quoted(weights))
+            .replacingOccurrences(of: "{tokenizer}", with: quoted(tokenizer))
+    }
+}
+
+/// One Pocket TTS voice: a precomputed voice state the program loads with `--voice`, on its model.
 public struct PocketVoice: Sendable, Equatable {
-    /// The name inside the id (`pocket:<name>`), lowercase.
+    /// The name inside the id (`pocket:<name>`, `pocket:<language>:<name>`), lowercase.
     public let name: String
     public let displayName: String
     public let gender: String
@@ -34,16 +67,43 @@ public struct PocketVoice: Sendable, Equatable {
     public let file: PocketFile
     /// Ships inside the app (Resources/pocket) — never downloaded.
     public let bundled: Bool
-    /// The Kokoro voice that says a line when Pocket can't: af_heart for the female voices (Heart
-    /// *is* af_heart), am_michael for alba and michael — so a stand-in never changes the speaker's
-    /// sex mid-reply (Estia's rule).
-    public var kokoroStandIn: String { gender == "Male" ? "am_michael" : "af_heart" }
+    /// The model the voice speaks on: English for the six English voices, a language's own for jane
+    /// in the six others.
+    public let model: PocketModel
 
-    public var id: String { PocketTTS.prefix + name }
+    public init(name: String, displayName: String, gender: String, region: String, personaKey: Character?,
+                gainDB: Double, file: PocketFile, bundled: Bool, model: PocketModel = PocketTTS.english) {
+        self.name = name
+        self.displayName = displayName
+        self.gender = gender
+        self.region = region
+        self.personaKey = personaKey
+        self.gainDB = gainDB
+        self.file = file
+        self.bundled = bundled
+        self.model = model
+    }
+
+    public var language: String { model.language }
+
+    /// Whether a line follows the language it is written in (`TTSLanguageFollow`): the six-language
+    /// voices do — jane is jane in all seven, so the speaker stays — the English voices never do.
+    public var followsText: Bool { language != PocketTTS.english.language }
+
+    /// `pocket:<name>` for English (2.0.9's shape, unchanged), `pocket:<language>:<name>` for the six:
+    /// the language rides inside the id, as it did in `supertonic:<language>:<style>`.
+    public var id: String {
+        followsText ? "\(PocketTTS.prefix)\(language):\(name)" : PocketTTS.prefix + name
+    }
 }
 
-/// Pocket TTS (Kyutai Labs): the default English engine since 2.0.9, replacing Kokoro as the voice
-/// people hear, with Kokoro kept as the stand-in for any line Pocket can't say.
+/// Pocket TTS (Kyutai Labs): the default English engine since 2.0.9, and the **only** engine since
+/// the owner's decision of 3 Nov 2026 — Kokoro and Supertonic-3 were removed (Supertonic's upstream
+/// was archived in Sept 2026, "Development and support have ended"), and **nothing replaces them**:
+/// a line Pocket can't say (failed or late run, refused file, model not downloaded yet, resting
+/// after failures) is not spoken by any other voice, and a language Pocket has no model for gets
+/// no voice. It speaks English, and Spanish, Italian, Portuguese, Dutch, German and French in
+/// jane's voice on each language's own model (`PocketLanguages.swift`, Estia's pins).
 ///
 /// **What it is and how it runs — taken from Estia (local-assistant 0.9.8, `tools/voice/`), which
 /// measured all of it; don't re-derive.** The pinned Rust program `pocket-tts` 3.3.0 (release
@@ -78,20 +138,25 @@ public enum PocketTTS {
     public static let programSHA256 = "447d95181e133b3fda268d248126041722cf1bdf767093f44f2a0d047ab192be"
     public static let licenseSHA256 = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
 
-    // MARK: - The model (downloaded on first run, each file at a pinned commit)
+    // MARK: - The English model (downloaded on first run, each file at a pinned commit)
 
     static let hub = "https://huggingface.co/kyutai/pocket-tts-without-voice-cloning/resolve"
     static func hubURL(_ revision: String, _ path: String) -> URL { URL(string: "\(hub)/\(revision)/\(path)")! }
     static let modelRevision = "a7056f505a4a8ca72d8b5fb1440071d6f1a35739"
 
-    public static let weights = PocketFile(
-        name: "model.safetensors",
-        url: hubURL(modelRevision, "languages/english/model.safetensors"),
-        sha256: "4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d", bytes: 219_029_196)
-    public static let tokenizer = PocketFile(
-        name: "tokenizer.json",
-        url: hubURL("00eac05ed3d16bdc3f6b5d598874019c34a89214", "languages/english/tokenizer.json"),
-        sha256: "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687", bytes: 245_020)
+    /// The 100M English model. Its files keep 2.0.9's names at the top of Pocket's folder, so an
+    /// installed model is never fetched again.
+    public static let english = PocketModel(
+        name: "english", language: "en",
+        weights: PocketFile(
+            name: "model.safetensors",
+            url: hubURL(modelRevision, "languages/english/model.safetensors"),
+            sha256: "4c56cbd171c63e8a26ea61f5d48b8a0cd8f3c51f4652c0ab9a19bfcced8c931d", bytes: 219_029_196),
+        tokenizer: PocketFile(
+            name: "tokenizer.json",
+            url: hubURL("00eac05ed3d16bdc3f6b5d598874019c34a89214", "languages/english/tokenizer.json"),
+            sha256: "f498428e1eafee50492f7be13dc9bfafcfc12e508cd0eb1b01c92ecd5d8c6687", bytes: 245_020),
+        config: englishConfig)
 
     static func stockVoice(_ name: String, _ display: String, _ gender: String, _ region: String,
                            persona: Character?, gain: Double, revision: String = modelRevision,
@@ -130,16 +195,43 @@ public enum PocketTTS {
                    sha256: "9f6538650ed3b664ab847d05244f51f04db22ce7ea00e2b285f51d91d6308ce0", bytes: 7_128_888),
     ]
 
+    /// Every model, English first, then the six (`languageModels`).
+    public static var models: [PocketModel] { [english] + languageModels }
+
+    /// Every language Pocket speaks, by code: `en`, then the six. Nothing else has a voice.
+    public static var languages: [String] { models.map(\.language) }
+
+    /// Every voice: the six English ones, then jane in each of the six other languages.
+    public static var allVoices: [PocketVoice] { voices + languageVoices }
+
+    /// The model for a language code, nil for a language Pocket has no model for.
+    public static func model(language: String) -> PocketModel? {
+        models.first { $0.language == language.lowercased() }
+    }
+
+    /// The English voice of that name.
     public static func voice(named name: String) -> PocketVoice? {
         let key = name.lowercased()
         return voices.first { $0.name == key }
     }
 
-    /// The voice a `pocket:<name>` id names, nil for anything else (an unknown name included).
+    /// The voice of that name in a language (`en` included), nil when that language has no such voice.
+    public static func voice(named name: String, language: String) -> PocketVoice? {
+        let key = name.lowercased(), code = language.lowercased()
+        return allVoices.first { $0.name == key && $0.language == code }
+    }
+
+    /// The voice a `pocket:<name>` or `pocket:<language>:<name>` id names, nil for anything else (an
+    /// unknown name or language included). An explicit `en` is English (`pocket:en:heart` is Heart).
     public static func voice(forID id: String) -> PocketVoice? {
-        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.lowercased().hasPrefix(prefix) else { return nil }
-        return voice(named: String(trimmed.dropFirst(prefix.count)))
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard trimmed.hasPrefix(prefix) else { return nil }
+        let parts = trimmed.dropFirst(prefix.count).split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        switch parts.count {
+        case 1: return voice(named: parts[0])
+        case 2: return voice(named: parts[1], language: parts[0])
+        default: return nil
+        }
     }
 
     /// Whether `id` carries the Pocket prefix at all (known name or not).
@@ -155,7 +247,7 @@ public enum PocketTTS {
 
     /// The longest one run may take: a measured base and a few ms a character (Estia, 24–26 Oct: a
     /// 1,500-character text under 5 s; 10 ms a character survived a busy Mac where 5 ms did not).
-    /// Past it the run is killed and Kokoro says the line.
+    /// Past it the run is killed and the line is not spoken.
     public static func runSeconds(for text: String) -> TimeInterval { 2 + 0.01 * Double(text.count) }
 
     /// The most WAV bytes a run may write — two minutes of speech is 5.8 MB.
@@ -203,15 +295,6 @@ public enum PocketTTS {
     public static func environment(pocketFolder: String) -> [String: String] {
         ["PATH": "/usr/bin:/bin", "HOME": pocketFolder,
          "RAYON_NUM_THREADS": String(threads), "HF_HUB_OFFLINE": "1"]
-    }
-
-    /// The program's config for the checked weights and tokenizer. Paths in single quotes (YAML's
-    /// plain scalars would end at " #"), a quote inside doubled.
-    public static func configText(weights: String, tokenizer: String) -> String {
-        func quoted(_ path: String) -> String { "'" + path.replacingOccurrences(of: "'", with: "''") + "'" }
-        return englishConfig
-            .replacingOccurrences(of: "{weights}", with: quoted(weights))
-            .replacingOccurrences(of: "{tokenizer}", with: quoted(tokenizer))
     }
 
     /// The 100M English model's config, as Estia's (the program's own `english_2026-10.yaml`
@@ -290,7 +373,7 @@ public enum PocketTTS {
 /// 1, 5, then 30 minutes, every 30 after — so a broken install costs one slow line, not every
 /// line (Estia's `SpeakingRetry`). For downloads (the model, a stock voice) one failure is enough
 /// to wait, so a bad network can't start a fetch on every sentence. Any success clears it. While
-/// resting, Kokoro speaks.
+/// resting, nothing is spoken (owner, 3 Nov 2026: no other voice stands in).
 public struct PocketHealth: Sendable, Equatable {
     public static let runFailuresBeforeRest = 3
     public static let rests: [TimeInterval] = [60, 300, 1800]

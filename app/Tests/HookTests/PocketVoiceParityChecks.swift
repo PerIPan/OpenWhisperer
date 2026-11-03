@@ -31,15 +31,17 @@ func pocketVoiceParityFailures() -> [String] {
         return out
     }
 
-    // The Kit's view: name → key ("" for none).
+    // The Kit's view: the id after `pocket:` (`heart`, `de:jane`) → key ("" for none). The
+    // six-language voices (3 Nov 2026) are in it too: today the hook's `pocket:*` arm gives them
+    // none, and an arm added for one must agree with the Kit.
     var kit: [String: String] = [:]
-    for v in PocketTTS.voices { kit[v.name] = v.personaKey.map(String.init) ?? "" }
+    for v in PocketTTS.allVoices { kit[String(v.id.dropFirst(PocketTTS.prefix.count))] = v.personaKey.map(String.init) ?? "" }
 
     // Hook: `pocket:<name>) echo "<key>"` arms inside voice_persona_key().
     guard let body = VoiceSharedMaps.body(of: "voice_persona_key", in: shared) else {
         return ["voice-shared.sh: voice_persona_key() not found — Pocket voices would fall back to `p` (Brazilian)"]
     }
-    let hook = pairs(body, #"pocket:([a-z]+)\)\s*echo\s*"([a-z]?)""#)
+    let hook = pairs(body, #"pocket:([a-z]+(?::[a-z]+)?)\)\s*echo\s*"([a-z]?)""#)
     let hookHasCatchAll = body.contains("pocket:*)")
     if !hookHasCatchAll {
         failures.append("voice_persona_key(): no `pocket:*)` arm — an unlisted Pocket voice would read as Brazilian")
@@ -57,7 +59,7 @@ func pocketVoiceParityFailures() -> [String] {
     // Pi: `POCKET_PERSONA_KEYS: Record<string, string> = { heart: "a", ... }`.
     if let open = pi.range(of: "POCKET_PERSONA_KEYS"), let close = pi[open.upperBound...].range(of: "}") {
         let literal = String(pi[open.upperBound..<close.lowerBound])
-        let piMap = pairs(literal, #"([a-z]+):\s*"([a-z])""#)
+        let piMap = pairs(literal, #""?([a-z]+(?::[a-z]+)?)"?:\s*"([a-z])""#)
         for (name, key) in kit where (piMap[name] ?? "") != key {
             failures.append("persona key for pocket:\(name): Kit says '\(key)', Pi's POCKET_PERSONA_KEYS gives '\(piMap[name] ?? "")'")
         }

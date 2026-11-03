@@ -13,31 +13,33 @@ func voicePersonaFailures() -> [String] {
         if !ok { failures.append("VoicePersona: \(label)") }
     }
 
-    // Every Kokoro voice the picker offers carries a persona, because the hook keys on the
-    // same first character. A voice in the roster with no persona would be one whose tone
-    // changes with nothing said about it.
-    // Pocket voices carry their speaker's documented accent instead; one without a documented
-    // accent (Alba) carries none, exactly as the hook gives her none.
-    for voice in TTSVoiceRegistry.allVoices where !TTSVoiceRouter.isSupertonic(voice.id) {
-        if let pocket = PocketTTS.voice(forID: voice.id) {
-            let expected = pocket.personaKey.flatMap { VoicePersona.byPrefix[$0] }
-            check("\(voice.id) persona follows its speaker's accent", VoicePersona.forVoice(voice.id) == expected)
+    // Every voice the picker offers is a Pocket voice (3 Nov 2026), and carries its speaker's
+    // documented accent; one without a documented accent (Alba) carries none, exactly as the
+    // hook gives her none. A voice whose tone changed with nothing said about it would be the
+    // gap this exists to close.
+    for voice in TTSVoiceRegistry.allVoices {
+        guard let pocket = PocketTTS.voice(forID: voice.id) else {
+            failures.append("VoicePersona: \(voice.id) is not a Pocket voice")
             continue
         }
-        check("\(voice.id) has a persona", VoicePersona.forVoice(voice.id) != nil)
+        let expected = pocket.personaKey.flatMap { VoicePersona.byPrefix[$0] }
+        check("\(voice.id) persona follows its speaker's accent", VoicePersona.forVoice(voice.id) == expected)
     }
     // `pocket:` must never fall through to the first-character map (p → Brazilian).
     check("pocket:heart is American, not Brazilian", VoicePersona.forVoice("pocket:heart")?.name == "American")
     check("pocket:vera is British", VoicePersona.forVoice("pocket:vera")?.name == "British")
     check("unknown pocket voice has no persona", VoicePersona.forVoice("pocket:nobody") == nil)
 
-    // Supertonic voices get the reply-language line *instead of* a persona. Disclosing one
-    // for them would describe a nudge the model never receives.
-    for voice in TTSVoiceRegistry.allVoices where TTSVoiceRouter.isSupertonic(voice.id) {
+    // The six-language voices (jane in German, …) get the reply-language line *instead of* a
+    // persona, as the Supertonic voices did: the hook's `pocket:*` arm gives them none.
+    // Disclosing one would describe a nudge the model never receives.
+    for voice in TTSVoiceRegistry.allVoices where TTSVoiceRouter.route(voice.id).language != nil {
         check("\(voice.id) has no persona", VoicePersona.forVoice(voice.id) == nil)
     }
 
-    // Spot-check the mapping itself, so a regression names the voice rather than a count.
+    // Spot-check the first-character map, which the hook still applies to a Kokoro id in a
+    // per-project OW_TTS_VOICE (the Kit mirrors the hook, not the router), so a regression
+    // names the voice rather than a count.
     check("af_heart is American", VoicePersona.forVoice("af_heart")?.name == "American")
     check("bm_george is British", VoicePersona.forVoice("bm_george")?.name == "British")
     check("ff_siwis is French", VoicePersona.forVoice("ff_siwis")?.name == "French")
@@ -57,6 +59,7 @@ func voicePersonaFailures() -> [String] {
     check("unknown prefix has none", VoicePersona.forVoice("qq_nobody") == nil)
     check("empty id has none", VoicePersona.forVoice("") == nil)
     check("supertonic id has none", VoicePersona.forVoice("supertonic:nl:F1") == nil)
+    check("German jane has none", VoicePersona.forVoice("pocket:de:jane") == nil)
 
     // The disclosure sentence must name the persona and disclaim scope — those two clauses
     // are the whole point of showing it.
@@ -67,7 +70,7 @@ func voicePersonaFailures() -> [String] {
     } else {
         failures.append("VoicePersona: ff_siwis produced no disclosure")
     }
-    check("no disclosure without a persona", VoicePersona.disclosure(for: "supertonic:nl:F1") == nil)
+    check("no disclosure without a persona", VoicePersona.disclosure(for: "pocket:nl:jane") == nil)
 
     // Article agreement. "a American" / "a Italian" is the whole reason `article` exists, and
     // it is the kind of wrong that undermines a sentence whose job is to sound considered.
@@ -78,25 +81,26 @@ func voicePersonaFailures() -> [String] {
     check("British takes 'a'",
           VoicePersona.disclosure(for: "bm_george")?.contains("a British persona") == true)
     // Catches a new vowel-initial persona added without thinking about the article.
-    for voice in TTSVoiceRegistry.allVoices where !TTSVoiceRouter.isSupertonic(voice.id) {
+    for voice in TTSVoiceRegistry.allVoices {
         guard let line = VoicePersona.disclosure(for: voice.id) else { continue }
         let slip = [" a A", " a E", " a I", " a O", " a U"].contains { line.contains($0) }
         check("\(voice.id) has no 'a <vowel>' slip", !slip)
     }
 
-    // The picker keys each Kokoro group's caption off that group's FIRST voice, so every
-    // voice in the group must resolve to the same persona. If a group ever mixed prefixes
+    // The picker keys each English group's caption off that group's FIRST voice, so every
+    // voice in the group must resolve to the same persona. If a group ever mixed accents
     // the header would quietly describe a persona most of its rows don't carry.
     for group in TTSVoiceRegistry.groups {
-        let kokoro = group.voices.filter { !TTSVoiceRouter.isSupertonic($0.id) }
-        guard let first = kokoro.first else { continue }
-        // A group of only accent-undocumented Pocket voices (Alba) has, rightly, no caption.
-        if kokoro.allSatisfy({ PocketTTS.voice(forID: $0.id).map { $0.personaKey == nil } ?? false }) { continue }
+        // The six-language groups carry a language, not a persona.
+        let english = group.voices.filter { TTSVoiceRouter.route($0.id).language == nil }
+        guard let first = english.first else { continue }
+        // A group of only accent-undocumented voices (Alba) has, rightly, no caption.
+        if english.allSatisfy({ PocketTTS.voice(forID: $0.id).map { $0.personaKey == nil } ?? false }) { continue }
         guard let expected = VoicePersona.forVoice(first.id) else {
-            failures.append("VoicePersona: Kokoro group '\(group.name)' has no persona for \(first.id) — its picker header would be blank")
+            failures.append("VoicePersona: group '\(group.name)' has no persona for \(first.id) — its picker header would be blank")
             continue
         }
-        for voice in kokoro.dropFirst() where VoicePersona.forVoice(voice.id) != expected {
+        for voice in english.dropFirst() where VoicePersona.forVoice(voice.id) != expected {
             failures.append("VoicePersona: group '\(group.name)' mixes personas — \(first.id) is \(expected.name) but \(voice.id) is \(VoicePersona.forVoice(voice.id)?.name ?? "none")")
         }
     }
@@ -111,7 +115,7 @@ func voicePersonaFailures() -> [String] {
         failures.append("VoicePersona: af_heart produced no summary")
     }
     check("summary capitalises the article", VoicePersona.summary(for: "bm_george")?.hasPrefix("A British") == true)
-    check("no summary without a persona", VoicePersona.summary(for: "supertonic:nl:F1") == nil)
+    check("no summary without a persona", VoicePersona.summary(for: "pocket:nl:jane") == nil)
 
     // --- Override resolution -------------------------------------------------------
 
@@ -127,7 +131,7 @@ func voicePersonaFailures() -> [String] {
     check("override wins over the voice",
           VoicePersona.resolve(voiceID: "ff_siwis", override: "japanese")?.id == "japanese")
     check("override reaches an override-only persona",
-          VoicePersona.resolve(voiceID: "supertonic:nl:F1", override: "dutch")?.id == "dutch")
+          VoicePersona.resolve(voiceID: "pocket:nl:jane", override: "dutch")?.id == "dutch")
     check("override is case-insensitive",
           VoicePersona.resolve(voiceID: "af_heart", override: "  BRITISH ")?.id == "british")
 
@@ -136,9 +140,9 @@ func voicePersonaFailures() -> [String] {
     check("unknown override falls back to the voice",
           VoicePersona.resolve(voiceID: "af_heart", override: "nonsense")?.id == "american")
     check("unknown override on a personaless voice stays nil",
-          VoicePersona.resolve(voiceID: "supertonic:nl:F1", override: "nonsense") == nil)
-    check("automatic on a Supertonic voice stays nil",
-          VoicePersona.resolve(voiceID: "supertonic:nl:F1", override: "auto") == nil)
+          VoicePersona.resolve(voiceID: "pocket:nl:jane", override: "nonsense") == nil)
+    check("automatic on a six-language voice stays nil",
+          VoicePersona.resolve(voiceID: "pocket:nl:jane", override: "auto") == nil)
 
     // Every persona is addressable by id; only the nine Kokoro ones by prefix.
     for persona in VoicePersona.all {

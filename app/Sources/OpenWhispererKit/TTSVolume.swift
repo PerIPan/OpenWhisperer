@@ -1,6 +1,6 @@
 import Foundation
 
-/// Clamp/parse for the global `tts_volume` preference (Kokoro playback gain).
+/// Clamp/parse for the global `tts_volume` preference (playback gain).
 /// Pure and dependency-free so it unit-tests under CLT; shared by every read
 /// site so the bounds/default can't drift. Bounds MUST equal the menubar
 /// Slider's `in:` range (see VoiceTab).

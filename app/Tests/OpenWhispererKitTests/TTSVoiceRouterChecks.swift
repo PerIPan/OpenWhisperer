@@ -1,97 +1,69 @@
 import Foundation
 import OpenWhispererKit
 
+/// Owner, 3 Nov 2026: Pocket TTS is the only engine. Every id — a Pocket id, a stored Kokoro or
+/// Supertonic-3 id, garbage — resolves to a Pocket voice; nothing routes anywhere else.
 func ttsVoiceRouterFailures() -> [String] {
     var failures: [String] = []
 
-    func expect(_ id: String, _ engine: TTSEngineKind, _ voice: String, _ language: String?, _ label: String) {
+    func expect(_ id: String, _ voice: String, _ language: String?, _ label: String) {
         let route = TTSVoiceRouter.route(id)
-        if route.engine != engine || route.voice != voice || route.language != language {
+        if route.voice != voice || route.language != language {
             failures.append(
-                "TTSVoiceRouter.route(\"\(id)\") [\(label)]: expected "
-                    + "(\(engine), \(voice), \(language ?? "nil")), got "
-                    + "(\(route.engine), \(route.voice), \(route.language ?? "nil"))")
+                "TTSVoiceRouter.route(\(id.debugDescription)) [\(label)]: expected "
+                    + "(\(voice), \(language ?? "nil")), got (\(route.voice), \(route.language ?? "nil"))")
         }
     }
 
-    // Bare ids stay on Kokoro verbatim — every existing tts_voice pref keeps working with no
-    // migration, which is the whole reason Supertonic ids carry an explicit prefix.
-    expect("af_heart", .kokoro, "af_heart", nil, "kokoro default")
-    expect("bf_emma", .kokoro, "bf_emma", nil, "kokoro uk")
-    expect("zm_yunyang", .kokoro, "zm_yunyang", nil, "kokoro mandarin stays kokoro")
+    // Pocket ids, English and the six languages.
+    expect("pocket:heart", "heart", nil, "pocket heart")
+    expect("POCKET:Jane", "jane", nil, "pocket case")
+    expect("pocket:de:jane", "jane", "de", "german jane")
+    expect(" pocket:FR:Jane \n", "jane", "fr", "french jane, case + whitespace")
+    expect("pocket:en:jane", "jane", nil, "an explicit en is English")
+    // Unset means the default: Heart (owner, 2026-10-29).
+    expect("", "heart", nil, "empty id is the default")
+    expect("   ", "heart", nil, "whitespace only is the default")
+    // An id no Pocket voice answers to gets the default voice, never another engine.
+    expect("pocket:nobody", "heart", nil, "unknown pocket voice")
+    expect("pocket:", "heart", nil, "pocket prefix only")
+    expect("pocket:pl:jane", "heart", nil, "no Polish model")
+    expect("British English", "heart", nil, "garbage")
 
-    // Well-formed Supertonic ids.
-    expect("supertonic:nl:F1", .supertonic, "F1", "nl", "dutch female")
-    expect("supertonic:uk:M5", .supertonic, "M5", "uk", "ukrainian male")
+    // Stored Kokoro ids (owner, 3 Nov 2026): female → Heart, male → Michael; a voice in one of
+    // Pocket's six other languages → that language's jane.
+    for (id, voice, language) in [
+        ("af_heart", "heart", nil), ("af_bella", "heart", nil), ("bf_emma", "heart", nil),
+        ("am_adam", "michael", nil), ("bm_george", "michael", nil),
+        ("ff_siwis", "jane", "fr"), ("ef_dora", "jane", "es"), ("em_alex", "jane", "es"),
+        ("if_sara", "jane", "it"), ("im_nicola", "jane", "it"), ("pf_dora", "jane", "pt"), ("pm_santa", "jane", "pt"),
+        ("jf_alpha", "heart", nil), ("jm_kumo", "michael", nil), ("zf_xiaobei", "heart", nil),
+        ("zm_yunxi", "michael", nil), ("hf_alpha", "heart", nil), ("hm_omega", "michael", nil),
+        ("af_heart\n", "heart", nil),
+    ] as [(String, String, String?)] {
+        expect(id, voice, language, "kokoro \(id)")
+    }
+    // Stored Supertonic-3 ids: the language's jane in Pocket's six, else by the style's sex.
+    for (id, voice, language) in [
+        ("supertonic:nl:F1", "jane", "nl"), ("supertonic:de:M1", "jane", "de"), ("SUPERTONIC:FR:m2", "jane", "fr"),
+        ("supertonic:es:F3", "jane", "es"), ("supertonic:it:M5", "jane", "it"), ("supertonic:pt:F1", "jane", "pt"),
+        ("supertonic:pl:F1", "heart", nil), ("supertonic:ru:M1", "michael", nil), ("supertonic:el:M3", "michael", nil),
+        ("supertonic:en:M2", "michael", nil), ("supertonic:en:F1", "heart", nil),
+        ("supertonic:ko", "heart", nil), ("supertonic:el:", "heart", nil), ("  supertonic:de:M1  \n", "jane", "de"),
+    ] as [(String, String, String?)] {
+        expect(id, voice, language, "supertonic \(id)")
+    }
 
-    // Case is normalized on both axes so a hand-edited pref or per-project override still routes.
-    expect("supertonic:NL:f1", .supertonic, "F1", "nl", "uppercase language")
-    expect("SUPERTONIC:de:m2", .supertonic, "M2", "de", "uppercase prefix")
-
-    // Whitespace is trimmed — the pref files are written with trailing newlines.
-    expect("  supertonic:pl:F3  \n", .supertonic, "F3", "pl", "surrounding whitespace")
-
-    // Unknown or missing style clamps to F1 rather than failing the turn's audio.
-    expect("supertonic:nl:Q9", .supertonic, "F1", "nl", "unknown style clamps")
-    expect("supertonic:nl", .supertonic, "F1", "nl", "missing style clamps")
-    expect("supertonic:nl:", .supertonic, "F1", "nl", "empty style clamps")
-
-    // An unsupported language can't be guessed at, so it falls back to the default Kokoro voice.
-    // `zh` specifically: Supertonic was not trained on Mandarin, so it must NOT claim it.
-    expect("supertonic:zh:F1", .kokoro, "af_heart", nil, "mandarin unsupported by supertonic")
-    expect("supertonic:xx:F1", .kokoro, "af_heart", nil, "nonsense language")
-    expect("supertonic:", .kokoro, "af_heart", nil, "prefix only")
-    // Unset means the default: Heart on Pocket TTS (owner, 2026-10-29).
-    expect("", .pocket, "heart", nil, "empty id is the default")
-    expect("   ", .pocket, "heart", nil, "whitespace only is the default")
-    // Pocket ids: a known name routes to Pocket (case-insensitive); an unknown one can't be
-    // spoken by it, so Kokoro's af_heart — Heart's own original — takes it.
-    expect("pocket:heart", .pocket, "heart", nil, "pocket heart")
-    expect("POCKET:Jane", .pocket, "jane", nil, "pocket case")
-    expect("pocket:nobody", .kokoro, "af_heart", nil, "unknown pocket voice")
-    expect("pocket:", .kokoro, "af_heart", nil, "pocket prefix only")
     if TTSVoiceRouter.defaultVoice != "pocket:heart" { failures.append("TTSVoiceRouter.defaultVoice: expected pocket:heart") }
-    if !TTSVoiceRouter.isPocket("") || TTSVoiceRouter.isPocket("af_heart") { failures.append("TTSVoiceRouter.isPocket") }
-
-    // isSupertonic must agree with route() — call sites rely on the shortcut.
-    for id in ["supertonic:nl:F1", "af_heart", "supertonic:zh:F1", ""] {
-        if TTSVoiceRouter.isSupertonic(id) != (TTSVoiceRouter.route(id).engine == .supertonic) {
-            failures.append("TTSVoiceRouter.isSupertonic(\"\(id)\") disagrees with route()")
-        }
+    if TTSVoiceRouter.voice(for: "supertonic:de:M1").id != "pocket:de:jane" {
+        failures.append("TTSVoiceRouter.voice(for:): supertonic:de:M1 should be German jane")
     }
-
-    // supertonicID must produce ids route() accepts — the registry builds every multilingual
-    // entry through it, so drift here would break the whole picker at once.
-    for language in TTSVoiceRouter.supertonicLanguages {
-        for style in TTSVoiceRouter.supertonicStyles {
-            let id = TTSVoiceRouter.supertonicID(language: language, style: style)
-            let route = TTSVoiceRouter.route(id)
-            if route.engine != .supertonic || route.language != language || route.voice != style {
-                failures.append("TTSVoiceRouter.supertonicID round-trip failed for \(id)")
-            }
-        }
+    if TTSVoiceRouter.voice(for: "nonsense").id != TTSVoiceRouter.defaultVoice {
+        failures.append("TTSVoiceRouter.voice(for:): an unknown id should be the default voice")
     }
-
-    // Mandarin is Kokoro's alone; Supertonic's roster must not list it.
-    if TTSVoiceRouter.supertonicLanguages.contains("zh") {
-        failures.append("TTSVoiceRouter.supertonicLanguages must not contain 'zh' (not trained)")
-    }
-    // 31 = Supertonic3Constants.availableLanguages (32) minus the "na" language-agnostic entry.
-    // Assert the specific tail codes too: a bare count let `vi` go missing once already, which
-    // silently degraded Vietnamese to an English voice — the exact bug this feature fixes.
-    if TTSVoiceRouter.supertonicLanguages.count != 31 {
-        failures.append(
-            "TTSVoiceRouter.supertonicLanguages: expected 31 codes, got "
-                + "\(TTSVoiceRouter.supertonicLanguages.count)")
-    }
-    for code in ["vi", "uk", "tr", "sv", "en", "nl"] where !TTSVoiceRouter.supertonicLanguages.contains(code) {
-        failures.append("TTSVoiceRouter.supertonicLanguages: missing '\(code)'")
-    }
-    if TTSVoiceRouter.supertonicLanguages.contains("na") {
-        failures.append("TTSVoiceRouter.supertonicLanguages must not contain 'na' (not a language)")
-    }
-    if TTSVoiceRouter.supertonicStyles.count != 10 {
-        failures.append("TTSVoiceRouter.supertonicStyles: expected 10 styles")
+    // Every voice Pocket has routes to itself.
+    for voice in PocketTTS.allVoices where TTSVoiceRouter.voice(for: voice.id) != voice {
+        failures.append("TTSVoiceRouter.voice(for: \(voice.id)) does not round-trip")
     }
 
     return failures

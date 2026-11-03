@@ -10,12 +10,21 @@ enum ModelStorage {
         let url: URL
     }
 
+    /// Where the removed Kokoro and Supertonic-3 engines (owner, 3 Nov 2026) kept their models,
+    /// voices and lexicon: FluidAudio's cache. Nothing reads it any more. It is **not** deleted
+    /// automatically — it is the user's disk, and a silent delete of a few hundred MB is not ours
+    /// to make — but it stays listed below, so Settings → Advanced → "Delete models" (which shows
+    /// what it removes and asks first) reclaims it, and Diagnostics says it is there and how to
+    /// remove it. Same treatment the Parakeet orphan got in 2026-07.
+    static var removedEngines: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/fluidaudio")
+    }
+
     /// The caches OpenWhisperer populates: the Whisper STT model (WhisperKit's HF hub
-    /// under Application Support), the Kokoro TTS models + lexicon (FluidAudio, in
-    /// ~/.cache), and the compiled CoreML/ANE bytecode. The Parakeet path is an orphan
-    /// of the engine it replaced (2026-07-30) and the Documents path a legacy Whisper
-    /// location — both listed so "Delete models" reclaims them; empty locations are
-    /// hidden from the breakdown.
+    /// under Application Support), Pocket TTS's models and voices, and the compiled
+    /// CoreML/ANE bytecode. The Kokoro/Supertonic-3 and Parakeet paths are orphans of
+    /// removed engines and the Documents path a legacy Whisper location — all listed so
+    /// "Delete models" reclaims them; empty locations are hidden from the breakdown.
     static var locations: [Location] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return [
@@ -26,12 +35,13 @@ enum ModelStorage {
                 name: "Whisper STT model",
                 url: Paths.whisperHubBase),
             Location(
-                // The model and any stock voices fetched; Heart and the program are in the app.
-                name: "Pocket TTS model",
+                // The models (English, and any of the six other languages used) and any stock
+                // voices fetched; Heart and the program are in the app.
+                name: "Pocket TTS models",
                 url: Paths.pocketFolder),
             Location(
-                name: "Kokoro TTS models",
-                url: home.appendingPathComponent(".cache/fluidaudio")),
+                name: "Kokoro and Supertonic-3 models (removed engines)",
+                url: removedEngines),
             Location(
                 name: "Whisper STT model (legacy location)",
                 url: home.appendingPathComponent("Documents/huggingface/models/argmaxinc/whisperkit-coreml")),

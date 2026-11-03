@@ -3,8 +3,9 @@ import AppKit
 import OpenWhispererKit
 
 /// Orchestrates in-process TTS playback: splits text into sentences, synthesizes each via
-/// `KokoroTTS`, and schedules them onto a gapless `AudioPlaybackEngine` so the first sentence plays
-/// while later ones synthesize. Owns the `tts_playing.lock` file and publishes the same
+/// `TTSEngines` (Pocket TTS), and schedules them onto a gapless `AudioPlaybackEngine` so the first
+/// sentence plays while later ones synthesize. A sentence Pocket can't say is skipped, not
+/// stood in for (owner, 3 Nov 2026), and the sentences after it still play. Owns the `tts_playing.lock` file and publishes the same
 /// "Speaking…" state in-process via `TTSPlaybackState` (overlay waveform + hands-free
 /// mic-muting subscribe to it). Barge-in cancels pending synthesis — freeing
 /// the ANE for STT — and stops audio instantly.
@@ -16,7 +17,6 @@ actor TTSPlaybackController {
     private struct QueueItem {
         let text: String
         let voice: String
-        let speed: Float
         let parentGeneration: Int
     }
 
@@ -47,11 +47,11 @@ actor TTSPlaybackController {
     private static let maxQueueDepth = 32
 
     /// Speak `text`, queueing it for sequential playback.
-    func play(text: String, voice: String, speed: Float) {
+    func play(text: String, voice: String) {
         guard !text.isEmpty, playQueue.count < Self.maxQueueDepth else { return }
         let clipped = text.count > Self.maxTextLength
             ? String(text.prefix(Self.maxTextLength)) : text
-        let item = QueueItem(text: clipped, voice: voice, speed: speed, parentGeneration: generation)
+        let item = QueueItem(text: clipped, voice: voice, parentGeneration: generation)
         playQueue.append(item)
         if currentItem == nil {
             startNext()
@@ -65,9 +65,9 @@ actor TTSPlaybackController {
     /// with the *bumped* generation so it passes the staleness guard and plays anyway, and the
     /// second then queues behind it. Both previews play in sequence instead of the second
     /// replacing the first. Callers that mean "replace whatever is playing" must use this.
-    func replaceNow(text: String, voice: String, speed: Float) {
+    func replaceNow(text: String, voice: String) {
         bargeIn()
-        play(text: text, voice: voice, speed: speed)
+        play(text: text, voice: voice)
     }
 
     private func startNext() {
@@ -113,18 +113,24 @@ actor TTSPlaybackController {
             if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { return }
             self.writeLock()
 
+            var skipped = 0
             for sentence in sentences {
                 if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { break }
                 do {
-                    let (samples, _) = try await self.tts.synthesizeSamples(sentence, voice: item.voice, speed: item.speed)
+                    let (samples, _) = try await self.tts.synthesizeSamples(sentence, voice: item.voice)
                     if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { break }
                     scheduledFrames += samples.count
                     self.engine.schedule(samples, volume: volume)
-                } catch {
-                    NSLog("TTSPlaybackController: synthesis failed: \(error)")
+                } catch is CancellationError {
                     break
+                } catch {
+                    // Not spoken, by any voice (owner, 3 Nov 2026); the next sentence still tries.
+                    // A model that isn't ready or is resting fails each sentence at once, so a
+                    // reply it can't say costs no time. PocketSpeaker logged why.
+                    skipped += 1
                 }
             }
+            if skipped > 0 { NSLog("TTSPlaybackController: \(skipped) of \(sentences.count) sentence(s) not spoken") }
             self.synthFinished(itemGen: itemGen, parentGen: parentGen,
                                scheduledFrames: scheduledFrames)
         }

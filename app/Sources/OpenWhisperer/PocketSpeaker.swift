@@ -23,15 +23,17 @@ import Security
 /// already change far more than this (the user's shell, the agents' configs). The checks are
 /// defence in depth against accidents and drive-by tampering, not a boundary against the user.
 ///
-/// **It never makes a reply wait for the model.** The model (~219 MB) is fetched in the background
-/// from `prepare()`; until it is ready, or whenever a run fails, `samples` throws and `TTSEngines`
-/// has Kokoro say the line (`PocketVoice.kokoroStandIn`). A stock voice's own file (~6–7 MB) is the
-/// one thing waited for, briefly (60 s at most), so choosing Jane and pressing ▶ plays Jane.
-/// Failed fetches back off — 1, 5, 30 min — so a bad network can't start one on every sentence,
-/// and a voice's failed download never rests the engine for the other voices.
+/// **It never makes a reply wait for a model.** A model (~219 MB; English, or one of the six other
+/// languages) is fetched in the background from `prepare(_:)` or the first line asked in it; until
+/// it is ready, or whenever a run fails, `samples` throws and the line is **not spoken** — Pocket
+/// TTS is the only engine since the owner's decision of 3 Nov 2026, and no other voice stands in
+/// (before that, Kokoro said the line). A stock voice's own file (~6–7 MB) is the one thing waited
+/// for, briefly (60 s at most), so choosing Jane and pressing ▶ plays Jane. Failed fetches back
+/// off — 1, 5, 30 min — so a bad network can't start one on every sentence; a voice's failed
+/// download never rests the other voices, and one model's failures never rest another's.
 actor PocketSpeaker {
     enum Failure: Error, CustomStringConvertible {
-        case noProgram, sealBroken, notReady, resting, unknownVoice(String), changed(String), download(String), run(String)
+        case noProgram, sealBroken, notReady, resting, changed(String), download(String), run(String)
 
         var description: String {
             switch self {
@@ -39,7 +41,6 @@ actor PocketSpeaker {
             case .sealBroken: return "the app bundle's code seal doesn't hold"
             case .notReady: return "not ready yet (downloading, or waiting before trying again)"
             case .resting: return "resting after repeated failures"
-            case .unknownVoice(let v): return "no voice \(v)"
             case .changed(let f): return "\(f) is not the pinned file"
             case .download(let why): return "download failed: \(why)"
             case .run(let why): return "run failed: \(why)"
@@ -47,14 +48,17 @@ actor PocketSpeaker {
         }
     }
 
-    /// The program, inside the bundle. nil when not packaged (`swift run`): Kokoro speaks.
+    /// The program, inside the bundle. nil when not packaged (`swift run`): nothing is spoken.
     static var program: URL? {
         let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/pocket-tts")
         return FileManager.default.isExecutableFile(atPath: url.path) ? url : nil
     }
 
     static var folder: URL { Paths.pocketFolder }
-    static var config: URL { folder.appendingPathComponent("english.yaml") }
+    /// A model's config, at the top of Pocket's folder (`english.yaml`, as 2.0.9, `german.yaml`, …).
+    static func config(_ model: PocketModel) -> URL { folder.appendingPathComponent(model.configName) }
+    static func weights(_ model: PocketModel) -> URL { folder.appendingPathComponent(model.weights.name) }
+    static func tokenizer(_ model: PocketModel) -> URL { folder.appendingPathComponent(model.tokenizer.name) }
 
     /// Where a voice's file is: Heart in the bundle, the stock voices in Pocket's folder.
     static func location(of voice: PocketVoice) -> URL? {
@@ -65,68 +69,78 @@ actor PocketSpeaker {
     }
 
     /// Whether a voice can speak without a download — the picker's dot and `list_voices`.
-    /// Heart ships with the app; a stock voice once its file is on disk. (The shared model is
-    /// fetched at launch whichever Pocket voice is chosen, so it doesn't count against a voice.)
+    /// Heart ships with the app; a stock voice once its file is on disk. (The English model is
+    /// fetched at launch whichever English voice is chosen, so it doesn't count against one.) A
+    /// six-language voice also needs its language's model (~219 MB), fetched only for it.
     nonisolated static func isCached(_ voice: PocketVoice) -> Bool {
-        guard let url = location(of: voice) else { return false }
-        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue
-        return size == voice.file.bytes
+        func present(_ url: URL?, _ bytes: Int) -> Bool {
+            guard let url else { return false }
+            return (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue == bytes
+        }
+        guard present(location(of: voice), voice.file.bytes) else { return false }
+        guard voice.followsText else { return true }
+        return present(weights(voice.model), voice.model.weights.bytes)
+            && present(tokenizer(voice.model), voice.model.tokenizer.bytes)
     }
 
-    /// Runs: three failures in a row rest Pocket for every voice.
-    private var health = PocketHealth()
-    /// The model's fetch: one failure waits before the next try.
-    private var modelBackoff = PocketHealth(failuresBeforeRest: 1)
-    /// Each stock voice's fetch, on its own: Jane failing to download never rests Heart.
+    /// Runs: three failures in a row rest that model's voices (English failing never rests German).
+    private var health: [String: PocketHealth] = [:]
+    /// Each model's fetch: one failure waits before the next try.
+    private var modelBackoff: [String: PocketHealth] = [:]
+    /// Each stock voice's fetch, on its own (by id: jane is a voice in seven languages): Jane failing
+    /// to download never rests Heart.
     private var voiceBackoff: [String: PocketHealth] = [:]
     /// Files checked against their pin in this process, with the stamp they had then.
     private var checked: [String: FileStamp] = [:]
     /// The program's stamp when the bundle's seal last held.
     private var programStamp: FileStamp?
-    /// What english.yaml must say, byte for byte.
-    private var expectedConfig: String?
-    private var modelReady = false
-    private var modelTask: Task<Void, Error>?
+    /// What each model's config must say, byte for byte, by model name.
+    private var expectedConfig: [String: String] = [:]
+    private var modelReady: Set<String> = []
+    private var modelTasks: [String: Task<Void, Error>] = [:]
     private var voiceTasks: [String: Task<URL, Error>] = [:]
 
     // MARK: - Model
 
-    /// Fetch (once) and check the model, then write and read back the program's config. Concurrent
-    /// callers share one attempt; a failed one is remembered (`modelBackoff`) and forgotten as a
-    /// task, so the next call after the wait tries again.
-    func prepare() async throws {
-        if modelReady { return }
-        if let running = modelTask { return try await running.value }
-        let task = Task { try await self.loadModel() }
-        modelTask = task
+    /// Fetch (once) and check a model, then write and read back the program's config for it.
+    /// Concurrent callers share one attempt; a failed one is remembered (`modelBackoff`) and
+    /// forgotten as a task, so the next call after the wait tries again.
+    func prepare(_ model: PocketModel = PocketTTS.english) async throws {
+        if modelReady.contains(model.name) { return }
+        if let running = modelTasks[model.name] { return try await running.value }
+        let task = Task { try await self.loadModel(model) }
+        modelTasks[model.name] = task
         do {
             try await task.value
-            modelTask = nil
-            modelBackoff.recordSuccess()
+            modelTasks[model.name] = nil
+            modelBackoff[model.name] = nil
         } catch {
-            modelTask = nil
-            if !(error is CancellationError) { modelBackoff.recordFailure(at: Date()) }
+            modelTasks[model.name] = nil
+            if !(error is CancellationError) {
+                var backoff = modelBackoff[model.name] ?? PocketHealth(failuresBeforeRest: 1)
+                backoff.recordFailure(at: Date())
+                modelBackoff[model.name] = backoff
+            }
             throw error
         }
     }
 
-    private func loadModel() async throws {
+    private func loadModel(_ model: PocketModel) async throws {
         _ = try await verifiedProgram()
+        let config = Self.config(model)
         try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let weights = try await checkedFile(PocketTTS.weights, at: Self.folder.appendingPathComponent(PocketTTS.weights.name),
-                                            session: Self.modelSession)
-        let tokenizer = try await checkedFile(PocketTTS.tokenizer, at: Self.folder.appendingPathComponent(PocketTTS.tokenizer.name),
-                                              session: Self.modelSession)
-        let text = PocketTTS.configText(weights: Self.real(weights).path, tokenizer: Self.real(tokenizer).path)
-        try Data(text.utf8).write(to: Self.config, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.config.path)
+        let weights = try await checkedFile(model.weights, at: Self.weights(model), session: Self.modelSession)
+        let tokenizer = try await checkedFile(model.tokenizer, at: Self.tokenizer(model), session: Self.modelSession)
+        let text = model.configText(weights: Self.real(weights).path, tokenizer: Self.real(tokenizer).path)
+        try Data(text.utf8).write(to: config, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: config.path)
         // Read it back and stamp the bytes read — not whatever is at the path a moment later.
-        guard let stamp = Self.stampIfContent(of: Self.config, equals: text) else { throw Failure.changed("english.yaml") }
-        checked[Self.config.path] = stamp
-        expectedConfig = text
-        modelReady = true
-        NSLog("Pocket TTS: model ready")
+        guard let stamp = Self.stampIfContent(of: config, equals: text) else { throw Failure.changed(model.configName) }
+        checked[config.path] = stamp
+        expectedConfig[model.name] = text
+        modelReady.insert(model.name)
+        NSLog("Pocket TTS: \(model.name) model ready")
     }
 
     /// The program, provided the bundle's seal holds — checked again whenever its stamp changes.
@@ -150,20 +164,20 @@ actor PocketSpeaker {
     private func voiceFile(_ voice: PocketVoice) async throws -> URL {
         guard let url = Self.location(of: voice) else { throw Failure.changed(voice.file.name) }
         if isUnchanged(url) { return url }
-        if voiceBackoff[voice.name]?.isResting(at: Date()) == true { throw Failure.notReady }
-        if let running = voiceTasks[voice.name] { return try await running.value }
+        if voiceBackoff[voice.id]?.isResting(at: Date()) == true { throw Failure.notReady }
+        if let running = voiceTasks[voice.id] { return try await running.value }
         let task = Task { try await self.checkedFile(voice.file, at: url, canDownload: !voice.bundled, session: Self.voiceSession) }
-        voiceTasks[voice.name] = task
-        defer { voiceTasks[voice.name] = nil }
+        voiceTasks[voice.id] = task
+        defer { voiceTasks[voice.id] = nil }
         do {
             let checkedURL = try await task.value
-            voiceBackoff[voice.name] = nil
+            voiceBackoff[voice.id] = nil
             return checkedURL
         } catch {
             if !(error is CancellationError) {
-                var backoff = voiceBackoff[voice.name] ?? PocketHealth(failuresBeforeRest: 1)
+                var backoff = voiceBackoff[voice.id] ?? PocketHealth(failuresBeforeRest: 1)
                 backoff.recordFailure(at: Date())
-                voiceBackoff[voice.name] = backoff
+                voiceBackoff[voice.id] = backoff
             }
             throw error
         }
@@ -171,18 +185,21 @@ actor PocketSpeaker {
 
     // MARK: - Speaking
 
-    /// One sentence in `voiceName`, as 24 kHz samples at the voice's gain. Throws whenever Pocket
-    /// can't say it — the caller has Kokoro say it instead. `CancellationError` (barge-in) kills
-    /// the run and is not counted as a failure. Only a failed *run* counts toward resting Pocket:
-    /// a missing model or voice file is a download's business, with its own backoff.
-    func samples(_ text: String, voice voiceName: String) async throws -> [Float] {
+    /// One sentence in `voice`, as 24 kHz samples at the voice's gain. Throws whenever Pocket can't
+    /// say it, and then the line is not spoken (owner, 3 Nov 2026: no other voice stands in).
+    /// `CancellationError` (barge-in) kills the run and is not counted as a failure. Only a failed
+    /// *run* counts toward resting a model: a missing model or voice file is a download's business,
+    /// with its own backoff.
+    func samples(_ text: String, voice: PocketVoice) async throws -> [Float] {
         guard Self.program != nil else { throw Failure.noProgram }
-        guard let voice = PocketTTS.voice(named: voiceName) else { throw Failure.unknownVoice(voiceName) }
+        let model = voice.model
         let now = Date()
-        guard !health.isResting(at: now) else { throw Failure.resting }
-        guard modelReady else {
-            // Never wait for the model inside a reply: start (or join) the fetch, let Kokoro speak.
-            if modelTask == nil, !modelBackoff.isResting(at: now) { Task { try? await self.prepare() } }
+        guard health[model.name]?.isResting(at: now) != true else { throw Failure.resting }
+        guard modelReady.contains(model.name) else {
+            // Never wait for a model inside a reply: start (or join) the fetch; this line is not spoken.
+            if modelTasks[model.name] == nil, modelBackoff[model.name]?.isResting(at: now) != true {
+                Task { try? await self.prepare(model) }
+            }
             throw Failure.notReady
         }
 
@@ -191,17 +208,17 @@ actor PocketSpeaker {
             voiceURL = try await voiceFile(voice)
         } catch {
             if error is CancellationError || Task.isCancelled { throw CancellationError() }
-            NSLog("Pocket TTS (\(voice.name)): voice not available (\(error)); Kokoro speaks this line")
+            NSLog("Pocket TTS (\(voice.id)): voice not available (\(error)); this line is not spoken")
             throw error
         }
 
         do {
             let program = try await verifiedProgram()
-            try modelUnchanged()
+            try modelUnchanged(model)
             try unchanged(voiceURL)
-            let spoken = PocketText.spoken(text)
+            let spoken = PocketText.spoken(text, language: voice.language)
             let argv = PocketTTS.arguments(
-                program: Self.real(program).path, config: Self.real(Self.config).path, voice: Self.real(voiceURL).path,
+                program: Self.real(program).path, config: Self.real(Self.config(model)).path, voice: Self.real(voiceURL).path,
                 pocketFolder: Self.real(Self.folder).path, app: Self.real(Bundle.main.bundleURL).path,
                 home: Self.real(FileManager.default.homeDirectoryForCurrentUser).path)
             let result = try await PocketProcess.run(
@@ -211,13 +228,15 @@ actor PocketSpeaker {
             if result.tooLarge { throw Failure.run("output over its cap") }
             guard result.status == 0, !result.signalled else { throw Failure.run("exit \(result.status)") }
             let samples = try PocketWAV.samples(fromWAV: result.output, gainDB: voice.gainDB)
-            health.recordSuccess()
+            health[model.name] = nil
             return samples
         } catch {
             if error is CancellationError || Task.isCancelled { throw CancellationError() }
-            health.recordFailure(at: Date())
+            var runs = health[model.name] ?? PocketHealth()
+            runs.recordFailure(at: Date())
+            health[model.name] = runs
             // Metadata only — the text is the user's conversation and NSLog lands in system logs.
-            NSLog("Pocket TTS (\(voice.name)): \(error); Kokoro speaks this line\(health.isResting(at: Date()) ? ", resting" : "")")
+            NSLog("Pocket TTS (\(voice.id)): \(error); this line is not spoken\(runs.isResting(at: Date()) ? ", resting" : "")")
             throw error
         }
     }
@@ -249,16 +268,16 @@ actor PocketSpeaker {
         return url
     }
 
-    /// The model's files — weights, tokenizer, config — still exactly as checked, the config by its
+    /// A model's files — weights, tokenizer, config — still exactly as checked, the config by its
     /// content too. Any one touched since makes the whole model un-ready, so the next line starts a
-    /// fresh check in the background and Kokoro speaks meanwhile.
-    private func modelUnchanged() throws {
-        let files = [PocketTTS.weights.name, PocketTTS.tokenizer.name].map { Self.folder.appendingPathComponent($0) }
-            + [Self.config]
-        let configHolds = expectedConfig.map { Self.stampIfContent(of: Self.config, equals: $0) == checked[Self.config.path] } ?? false
-        for url in files where !isUnchanged(url) || (url == Self.config && !configHolds) {
+    /// fresh check in the background, and lines in it are not spoken meanwhile.
+    private func modelUnchanged(_ model: PocketModel) throws {
+        let config = Self.config(model)
+        let files = [Self.weights(model), Self.tokenizer(model), config]
+        let configHolds = expectedConfig[model.name].map { Self.stampIfContent(of: config, equals: $0) == checked[config.path] } ?? false
+        for url in files where !isUnchanged(url) || (url == config && !configHolds) {
             for f in files { checked[f.path] = nil }
-            modelReady = false
+            modelReady.remove(model.name)
             throw Failure.changed(url.lastPathComponent)
         }
     }
@@ -311,11 +330,11 @@ actor PocketSpeaker {
               let code else { return false }
         let flags = SecCSFlags(rawValue: UInt32(kSecCSCheckNestedCode) | UInt32(kSecCSStrictValidate))
         let status = SecStaticCodeCheckValidity(code, flags, nil)
-        if status != errSecSuccess { NSLog("Pocket TTS: the app bundle's seal check failed (OSStatus \(status)); Kokoro speaks") }
+        if status != errSecSuccess { NSLog("Pocket TTS: the app bundle's seal check failed (OSStatus \(status)); nothing is spoken") }
         return status == errSecSuccess
     }
 
-    /// The model: no bytes for 30 s is a failure, the whole file may take 30 minutes on a slow line.
+    /// A model: no bytes for 30 s is a failure, the whole file may take 30 minutes on a slow line.
     private static let modelSession = session(resourceTimeout: 1800)
     /// A stock voice (~6–7 MB) is waited for inside a reply, so it gets a minute, not the default week.
     private static let voiceSession = session(resourceTimeout: 60)

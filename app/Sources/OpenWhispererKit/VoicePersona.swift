@@ -29,9 +29,11 @@ public enum VoicePersona {
         public let name: String
         /// The character itself, lowercase and mid-sentence: "quietly self-assured, …".
         public let descriptor: String
-        /// The Kokoro voice-id prefix that selects this persona automatically. Nil for a
-        /// persona reachable only by explicit override — which is what a Supertonic-language
-        /// persona would be, since every Supertonic id begins `supertonic:`.
+        /// The key that selects this persona automatically: the hook's `voice_persona_key()` gives
+        /// it to a Pocket voice by its speaker's accent (`PocketVoice.personaKey`), and to a Kokoro
+        /// id — which only a per-project `OW_TTS_VOICE` can still name since Kokoro's removal
+        /// (3 Nov 2026) — by its first character. Nil for a persona reachable only by explicit
+        /// override, as the six-language voices (`pocket:de:jane`) get no persona of their own.
         public let prefix: Character?
 
         public init(id: String, accent: String, name: String, descriptor: String, prefix: Character?) {
@@ -78,8 +80,9 @@ public enum VoicePersona {
         Persona(id: "chinese", accent: "Mandarin Chinese", name: "Chinese",
                 descriptor: "pragmatic and modest, understated, fond of a proverb, unfussed by small things", prefix: "z"),
 
-        // Override-only (`prefix: nil`): every Supertonic id begins `supertonic:`, so no
-        // first-character lookup can ever reach these. Until issue #39 decides how
+        // Override-only (`prefix: nil`): written when the Supertonic-3 voices (removed 3 Nov
+        // 2026) got no persona automatically; the six-language Pocket voices get none either, so
+        // no automatic lookup can reach these. Until issue #39 decides how
         // `resolve_flavor()` should key Supertonic voices automatically, choosing one here
         // is the only way a Dutch or German voice gets any character at all.
         //
@@ -106,11 +109,11 @@ public enum VoicePersona {
                 descriptor: "expansive and quick to debate, always warmly; takes the long view, having watched empires come and go", prefix: nil),
     ]
 
-    /// Personas a voice can select on its own — the nine Kokoro prefixes.
+    /// Personas a voice can select on its own — the nine keys of the hook's first-character map.
     public static var automaticPersonas: [Persona] { all.filter { $0.prefix != nil } }
 
     /// Personas reachable only by explicit choice. Surfaced in Settings only when a
-    /// Supertonic voice is selected: they exist because those voices get no persona
+    /// six-language voice (jane in German, …) is selected: those voices get no persona
     /// automatically, and offering "Dutch" beside an American-English voice is a pairing
     /// nobody asked for.
     public static var overrideOnlyPersonas: [Persona] { all.filter { $0.prefix == nil } }
@@ -124,14 +127,16 @@ public enum VoicePersona {
 
     /// The persona a voice selects on its own, ignoring any override.
     ///
-    /// Keyed on the first character exactly as the hook is (`${voice:0:1}`). No
-    /// `isSupertonic` guard: a `supertonic:nl:F1` id starts with `s`, which is not a key, so
-    /// it falls out as `nil` for the same reason it does in bash. A guard would make Swift
-    /// stricter than the hook in the one case the test cannot see.
-    ///
     /// A Pocket voice has no meaningful first character (`pocket:` would read as Brazilian), so
     /// it uses its speaker's accent instead — `PocketVoice.personaKey`, which mirrors the hook's
-    /// `voice_persona_key()` and is held equal to it by `HookTests`.
+    /// `voice_persona_key()` and is held equal to it by `HookTests`. A six-language voice
+    /// (`pocket:de:jane`) has none, as the hook's `pocket:*` arm gives it none.
+    ///
+    /// Any other id — only a per-project `OW_TTS_VOICE` can still hold a Kokoro or Supertonic-3
+    /// id since those engines were removed (3 Nov 2026) — is keyed on its first character
+    /// exactly as the hook is (`${voice:0:1}`): this mirrors the hook, not the router, so a
+    /// `supertonic:nl:F1` id (`s`, not a key) falls out as `nil` for the same reason it does in
+    /// bash.
     public static func forVoice(_ voiceID: String) -> Persona? {
         let trimmed = voiceID.trimmingCharacters(in: .whitespacesAndNewlines)
         if PocketTTS.isPocketID(trimmed) {

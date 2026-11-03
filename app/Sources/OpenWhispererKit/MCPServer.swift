@@ -7,8 +7,8 @@ public enum MCPOutcome {
     case json(Data)
     /// Send `202 Accepted` with an empty body (JSON-RPC notification — nothing to reply).
     case accepted
-    /// Send `response` (200) AND play `text` aloud (optionally in `voice`/`speed`). The one side effect.
-    case speak(response: Data, text: String, voice: String?, speed: Double?)
+    /// Send `response` (200) AND play `text` aloud (optionally in `voice`). The one side effect.
+    case speak(response: Data, text: String, voice: String?)
 }
 
 /// Pure, transport-free dispatch for the minimal slice of MCP that Claude Code needs to register
@@ -65,8 +65,7 @@ public struct MCPServer {
                     "type": "object",
                     "properties": [
                         "text": ["type": "string", "description": "The text to speak aloud."],
-                        "voice": ["type": "string", "description": "Optional voice id: either a Kokoro id (e.g., 'af_heart', 'bf_emma', 'jf_alpha') or a multilingual id of the form 'supertonic:<lang>:<style>' (e.g., 'supertonic:nl:F1' for Dutch), which speaks languages Kokoro has no voice for. Discover available IDs using list_voices. Pass different voice IDs in consecutive speak calls to script multi-character dialogue without external code."],
-                        "speed": ["type": "number", "description": "Optional playback speed, 0.7–1.5; defaults to the user's setting."],
+                        "voice": ["type": "string", "description": "Optional voice id: an English voice of the form 'pocket:<name>' (e.g., 'pocket:heart', 'pocket:michael') or a voice in another language of the form 'pocket:<lang>:<name>' (e.g., 'pocket:de:jane' for German); English, Spanish, Italian, Portuguese, Dutch, German and French have voices. Discover available IDs using list_voices. Pass different voice IDs in consecutive speak calls to script multi-character dialogue without external code."],
                     ],
                     "required": ["text"],
                 ],
@@ -114,13 +113,14 @@ public struct MCPServer {
                     "isError": false,
                 ]))
             }
+            // A `speed` argument (older hooks and clients still send one) is ignored: Pocket TTS,
+            // the only engine since 3 Nov 2026, has no speed control.
             let voice = Self.validVoiceID(args["voice"] as? String)
-            let speed = args["speed"] as? Double
             let response = Self.resultResponse(id: requestID, result: [
                 "content": [["type": "text", "text": "Speaking."]],
                 "isError": false,
             ])
-            return .speak(response: response, text: text, voice: voice, speed: speed)
+            return .speak(response: response, text: text, voice: voice)
 
         default:
             return .json(Self.errorResponse(id: requestID, code: -32601, message: "Method not found: \(method)"))
@@ -152,30 +152,18 @@ public struct MCPServer {
         let voice = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !voice.isEmpty else { return nil }
 
-        // Multilingual (Supertonic) ids carry an explicit engine tag and contain characters the
-        // Kokoro shape check below rejects (`:`, uppercase style). Validate them through the
-        // router instead and return the canonical spelling, so a `supertonic:NL:f1` from a
-        // per-project override isn't silently dropped back to the global voice.
-        // Pocket ids carry `:` too; only a voice Pocket actually has is accepted, canonical
-        // and lowercase, so the model echoing `pocket:Heart` still lands on Heart.
+        // Only a voice Pocket actually has is accepted, canonical and lowercase, so the model
+        // echoing `pocket:Heart` or `pocket:DE:jane` still lands on the voice.
         if PocketTTS.isPocketID(voice) {
             return PocketTTS.voice(forID: voice)?.id
         }
 
-        if voice.lowercased().hasPrefix(TTSVoiceRouter.supertonicPrefix) {
-            let route = TTSVoiceRouter.route(voice)
-            guard route.engine == .supertonic, let language = route.language else { return nil }
-            return TTSVoiceRouter.supertonicID(language: language, style: route.voice)
-        }
-
-        let chars = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789_")
-        guard voice.rangeOfCharacter(from: chars.inverted) == nil,
-              let underscore = voice.firstIndex(of: "_"),
-              voice.distance(from: voice.startIndex, to: underscore) == 2,
-              underscore < voice.index(before: voice.endIndex) else { return nil }
-        let prefix = voice[..<underscore]
-        guard prefix.allSatisfy(\.isLetter) else { return nil }
-        return voice
+        // A Kokoro or Supertonic-3 id (both engines removed, owner, 3 Nov 2026) is still accepted:
+        // a per-project OW_TTS_VOICE may name one, and dropping it would put that project back on
+        // the global voice. It passes as given; `TTSVoiceRouter` maps it to the closest Pocket
+        // voice where the line is spoken, and the app logs that once.
+        if VoiceMigration.pocketID(forLegacy: voice) != nil { return voice }
+        return nil
     }
 
     private static func encode(_ obj: [String: Any]) -> Data {

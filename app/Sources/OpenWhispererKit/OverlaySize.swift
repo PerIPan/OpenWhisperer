@@ -1,7 +1,7 @@
 import Foundation
 
 /// Parse/clamp/format for the overlay's persisted window size pref
-/// (`overlay_size`, "220x84"). Same parse-with-default shape as `TTSSpeed`
+/// (`overlay_size`, "220x84"). Same parse-with-default shape as `TTSVolume`
 /// and `OverlayStyle`: bad/missing input never breaks the overlay.
 public struct OverlaySize: Equatable {
     public static let minWidth: Double = 180, minHeight: Double = 64

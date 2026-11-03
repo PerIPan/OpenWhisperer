@@ -6,7 +6,7 @@ import OpenWhispererKit
 /// TTS server for the bash hook. Loopback-only. Serves exactly what the hook + health
 /// checks need:
 ///   GET  /v1/models        -> 200 minimal models JSON
-///   POST /v1/audio/speech  -> 200 WAV (FluidAudio Kokoro) | 500 on failure
+///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 500 when Pocket can't say it
 ///   POST /v1/audio/play    -> 202 Accepted; plays sentence-by-sentence via the in-app player
 ///   POST /mcp              -> MCP (Streamable HTTP) JSON-RPC; exposes the `speak` tool to agents
 ///
@@ -178,22 +178,18 @@ final class TTSHTTPServer {
         }
         switch (req.method, req.path.split(separator: "?").first.map(String.init) ?? req.path) {
         case ("GET", "/v1/models"):
-            let json = #"{"object":"list","data":[{"id":"prince-canuma/Kokoro-82M","object":"model"}]}"#
+            let json = #"{"object":"list","data":[{"id":"kyutai/pocket-tts","object":"model"}]}"#
             respond(conn, "200 OK", Data(json.utf8), contentType: "application/json")
 
         case ("POST", "/v1/audio/speech"):
             let json = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any]
             let input = json?["input"] as? String ?? ""
-            // Same validator the MCP `speak` tool uses: an unvalidated id reaches FluidAudio's
-            // voice-pack cache, which keys on the raw string, so `af-heart`/`af.heart`/… each
-            // cache another copy of the same pack.
+            // Same validator the MCP `speak` tool uses, so the entry points agree on what a voice
+            // id is. A `speed` in the body is ignored: Pocket TTS has no speed control.
             let voice = MCPServer.validVoiceID(json?["voice"] as? String) ?? Self.userVoice()
-            // Guard finiteness so a non-finite override can't slip a NaN past clamp into synthesis
-            // (JSON can't carry NaN/Inf today, but don't rely on the serializer for that safety).
-            let speed = (json?["speed"] as? Double).flatMap { $0.isFinite ? TTSSpeed.clamp(Float($0)) : nil } ?? Self.userSpeed()
             Task { [tts] in
                 do {
-                    let wav = try await tts.synthesize(input, voice: voice, speed: speed)
+                    let wav = try await tts.synthesize(input, voice: voice)
                     self.respond(conn, "200 OK", wav, contentType: "audio/wav")
                 } catch {
                     self.respond(conn, "500 Internal Server Error",
@@ -206,17 +202,15 @@ final class TTSHTTPServer {
             // player synthesizes sentence-by-sentence and queues sequential playback.
             let json = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any]
             let input = json?["input"] as? String ?? ""
-            // Same validator the MCP `speak` tool uses: an unvalidated id reaches FluidAudio's
-            // voice-pack cache, which keys on the raw string, so `af-heart`/`af.heart`/… each
-            // cache another copy of the same pack.
+            // Same validator the MCP `speak` tool uses; a `speed` (Pi's extension still sends
+            // one) is ignored: Pocket TTS has no speed control.
             let voice = MCPServer.validVoiceID(json?["voice"] as? String) ?? Self.userVoice()
-            let speed = (json?["speed"] as? Double).flatMap { $0.isFinite ? TTSSpeed.clamp(Float($0)) : nil } ?? Self.userSpeed()
             // Muted (menubar): accept and drop, saying so — the Pi extension reads the status.
             if FileManager.default.fileExists(atPath: Paths.ttsMuted.path) {
                 respond(conn, "200 OK", Data(#"{"status":"muted"}"#.utf8), contentType: "application/json")
                 return
             }
-            Task { [playback] in await playback.play(text: input, voice: voice, speed: speed) }
+            Task { [playback] in await playback.play(text: input, voice: voice) }
             respond(conn, "202 Accepted",
                     Data(#"{"status":"accepted"}"#.utf8), contentType: "application/json")
 
@@ -229,9 +223,8 @@ final class TTSHTTPServer {
                 respond(conn, "200 OK", data, contentType: "application/json")
             case .accepted:
                 respond(conn, "202 Accepted", Data())
-            case .speak(let response, let text, let voice, let speed):
-                let resolvedSpeed = speed.flatMap { $0.isFinite ? TTSSpeed.clamp(Float($0)) : nil } ?? Self.userSpeed()
-                Task { [playback] in await playback.play(text: text, voice: voice ?? Self.userVoice(), speed: resolvedSpeed) }
+            case .speak(let response, let text, let voice):
+                Task { [playback] in await playback.play(text: text, voice: voice ?? Self.userVoice()) }
                 respond(conn, "200 OK", response, contentType: "application/json")
             }
 
@@ -251,18 +244,12 @@ final class TTSHTTPServer {
         }
     }
 
-    /// The user's selected TTS voice (global `tts_voice` pref), or the Kokoro default. Used when a
+    /// The user's selected TTS voice (global `tts_voice` pref), or the default (Heart). Used when a
     /// request omits a voice — notably the `speak` MCP tool, which the model calls with text only.
     private static func userVoice() -> String {
         let v = (try? String(contentsOf: Paths.ttsVoice, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return (v?.isEmpty == false) ? v! : TTSVoiceRouter.defaultVoice
-    }
-
-    /// The user's global TTS speed (`tts_speed`), clamped, or the 1.1× default.
-    /// Used by the blocking WAV path when the request omits a `speed`.
-    private static func userSpeed() -> Float {
-        TTSSpeed.parse(try? String(contentsOf: Paths.ttsSpeed, encoding: .utf8))
     }
 
     private func respond(_ conn: NWConnection, _ status: String, _ body: Data, contentType: String = "text/plain") {

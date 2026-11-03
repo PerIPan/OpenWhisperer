@@ -1,6 +1,6 @@
 import Foundation
 
-/// Headless native-TTS server mode (`OpenWhisperer --serve-tts`). Starts `KokoroTTS` +
+/// Headless native-TTS server mode (`OpenWhisperer --serve-tts`). Starts `TTSEngines` (Pocket TTS) +
 /// `TTSHTTPServer` on :8000 and blocks — no GUI, no setup manager. Useful for testing the
 /// native TTS path with `curl` and for CI; the real GUI hosts the same pieces via `ServerManager`.
 enum ServeTTSMode {
@@ -10,8 +10,10 @@ enum ServeTTSMode {
         let port = UInt16(ProcessInfo.processInfo.environment["TTS_PORT"] ?? "") ?? 8000
         let server = TTSHTTPServer(port: port, tts: tts, playback: playback)
 
-        // Warm the model in the background so the first request isn't cold.
-        Task { try? await tts.prepare() }
+        // Fetch and check the model in the background so the first request isn't cold. Pocket
+        // runs only from a packaged app (`Contents/Helpers/pocket-tts`), so under `swift run`
+        // nothing is spoken and `/v1/audio/speech` answers 500.
+        tts.prepare()
 
         do {
             // The bind is asynchronous: a port in use arrives through the callback, not the throw.

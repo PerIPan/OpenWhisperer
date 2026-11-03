@@ -4,7 +4,7 @@ import Foundation
 /// chunks for pipelined TTS synthesis: chunk 1 plays while chunk 2+ are still synthesizing.
 ///
 /// Pure and deterministic with no `NaturalLanguage` dependency, so it builds and unit-tests under
-/// Command Line Tools beside `SubmitTrigger` / `NumberNormalizer`. A wrong split only costs a tiny
+/// Command Line Tools beside `SubmitTrigger` / `PocketText`. A wrong split only costs a tiny
 /// extra synth call or a micro-gap — never wrong audio — so the boundary rules stay deliberately
 /// simple: break on `.` / `!` / `?` followed by whitespace or end-of-text, and on newlines,
 /// skipping decimals / version numbers (digit·digit) and a small set of abbreviations. Fragments
