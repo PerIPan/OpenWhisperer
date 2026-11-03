@@ -3,12 +3,13 @@ import Foundation
 /// The national-character persona carried into spoken replies.
 ///
 /// `hooks/voice-shared.sh`'s `resolve_flavor()` adds a persona line to the nudge on every
-/// turn, so picking `ff_siwis` doesn't just change the accent — it tells the model to be
-/// "dry and faintly unimpressed" for as long as that voice is selected.
+/// turn, so picking Vera doesn't just change the accent — it tells the model to be
+/// "dry and unflappable" for as long as that voice is selected.
 ///
 /// Two ways in, both resolved by the hook:
 ///
-/// - **Automatic** (the default): keyed off the voice id's first character, as it always was.
+/// - **Automatic** (the default): keyed off the speaker's accent of the Pocket voice that speaks
+///   (`PocketVoice.personaKey`). Until 3 Nov 2026 Kokoro ids were keyed by their first character.
 /// - **Override**: the `tts_persona` pref (or `OW_TTS_PERSONA`) names a persona by `id`,
 ///   decoupling character from voice. The accent still comes from the voice — the nudge
 ///   already names accent and persona in separate clauses, so "a French accent, adopt a
@@ -29,11 +30,12 @@ public enum VoicePersona {
         public let name: String
         /// The character itself, lowercase and mid-sentence: "quietly self-assured, …".
         public let descriptor: String
-        /// The key that selects this persona automatically: the hook's `voice_persona_key()` gives
-        /// it to a Pocket voice by its speaker's accent (`PocketVoice.personaKey`), and to a Kokoro
-        /// id — which only a per-project `OW_TTS_VOICE` can still name since Kokoro's removal
-        /// (3 Nov 2026) — by its first character. Nil for a persona reachable only by explicit
-        /// override, as the six-language voices (`pocket:de:jane`) get no persona of their own.
+        /// The single-character key of the hook's case arm. `voice_persona_key()` gives a Pocket
+        /// voice its speaker's accent (`PocketVoice.personaKey`): `a` or `b`. The other seven are the
+        /// first characters Kokoro's ids carried; since Kokoro's removal (3 Nov 2026) no voice
+        /// selects them on its own, and they stay as the arms' keys (and this list's "voices can
+        /// have these" set) so the three copies remain one map. Nil for a persona that never had a
+        /// voice of its own, as the six-language voices (`pocket:de:jane`) get no persona.
         public let prefix: Character?
 
         public init(id: String, accent: String, name: String, descriptor: String, prefix: Character?) {
@@ -82,15 +84,16 @@ public enum VoicePersona {
 
         // Override-only (`prefix: nil`): written when the Supertonic-3 voices (removed 3 Nov
         // 2026) got no persona automatically; the six-language Pocket voices get none either, so
-        // no automatic lookup can reach these. Until issue #39 decides how
-        // `resolve_flavor()` should key Supertonic voices automatically, choosing one here
-        // is the only way a Dutch or German voice gets any character at all.
+        // no automatic lookup can reach these. Choosing one here is the only way German jane
+        // gets any character at all (issue #39 asked how voices like it should get one). Polish,
+        // Russian, Turkish, Finnish, Korean and Greek have no Pocket voice since that date; they
+        // stay as overrides for any voice.
         //
         // Text is hakan's, drafted in #39 to the bar he set there: manner not vocabulary,
         // fond not mocking, and each persona owning its *own axis* rather than being a
         // fourth synonym for "warm". Not reworded here — inventing replacements would be
-        // exactly the failure that bar exists to prevent. The remaining Supertonic
-        // languages stay unwritten rather than padded out.
+        // exactly the failure that bar exists to prevent. Other languages stay unwritten
+        // rather than padded out.
         Persona(id: "dutch", accent: "Dutch", name: "Dutch",
                 descriptor: "direct to the point of bluntness and considers that a courtesy; says the plain thing and trusts you can take it", prefix: nil),
         Persona(id: "german", accent: "German", name: "German",
@@ -132,18 +135,15 @@ public enum VoicePersona {
     /// `voice_persona_key()` and is held equal to it by `HookTests`. A six-language voice
     /// (`pocket:de:jane`) has none, as the hook's `pocket:*` arm gives it none.
     ///
-    /// Any other id — only a per-project `OW_TTS_VOICE` can still hold a Kokoro or Supertonic-3
-    /// id since those engines were removed (3 Nov 2026) — is keyed on its first character
-    /// exactly as the hook is (`${voice:0:1}`): this mirrors the hook, not the router, so a
-    /// `supertonic:nl:F1` id (`s`, not a key) falls out as `nil` for the same reason it does in
-    /// bash.
+    /// A Kokoro or Supertonic-3 id (only a per-project `OW_TTS_VOICE` can still hold one since those
+    /// engines were removed, 3 Nov 2026) gets the persona of the Pocket voice that now speaks it
+    /// (`VoiceMigration.pocketID(forLegacy:)`), as the hook's `pocket_voice()` does: `bf_emma` is
+    /// said by Heart, so American, no longer British. Anything else has none.
     public static func forVoice(_ voiceID: String) -> Persona? {
         let trimmed = voiceID.trimmingCharacters(in: .whitespacesAndNewlines)
-        if PocketTTS.isPocketID(trimmed) {
-            return PocketTTS.voice(forID: trimmed)?.personaKey.flatMap { byPrefix[$0] }
-        }
-        guard let first = trimmed.first else { return nil }
-        return byPrefix[first]
+        let id = VoiceMigration.pocketID(forLegacy: trimmed) ?? trimmed
+        guard PocketTTS.isPocketID(id) else { return nil }
+        return PocketTTS.voice(forID: id)?.personaKey.flatMap { byPrefix[$0] }
     }
 
     /// Look up an explicitly chosen persona by its stored id.

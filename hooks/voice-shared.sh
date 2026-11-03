@@ -102,31 +102,80 @@ resolve_depth_line() {
   fi
 }
 
-# Native-tongue flavor: for a personified voice, an ungated persona keyed off the voice id's
-# first char: a light national character, set for English (a/b) too. The flavors stay subdued,
-# so they don't detract from the message. Personality only, no vocabulary steering; whatever
-# code-switching happens is the model's own.
+# Native-tongue flavor: for a personified voice, an ungated persona: a light national
+# character, set for English too. The flavors stay subdued, so they don't detract from the
+# message. Personality only, no vocabulary steering; whatever code-switching happens is the
+# model's own.
 # This map is the source of truth for what the model is told (unknown/no voice → nothing).
 # `VoicePersona` in OpenWhispererKit mirrors it for display only, so Settings can disclose the
 # persona a voice carries; reword here first. HookTests' voicePersonaParityFailures() parses
 # these arms and fails if the two drift.
 # Resolved voice: per-project OW_TTS_VOICE env → global tts_voice file.
-# The key resolve_flavor() looks a voice's persona up by. A Kokoro id: its first character
-# (af_heart → a). A Pocket TTS voice can't use that — `pocket:` starts with p, the Brazilian
-# key — so it gets its speaker's documented accent: heart is af_heart's clone; jane, eve and
-# michael are American VCTK speakers (p339, p361, p360), vera an English one (p229); alba's
-# accent is not documented, so she gets none, like any voice we can't place. Mirrors
-# PocketVoice.personaKey (Kit) and POCKET_PERSONA_KEYS (Pi); HookTests parses these arms, so
-# keep their shape: pocket:<name>) echo "<key>".
+
+# The Pocket TTS voice a voice id is spoken in. Owner, 3 Nov 2026: Pocket TTS is the only engine;
+# Kokoro and Supertonic-3 were removed and nothing replaces them. The app moves a stored
+# tts_voice to Pocket once at launch, but a per-project OW_TTS_VOICE can still name an old voice,
+# and the app speaks it in the closest Pocket voice — so the persona and the reply language must
+# be read from that voice, not from the old id:
+#   - a Supertonic-3 id in one of Pocket's six other languages, or Kokoro's Spanish, French,
+#     Italian or Portuguese voice → jane in that language (`supertonic:de:M1` → pocket:de:jane);
+#   - any other old voice by its sex → Heart (female) or Michael (male): Kokoro's second letter
+#     (`bm_george`), Supertonic's style (`M1`; none was F1);
+#   - `pocket:en:<name>` → pocket:<name> (English is the plain form);
+#   - anything else as given (lowercased): a Pocket id, or no voice the app knows.
+# Mirrors VoiceMigration.pocketID(forLegacy:) in the app and pocketVoice() in the Pi extension;
+# HookTests' voiceIDParityFailures() runs all three over the same ids.
+pocket_voice() {
+  local id lang style rest
+  id=$(printf '%s' "$1" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+  case "$id" in
+    pocket:en:*) printf 'pocket:%s' "${id#pocket:en:}"; return ;;
+    supertonic:*)
+      lang=$(printf '%s' "$id" | cut -d: -f2)
+      style=$(printf '%s' "$id" | cut -d: -f3)
+      case "$lang" in
+        es|it|pt|nl|de|fr) printf 'pocket:%s:jane' "$lang" ;;
+        [a-z][a-z]) case "$style" in m*) printf 'pocket:michael' ;; *) printf 'pocket:heart' ;; esac ;;
+        *) printf '%s' "$id" ;;
+      esac
+      return ;;
+  esac
+  # Kokoro's id shape: two letters (language, then f or m), an underscore, then letters, digits
+  # or underscores (af_heart, zm_yunxi).
+  rest="${id:3}"
+  case "$id" in
+    [a-z][a-z]_?*)
+      case "$rest" in *[!a-z0-9_]*) printf '%s' "$id"; return ;; esac
+      case "${id:0:1}" in
+        e) printf 'pocket:es:jane' ;;
+        f) printf 'pocket:fr:jane' ;;
+        i) printf 'pocket:it:jane' ;;
+        p) printf 'pocket:pt:jane' ;;
+        *) case "${id:1:1}" in m) printf 'pocket:michael' ;; *) printf 'pocket:heart' ;; esac ;;
+      esac
+      return ;;
+  esac
+  printf '%s' "$id"
+}
+
+# The key resolve_flavor() looks a voice's persona up by: its speaker's documented accent. heart
+# is af_heart's clone; jane, eve and michael are American VCTK speakers (p339, p361, p360), vera
+# an English one (p229); alba's accent is not documented, so she gets none, and jane in the six
+# other languages gets none either (the reply-language line takes its place). An old Kokoro or
+# Supertonic-3 id gets the persona of the Pocket voice that now speaks it (pocket_voice), and
+# anything else none. (Before 3 Nov 2026 a Kokoro id was keyed by its first character —
+# `bf_emma` → b, British — but Heart, who now says it, is American.) Mirrors PocketVoice.personaKey
+# (Kit) and POCKET_PERSONA_KEYS (Pi); HookTests parses these arms, so keep their shape:
+# pocket:<name>) echo "<key>".
 voice_persona_key() {
-  case "$1" in
+  case "$(pocket_voice "$1")" in
     pocket:heart) echo "a" ;;
     pocket:jane) echo "a" ;;
     pocket:eve) echo "a" ;;
     pocket:michael) echo "a" ;;
     pocket:vera) echo "b" ;;
     pocket:*) echo "" ;;
-    *) printf '%s' "${1:0:1}" ;;
+    *) echo "" ;;
   esac
 }
 
@@ -141,10 +190,11 @@ resolve_flavor() {
   [ -z "$override" ] && override=$(cat "$APP_SUPPORT/tts_persona" 2>/dev/null)
   override=$(printf '%s' "$override" | tr -d '[:space:]' | tr 'A-Z' 'a-z')
 
-  # One case, two kinds of key: the Kokoro voice-id first character for the automatic path,
-  # and the persona id for an override. Single chars and words cannot collide, so they share
-  # arms. This is the shape issue #39 proposes for keying Supertonic voices by language code.
-  # Try the override first, then the voice's own prefix. One `case`, walked at most twice,
+  # One case, two kinds of key: a single character for the automatic path (voice_persona_key
+  # gives `a` or `b`; the other seven are what Kokoro's first character used to select, kept so
+  # the Kit's VoicePersona.prefix and Pi stay one map), and the persona id for an override.
+  # Single chars and words cannot collide, so they share arms.
+  # Try the override first, then the voice's own key. One `case`, walked at most twice,
   # so an unrecognized override degrades to the voice instead of stripping the persona —
   # and there is no second copy of the map to drift out of sync with this one.
   local auto
@@ -201,22 +251,24 @@ article() {
 }
 
 
-# Reply language for the multilingual (Supertonic) voices. A Dutch voice reading English text is
-# pointless, so when one of those voices is active we tell the model to write the spoken summary
-# in that language. The language rides inside the voice id (`supertonic:<lang>:<style>`), so this
-# is a plain code→name lookup rather than the first-char scheme resolve_flavor uses for Kokoro.
+# Reply language for the six-language voices: jane in Spanish, Italian, Portuguese, Dutch, German
+# and French. A Dutch voice reading English text is pointless, so when one of those voices is
+# active we tell the model to write the spoken summary in that language. The language rides
+# inside the voice id (`pocket:<lang>:jane`), so this is a plain code→name lookup.
 #
 # Like the persona map, this lives ONLY here — no Swift parity pair — and HookTests is its guard.
-# Kokoro voices are unaffected (their language is implied by the voice and the model already
-# replies in the user's language); `en` gets no line since English is the default.
+# The English voices are unaffected; `en` gets no line since English is the default.
+# Owner, 3 Nov 2026 (Pocket TTS only): the map holds exactly the seven languages Pocket speaks. A
+# language Pocket has no model for gets no voice, so it gets no line either — not from an old
+# Supertonic-3 id (Heart or Michael speaks that now) and not from a pin (it is ignored).
 resolve_language_line() {
   # The reply language has two layers. A *pin* — per-project OW_TTS_LANGUAGE, else the global
   # tts_language file — names the language every spoken reply is written in, whatever the
-  # conversation is in. Without a pin, a Supertonic voice's own language is only the *default*:
-  # the model may switch when asked or when the conversation is in another language, because
-  # the engine follows the language of the text it is handed (TTSLanguageFollow in the app),
-  # not the language fused into the voice id. Kokoro voices get no line at all; an English
-  # Supertonic voice gets none either (English is already the default).
+  # conversation is in. Without a pin, a six-language voice's own language is only the
+  # *default*: the model may switch when asked or when the conversation is in another language,
+  # because the engine follows the language of the text it is handed (TTSLanguageFollow in the
+  # app) among Pocket's seven, not the language fused into the voice id. The English voices get
+  # no line at all.
   local pin="$OW_TTS_LANGUAGE"
   [ -z "$pin" ] && pin=$(cat "$APP_SUPPORT/tts_language" 2>/dev/null)
   # Normalize the pin: whitespace, case, and a BCP-47 region/script subtag (`pt-BR`, `pt_BR`
@@ -227,10 +279,11 @@ resolve_language_line() {
 
   local voice="$OW_TTS_VOICE"
   [ -z "$voice" ] && voice=$(cat "$APP_SUPPORT/tts_voice" 2>/dev/null)
-  voice=$(printf '%s' "$voice" | tr -d '[:space:]')
+  # The voice the app speaks it in (an old Kokoro or Supertonic-3 id mapped), then its language.
+  voice=$(pocket_voice "$voice")
   local vcode=""
   case "$voice" in
-    supertonic:*|SUPERTONIC:*) vcode=$(printf '%s' "$voice" | cut -d: -f2 | tr '[:upper:]' '[:lower:]') ;;
+    pocket:??:jane) vcode=$(printf '%s' "$voice" | cut -d: -f2) ;;
   esac
 
   # One code → name map, consulted for the pin first and the voice second. Keep the arms in
@@ -243,16 +296,8 @@ resolve_language_line() {
     language=""
     case "$code" in
       en) language="English" ;;
-      nl) language="Dutch" ;;      de) language="German" ;;      pl) language="Polish" ;;
-      ru) language="Russian" ;;    uk) language="Ukrainian" ;;   fr) language="French" ;;
-      it) language="Italian" ;;    es) language="Spanish" ;;     pt) language="Portuguese" ;;
-      hi) language="Hindi" ;;      ja) language="Japanese" ;;    ko) language="Korean" ;;
-      ar) language="Arabic" ;;     bg) language="Bulgarian" ;;   cs) language="Czech" ;;
-      da) language="Danish" ;;     el) language="Greek" ;;       et) language="Estonian" ;;
-      fi) language="Finnish" ;;    hr) language="Croatian" ;;    hu) language="Hungarian" ;;
-      id) language="Indonesian" ;; lt) language="Lithuanian" ;;  lv) language="Latvian" ;;
-      ro) language="Romanian" ;;   sk) language="Slovak" ;;      sl) language="Slovenian" ;;
-      sv) language="Swedish" ;;    tr) language="Turkish" ;;     vi) language="Vietnamese" ;;
+      es) language="Spanish" ;;    it) language="Italian" ;;     pt) language="Portuguese" ;;
+      nl) language="Dutch" ;;      de) language="German" ;;      fr) language="French" ;;
     esac
     [ -z "$language" ] && continue
     # Sentinel phrase "Write the text you pass to `speak` in" is kept distinct from
@@ -269,8 +314,11 @@ resolve_language_line() {
   echo ""
 }
 
-# Speak tool args → tell the model the exact voice/speed to pass to `speak` to prevent guesswork.
-# We always explicitly instruct the model to pass the active voice (global or overridden).
+# Speak tool args → tell the model the exact voice to pass to `speak` to prevent guesswork.
+# We always explicitly instruct the model to pass the active voice (global or overridden). An old
+# Kokoro or Supertonic-3 id is passed as it is: the app speaks it in the closest Pocket voice and
+# logs that once. No speed since 3 Nov 2026: Pocket TTS has none, so OW_TTS_SPEED is not read and
+# the `speak` tool no longer offers one.
 resolve_speak_args() {
   local voice="$OW_TTS_VOICE"
   [ -z "$voice" ] && voice=$(cat "$APP_SUPPORT/tts_voice" 2>/dev/null)
@@ -278,9 +326,6 @@ resolve_speak_args() {
   [ -z "$voice" ] && voice="pocket:heart"
 
   local ovr=" voice=\"$voice\""
-  if [ -n "$OW_TTS_SPEED" ] && printf '%s' "$OW_TTS_SPEED" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
-    ovr="${ovr} speed=$OW_TTS_SPEED"
-  fi
   # Conditional wording in "needed" mode: an unconditional "Call it with…" directly after
   # "do NOT call the tool at all" reads as a contradictory imperative.
   if [ "$(resolve_mode)" = "needed" ]; then

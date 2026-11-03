@@ -74,10 +74,11 @@ function nudgeDepth(style: string): string {
 
 /**
  * Native-tongue flavor — mirrors `resolve_flavor()` in hooks/voice-shared.sh. One table, two
- * kinds of key: the Kokoro voice-id first character for the automatic path, and the persona id
- * for an override (OW_TTS_PERSONA env → tts_persona file → "auto" = follow the voice). Single
- * chars and words cannot collide, so they share entries. Personality only, no vocabulary
- * steering, kept subdued.
+ * kinds of key: a single character for the automatic path (`personaKey()` gives "a" or "b"; the
+ * other seven are what Kokoro's first character used to select, kept so the three copies stay one
+ * map), and the persona id for an override (OW_TTS_PERSONA env → tts_persona file → "auto" =
+ * follow the voice). Single chars and words cannot collide, so they share entries. Personality
+ * only, no vocabulary steering, kept subdued.
  */
 const PERSONAS: Array<{ keys: string[]; accent: string; persona: string; desc: string }> = [
   { keys: ["a", "american"], accent: "American English", persona: "American", desc: "quietly self-assured, with a light touch of Silicon Valley hype" },
@@ -106,16 +107,45 @@ const PERSONAS: Array<{ keys: string[]; accent: string; persona: string; desc: s
  * to the voice instead of stripping the persona.
  */
 /**
- * The persona key of a voice — mirrors `voice_persona_key()` in hooks/voice-shared.sh. A Kokoro
- * id: its first character. A Pocket TTS voice: its speaker's documented accent (`pocket:` starts
- * with p, the Brazilian key, so the first-character rule would turn every one Brazilian); alba's
- * accent is undocumented, so none. HookTests holds this map equal to the hook's and the Kit's.
+ * The Pocket TTS voice a voice id is spoken in — mirrors `pocket_voice()` in hooks/voice-shared.sh
+ * and the app's VoiceMigration.pocketID(forLegacy:). Owner, 3 Nov 2026: Pocket TTS is the only
+ * engine; Kokoro and Supertonic-3 were removed and nothing replaces them. A per-project
+ * OW_TTS_VOICE can still name an old voice, which the app speaks in the closest Pocket voice: one
+ * in Pocket's six other languages → jane in that language (Supertonic `de`, Kokoro `e/f/i/p`),
+ * any other by its sex → Heart or Michael. `pocket:en:<name>` is `pocket:<name>`; anything else
+ * as given. HookTests' voiceIDParityFailures() runs this file in node against the hook.
+ */
+const SIX_LANGUAGES = ["es", "it", "pt", "nl", "de", "fr"];
+const KOKORO_LANGUAGES: Record<string, string> = { e: "es", f: "fr", i: "it", p: "pt" };
+function pocketVoice(raw: string): string {
+  const id = raw.replace(/\s+/g, "").toLowerCase();
+  if (id.startsWith("pocket:en:")) return `pocket:${id.slice("pocket:en:".length)}`;
+  if (id.startsWith("supertonic:")) {
+    const [lang = "", style = ""] = id.slice("supertonic:".length).split(":");
+    if (SIX_LANGUAGES.includes(lang)) return `pocket:${lang}:jane`;
+    if (!/^[a-z]{2}$/.test(lang)) return id;
+    return style.startsWith("m") ? "pocket:michael" : "pocket:heart";
+  }
+  if (/^[a-z]{2}_[a-z0-9_]+$/.test(id)) {
+    const lang = KOKORO_LANGUAGES[id.charAt(0)];
+    if (lang) return `pocket:${lang}:jane`;
+    return id.charAt(1) === "m" ? "pocket:michael" : "pocket:heart";
+  }
+  return id;
+}
+
+/**
+ * The persona key of a voice — mirrors `voice_persona_key()` in hooks/voice-shared.sh: the
+ * speaker's documented accent of the Pocket voice that says it (`pocket:` starts with p, the
+ * Brazilian key, so a first-character rule would turn every one Brazilian); alba's accent is
+ * undocumented and jane in the six other languages gets a reply-language line instead, so none.
+ * HookTests holds this map equal to the hook's and the Kit's.
  */
 const POCKET_PERSONA_KEYS: Record<string, string> = { heart: "a", jane: "a", eve: "a", michael: "a", vera: "b" };
 function personaKey(voice: string): string {
-  const v = voice.toLowerCase();
+  const v = pocketVoice(voice);
   if (v.startsWith("pocket:")) return POCKET_PERSONA_KEYS[v.slice("pocket:".length)] ?? "";
-  return v.charAt(0);
+  return "";
 }
 
 function resolveFlavor(): string {
@@ -145,17 +175,15 @@ function article(word: string): string {
 /**
  * Reply language — mirrors `resolve_language_line()` in hooks/voice-shared.sh, including the
  * `en` entry. A *pin* (`OW_TTS_LANGUAGE`, else the `tts_language` file) names the language
- * every spoken reply is written in. Without one, a Supertonic voice's own language is only
- * the default: the engine follows the language of the text (TTSLanguageFollow), so the model
- * may switch when asked. Kokoro voices get nothing; an English Supertonic voice gets nothing.
+ * every spoken reply is written in. Without one, a six-language voice's own language (jane in
+ * Spanish, Italian, Portuguese, Dutch, German or French) is only the default: the engine follows
+ * the language of the text among Pocket's seven (TTSLanguageFollow), so the model may switch when
+ * asked. The English voices get nothing. Exactly the seven languages Pocket TTS speaks (owner,
+ * 3 Nov 2026): a language with no Pocket model gets no line, from a pin or an old voice id.
  */
 const LANGUAGES: Record<string, string> = {
   en: "English",
-  nl: "Dutch", de: "German", pl: "Polish", ru: "Russian", uk: "Ukrainian", fr: "French",
-  it: "Italian", es: "Spanish", pt: "Portuguese", hi: "Hindi", ja: "Japanese", ko: "Korean",
-  ar: "Arabic", bg: "Bulgarian", cs: "Czech", da: "Danish", el: "Greek", et: "Estonian",
-  fi: "Finnish", hr: "Croatian", hu: "Hungarian", id: "Indonesian", lt: "Lithuanian", lv: "Latvian",
-  ro: "Romanian", sk: "Slovak", sl: "Slovenian", sv: "Swedish", tr: "Turkish", vi: "Vietnamese",
+  es: "Spanish", it: "Italian", pt: "Portuguese", nl: "Dutch", de: "German", fr: "French",
 };
 
 function resolveLanguageLine(): string {
@@ -172,10 +200,10 @@ function resolveLanguageLine(): string {
       ` conversation is in. Your on-screen reply stays in the language of the conversation.`
     );
   }
-  const voice = readPref("OW_TTS_VOICE", "tts_voice", "").replace(/\s+/g, "");
-  if (!/^supertonic:/i.test(voice)) return "";
-  const code = (voice.split(":")[1] ?? "").toLowerCase();
-  if (code === "en") return "";
+  // The voice the app speaks it in (an old Kokoro or Supertonic-3 id mapped), then its language.
+  const voice = pocketVoice(readPref("OW_TTS_VOICE", "tts_voice", ""));
+  const code = /^pocket:..:jane$/.test(voice) ? voice.split(":")[1] : "";
+  if (!code || code === "en") return "";
   const language = LANGUAGES[code];
   if (!language) return "";
   return (
@@ -248,10 +276,11 @@ export default function (pi: ExtensionAPI) {
     }),
     async execute(_toolCallId, params) {
       debug(`speak tool called: ${JSON.stringify(params.text).slice(0, 80)}`);
-      // Per-project voice/speed: read here (the extension owns the call, so this is
-      // deterministic — no dependency on the model echoing args). Precedence: env → file.
+      // Per-project voice: read here (the extension owns the call, so this is deterministic —
+      // no dependency on the model echoing args). Precedence: env → file. An old Kokoro or
+      // Supertonic-3 id goes as it is; the app speaks it in the closest Pocket voice. No speed
+      // since 3 Nov 2026: Pocket TTS has none, so OW_TTS_SPEED / tts_speed are not read.
       const voice = readPref("OW_TTS_VOICE", "tts_voice", "");
-      const speed = Number.parseFloat(readPref("OW_TTS_SPEED", "tts_speed", ""));
       // Muted (menubar): say so instead of "Speaking." — same text as the MCP speak tool's
       // MCPServer.mutedMessage (HookTests holds them equal).
       if (existsSync(TTS_MUTED)) {
@@ -259,7 +288,6 @@ export default function (pi: ExtensionAPI) {
       }
       const body: Record<string, unknown> = { input: params.text };
       if (voice) body.voice = voice;
-      if (Number.isFinite(speed)) body.speed = speed;
       try {
         await fetch(ttsPlayURL(), {
           method: "POST",
@@ -303,7 +331,7 @@ export default function (pi: ExtensionAPI) {
     const len = nudgeLen(style);
     const depth = nudgeDepth(style);
     // Persona and reply-language layers ride after the tail, in the same order build_nudge()
-    // appends them in hooks/voice-shared.sh (no speak-args line: the tool reads voice/speed itself).
+    // appends them in hooks/voice-shared.sh (no speak-args line: the tool reads the voice itself).
     const tail =
       ` Then write your full reply on screen as usual. Do not mention the tool in your written reply.` +
       resolveFlavor() +

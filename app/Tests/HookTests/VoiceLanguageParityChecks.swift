@@ -59,5 +59,16 @@ func voiceLanguageParityFailures() -> [String] {
         }
     }
 
+    // And nothing else (3 Nov 2026): a code Pocket has no model for must not be in the map, or a
+    // `tts_language` pin in it tells the model to write a language no voice can say — Heart reading
+    // Polish. An unknown pin is ignored, so leaving the code out is what makes such a pin harmless.
+    let pocket = Set(PocketTTS.languages)
+    for code in hookNames.keys.sorted() where !pocket.contains(code) {
+        failures.append("voice-shared.sh: resolve_language_line names '\(code)' (\(hookNames[code]!)), a language Pocket TTS has no model for")
+    }
+    for code in pocket.sorted() where hookNames[code] == nil {
+        failures.append("voice-shared.sh: resolve_language_line has no '\(code)' arm, though Pocket TTS speaks it")
+    }
+
     return failures
 }

@@ -52,7 +52,12 @@ func piNudgeParityFailures() -> [String] {
     if hookPersonas.isEmpty { failures.append("voice-shared.sh: resolve_flavor's case arms did not parse") }
     if hookLanguages.isEmpty { failures.append("voice-shared.sh: resolve_language_line's case arms did not parse") }
     if piPersonas.isEmpty { failures.append("pi/openwhisperer.ts: PERSONAS did not parse — Pi would apply no persona") }
-    if piLanguages.isEmpty { failures.append("pi/openwhisperer.ts: LANGUAGES did not parse — a Supertonic voice on Pi would read English") }
+    if piLanguages.isEmpty { failures.append("pi/openwhisperer.ts: LANGUAGES did not parse — a six-language voice on Pi would read English") }
+    // No speed since 3 Nov 2026 (Pocket TTS has none): the hook stopped passing OW_TTS_SPEED, and
+    // Pi must not send one either (the app would ignore it, but the two would disagree again).
+    if ext.contains("body.speed") || ext.contains("readPref(\"OW_TTS_SPEED\"") {
+        failures.append("pi/openwhisperer.ts: sends a speed again — Pocket TTS has none and the hook passes none")
+    }
     guard failures.isEmpty else { return failures }
 
     // Personas, both directions, field by field.

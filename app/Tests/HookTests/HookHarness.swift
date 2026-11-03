@@ -64,8 +64,8 @@ enum Hook {
                              atomically: true, encoding: .utf8)
         }
 
-        /// The selected TTS voice (`tts_voice`); voice-context.sh maps its first
-        /// character to a language for the native-tongue flavor addendum.
+        /// The selected TTS voice (`tts_voice`); voice-context.sh reads its persona (the
+        /// speaker's accent) and, for jane in the six other languages, its reply language.
         func writeTtsVoice(_ voice: String) {
             try? voice.write(to: appSupport.appendingPathComponent("tts_voice"),
                              atomically: true, encoding: .utf8)

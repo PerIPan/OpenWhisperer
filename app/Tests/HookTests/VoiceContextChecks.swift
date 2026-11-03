@@ -239,33 +239,37 @@ func voiceContextFailures() -> [String] {
     }
 
     // --- Native-tongue flavor: an ungated per-nation persona, personality only ---
-    // Persona is present on EVERY voiced turn for a mapped voice (sentinel: "voice reading
-    // this aloud"); there is no vocabulary steering and no native-word layer.
+    // Persona is present on EVERY voiced turn for a mapped voice (sentinel: "voice speaking
+    // your reply"); there is no vocabulary steering and no native-word layer. Since 3 Nov 2026
+    // (Pocket TTS only) a voice's own persona comes from its speaker's accent — American or
+    // British — and every other persona is reached by override (OW_TTS_PERSONA / tts_persona).
 
-    // 16) non-English voice (French) → persona present (ungated), naming the language.
+    // 16) a French persona by override → present (ungated), named, without an accent clause.
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("ff_siwis")
-        let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s)
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart")
+        let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
+                         sandbox: s, env: ["OW_TTS_PERSONA": "french"])
         let n = nudge(r.stdout)
         if n?.contains("French") != true { fail("frenchPersona: missing 'French': \(n?.debugDescription ?? "nil")") }
         if n?.contains("voice speaking your reply") != true { fail("frenchPersona: missing persona: \(n?.debugDescription ?? "nil")") }
         if n?.contains("`speak` tool") != true { fail("frenchPersona: base nudge lost") }
     }
 
-    // 17) another non-English voice (Japanese) → persona present, its language named.
+    // 17) another override (Japanese) → persona present, named.
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("jf_alpha")
-        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart")
+        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
+                               sandbox: s, env: ["OW_TTS_PERSONA": "japanese"]).stdout)
         if n?.contains("Japanese") != true { fail("japanesePersona: \(n?.debugDescription ?? "nil")") }
         if n?.contains("voice speaking your reply") != true { fail("japanesePersona: missing persona") }
     }
 
-    // 18) American English voice (af_heart, the default) → persona present (US).
+    // 18) American English voice (Heart, the default) → persona present (US).
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("af_heart")
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart")
         let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s)
         let n = nudge(r.stdout)
         if n?.contains("American") != true { fail("americanPersona: missing 'American': \(n?.debugDescription ?? "nil")") }
@@ -283,19 +287,20 @@ func voiceContextFailures() -> [String] {
         if nudge(r.stdout)?.contains("voice speaking your reply") == true { fail("noVoiceNoFlavor: unexpected persona") }
     }
 
-    // 20) persona composes with a non-default length style: terse + a French voice → both present.
+    // 20) persona composes with a non-default length style: terse + a French persona → both present.
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("ff_siwis"); s.writeTtsStyle("terse")
-        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart"); s.writeTtsStyle("terse")
+        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
+                               sandbox: s, env: ["OW_TTS_PERSONA": "french"]).stdout)
         if n?.contains("one short, plain spoken sentence") != true { fail("terseFrenchCompose: terse length lost") }
         if n?.contains("voice speaking your reply") != true { fail("terseFrenchCompose: persona missing") }
     }
 
-    // 21) British English voice (b-prefix) → persona present (UK).
+    // 21) British English voice (Vera) → persona present (UK).
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("bf_alice")
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:vera")
         let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s)
         let n = nudge(r.stdout)
         if n?.contains("British") != true { fail("britishPersona: missing 'British'") }
@@ -305,46 +310,38 @@ func voiceContextFailures() -> [String] {
         if n?.contains("Adopt a British persona") != true { fail("britishPersona: persona article: \(n?.debugDescription ?? "nil")") }
     }
 
-    // 22) a different non-English branch (Italian) → persona present, its language named.
+    // 22) the override path drops the accent clause and still gets the article right.
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("if_sara")
-        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
-        if n?.contains("Italian") != true { fail("italianPersona: \(n?.debugDescription ?? "nil")") }
-        if n?.contains("voice speaking your reply") != true { fail("italianPersona: missing persona") }
-        if n?.contains("has an Italian accent") != true { fail("italianPersona: article: \(n?.debugDescription ?? "nil")") }
-        if n?.contains("Adopt an Italian persona") != true { fail("italianPersona: persona article: \(n?.debugDescription ?? "nil")") }
-    }
-
-    // 22b) the override path drops the accent clause and still gets the article right.
-    do {
-        let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("bf_alice")
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:vera")
         let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
                                sandbox: s, env: ["OW_TTS_PERSONA": "italian"]).stdout)
         if n?.contains("Adopt an Italian persona for the voice speaking your reply") != true { fail("overrideArticle: \(n?.debugDescription ?? "nil")") }
         if n?.contains("accent") == true { fail("overrideArticle: accent clause should be dropped on override") }
     }
 
-    // --- Per-project voice/speed overrides (env → nudge args; flavor follows the override) ---
+    // --- Per-project voice override (env → nudge args; flavor follows the override) ---
 
     // 23) OW_TTS_VOICE override → nudge instructs speak with that voice arg.
     do {
         let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go")
         let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
-                         sandbox: s, env: ["OW_TTS_VOICE": "ff_siwis"])
-        if nudge(r.stdout)?.contains("voice=\"ff_siwis\"") != true {
+                         sandbox: s, env: ["OW_TTS_VOICE": "pocket:de:jane"])
+        if nudge(r.stdout)?.contains("voice=\"pocket:de:jane\"") != true {
             fail("voiceOverrideArg: \(nudge(r.stdout)?.debugDescription ?? "nil")")
         }
     }
 
-    // 24) OW_TTS_SPEED (numeric) override → nudge instructs speak with that speed arg.
+    // 24) OW_TTS_SPEED is no longer passed on (3 Nov 2026: Pocket TTS has no speed, and the
+    //     `speak` tool no longer offers one) — numeric or not, it never reaches the nudge.
     do {
-        let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go")
-        let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
-                         sandbox: s, env: ["OW_TTS_SPEED": "1.2"])
-        if nudge(r.stdout)?.contains("speed=1.2") != true {
-            fail("speedOverrideArg: \(nudge(r.stdout)?.debugDescription ?? "nil")")
+        for raw in ["1.2", "fast"] {
+            let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go")
+            let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
+                             sandbox: s, env: ["OW_TTS_SPEED": raw])
+            let n = nudge(r.stdout)
+            if n == nil { fail("speedIgnored(\(raw)): no nudge at all") }
+            if n?.contains("speed") == true { fail("speedIgnored(\(raw)): \(n!.debugDescription)") }
         }
     }
 
@@ -361,126 +358,161 @@ func voiceContextFailures() -> [String] {
         }
     }
 
-    // 26) non-numeric OW_TTS_SPEED is dropped (garbage never reaches the nudge).
+    // 27) flavor follows OW_TTS_VOICE, not the global file: a British override beats an American global.
     do {
-        let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go")
+        let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart")
         let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
-                         sandbox: s, env: ["OW_TTS_SPEED": "fast"])
-        if nudge(r.stdout)?.contains("speed=") == true {
-            fail("badSpeedDropped: \(nudge(r.stdout)?.debugDescription ?? "nil")")
-        }
-    }
-
-    // 27) flavor follows OW_TTS_VOICE, not the global file: French override beats an English global.
-    do {
-        let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("af_heart")
-        let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
-                         sandbox: s, env: ["OW_TTS_VOICE": "ff_siwis"])
-        if nudge(r.stdout)?.contains("French") != true {
+                         sandbox: s, env: ["OW_TTS_VOICE": "pocket:vera"])
+        if nudge(r.stdout)?.contains("British English accent") != true {
             fail("flavorFollowsOverride: \(nudge(r.stdout)?.debugDescription ?? "nil")")
         }
     }
 
-    // --- Reply language for the multilingual (Supertonic) voices ---
+    // --- Reply language for the six-language voices (jane in Spanish, Italian, Portuguese,
+    // Dutch, German, French) ---
     // The voice's language is the *default* reply language, not a directive: the engine follows
-    // whatever language the model writes (TTSLanguageFollow), so the model may switch when asked
-    // or when the conversation is in another language. A hard pin is `tts_language` /
-    // `OW_TTS_LANGUAGE` (cases 35–37). Sentinel: "Write the text you pass to `speak` in" —
-    // deliberately distinct from the persona sentinel.
+    // whatever language the model writes among Pocket's seven (TTSLanguageFollow), so the model
+    // may switch when asked or when the conversation is in another language. A hard pin is
+    // `tts_language` / `OW_TTS_LANGUAGE` (cases 35–37). Sentinel: "Write the text you pass to
+    // `speak` in" — deliberately distinct from the persona sentinel.
     let langSentinel = "Write the text you pass to `speak` in"
     let followsText = "the voice follows the language you write"
 
-    // 28) Dutch voice → nudge carries the "write it in Dutch" instruction and the full voice id.
+    // 28) Dutch jane → nudge carries the "write it in Dutch" instruction and the full voice id.
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:nl:F1")
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:nl:jane")
         let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
         if n?.contains(langSentinel) != true { fail("dutchLanguageLine: missing: \(n?.debugDescription ?? "nil")") }
         if n?.contains("in Dutch by default") != true { fail("dutchLanguageLine: language not named Dutch as the default") }
         if n?.contains(followsText) != true { fail("dutchLanguageLine: model not told it may switch languages") }
-        if n?.contains("voice=\"supertonic:nl:F1\"") != true { fail("dutchLanguageLine: speak voice arg lost") }
+        if n?.contains("voice=\"pocket:nl:jane\"") != true { fail("dutchLanguageLine: speak voice arg lost") }
         if n?.contains("`speak` tool") != true { fail("dutchLanguageLine: base nudge lost") }
     }
 
-    // 29) another language routes to its own name (not hard-coded to Dutch).
+    // 29) every one of the six routes to its own name (not hard-coded to Dutch).
     do {
-        let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:uk:M1")
-        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
-        if n?.contains("in Ukrainian by default") != true { fail("ukrainianLanguageLine: \(n?.debugDescription ?? "nil")") }
+        for (code, name) in [("es", "Spanish"), ("it", "Italian"), ("pt", "Portuguese"), ("de", "German"), ("fr", "French")] {
+            let s = newSandbox()
+            s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:\(code):jane")
+            let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
+            if n?.contains("in \(name) by default") != true { fail("languageLine(\(code)): \(n?.debugDescription ?? "nil")") }
+        }
     }
 
-    // 30) a multilingual voice gets NO persona — personas are keyed to Kokoro's first-char scheme
-    //     and the language instruction takes their place.
+    // 30) a six-language voice gets NO persona — the language instruction takes its place.
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:de:F1")
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:de:jane")
         let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
-        if n?.contains("voice speaking your reply") == true { fail("supertonicNoPersona: unexpected persona") }
-        if n?.contains("in German by default") != true { fail("supertonicNoPersona: language line missing") }
+        if n?.contains("voice speaking your reply") == true { fail("languageVoiceNoPersona: unexpected persona") }
+        if n?.contains("in German by default") != true { fail("languageVoiceNoPersona: language line missing") }
     }
 
-    // 31) a Kokoro voice gets NO language line — English users see zero change.
+    // 31) the English voices get NO language line — English users see zero change.
     do {
-        let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("af_heart")
-        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
-        if n?.contains(langSentinel) == true { fail("kokoroNoLanguageLine: unexpected language line") }
-    }
-
-    // 32) English Supertonic gets no language line either (English is already the default).
-    do {
-        let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:en:F1")
-        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
-        if n?.contains(langSentinel) == true { fail("supertonicEnglishNoLine: unexpected language line") }
+        for voice in ["pocket:heart", "pocket:jane", "pocket:vera", "pocket:alba"] {
+            let s = newSandbox()
+            s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice(voice)
+            let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
+            if n?.contains(langSentinel) == true { fail("englishNoLanguageLine(\(voice)): unexpected language line") }
+        }
     }
 
     // 33) the language line follows OW_TTS_VOICE, matching how the persona layer behaves.
     do {
-        let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("af_heart")
+        let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart")
         let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
-                         sandbox: s, env: ["OW_TTS_VOICE": "supertonic:pl:F1"])
+                         sandbox: s, env: ["OW_TTS_VOICE": "pocket:fr:jane"])
         let n = nudge(r.stdout)
-        if n?.contains("in Polish by default") != true { fail("languageFollowsOverride: \(n?.debugDescription ?? "nil")") }
+        if n?.contains("in French by default") != true { fail("languageFollowsOverride: \(n?.debugDescription ?? "nil")") }
         if n?.contains("voice speaking your reply") == true { fail("languageFollowsOverride: unexpected persona from global") }
     }
 
-    // 34a) Vietnamese — the router dropped `vi` once while claiming to carry every Supertonic
-    //      language, silently degrading it to an English voice. Pin the hook's map too.
+    // 34) an unknown language, or a name jane is not, yields no line rather than a broken sentence.
     do {
-        let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:vi:F1")
-        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
-        if n?.contains("in Vietnamese by default") != true { fail("vietnameseLanguageLine: \(n?.debugDescription ?? "nil")") }
+        for voice in ["pocket:xx:jane", "pocket:de:heart"] {
+            let s = newSandbox()
+            s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice(voice)
+            let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
+            if n?.contains(langSentinel) == true { fail("unknownLanguageNoLine(\(voice)): unexpected language line") }
+        }
     }
 
-    // 34) an unknown language code yields no line rather than a broken sentence.
+    // --- Kokoro and Supertonic-3 ids (both removed, owner, 3 Nov 2026) ---
+    // The app moves the global tts_voice to Pocket once at launch, but a per-project
+    // OW_TTS_VOICE can still name an old voice: the app speaks it in the closest Pocket voice
+    // (VoiceMigration.pocketID(forLegacy:)), so the nudge must describe *that* voice — its
+    // persona and its reply language — not the one the id used to name. The id itself is passed
+    // on unchanged, so the app maps it and logs the move once.
+
+    // 34a) a Supertonic-3 voice in one of Pocket's six languages → that language's jane: the
+    //      language line, no persona, the old id still the speak arg.
     do {
-        let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:xx:F1")
-        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
-        if n?.contains(langSentinel) == true { fail("unknownLanguageNoLine: unexpected language line") }
+        let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go")
+        let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
+                               sandbox: s, env: ["OW_TTS_VOICE": "supertonic:de:M1"]).stdout)
+        if n?.contains("in German by default") != true { fail("legacySupertonicGerman: \(n?.debugDescription ?? "nil")") }
+        if n?.contains("voice speaking your reply") == true { fail("legacySupertonicGerman: unexpected persona") }
+        if n?.contains("voice=\"supertonic:de:M1\"") != true { fail("legacySupertonicGerman: speak arg changed") }
+    }
+
+    // 34b) a Supertonic-3 voice in a language Pocket has no model for gets no language line: Heart
+    //      or Michael speaks it, and telling the model to write Polish would have Heart read Polish.
+    do {
+        for (voice, banned) in [("supertonic:pl:F1", "Polish"), ("supertonic:ko:M1", "Korean"),
+                                ("supertonic:vi:F2", "Vietnamese"), ("supertonic:uk:M1", "Ukrainian")] {
+            let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go")
+            let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
+                                   sandbox: s, env: ["OW_TTS_VOICE": voice]).stdout)
+            if n?.contains(langSentinel) == true { fail("legacyNoPocketLanguage(\(voice)): unexpected language line") }
+            if n?.contains(banned) == true { fail("legacyNoPocketLanguage(\(voice)): names \(banned)") }
+            if n?.contains("has an American English accent") != true { fail("legacyNoPocketLanguage(\(voice)): Heart/Michael persona missing: \(n?.debugDescription ?? "nil")") }
+        }
+    }
+
+    // 34c) Kokoro's Spanish, French, Italian and Portuguese voices → that language's jane.
+    do {
+        for (voice, name) in [("ef_dora", "Spanish"), ("ff_siwis", "French"), ("if_sara", "Italian"), ("pm_alex", "Portuguese")] {
+            let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go")
+            let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
+                                   sandbox: s, env: ["OW_TTS_VOICE": voice]).stdout)
+            if n?.contains("in \(name) by default") != true { fail("legacyKokoroLanguage(\(voice)): \(n?.debugDescription ?? "nil")") }
+            if n?.contains("voice speaking your reply") == true { fail("legacyKokoroLanguage(\(voice)): unexpected persona") }
+        }
+    }
+
+    // 34d) any other Kokoro voice → Heart (female) or Michael (male), both American: a British,
+    //      Japanese or Hindi Kokoro id no longer claims that accent, because it is not what speaks.
+    do {
+        for voice in ["bf_emma", "bm_george", "jf_alpha", "hm_omega", "zf_xiaobei", "am_adam"] {
+            let s = newSandbox(); s.writeVoiceTurn(forPrompt: "go")
+            let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
+                                   sandbox: s, env: ["OW_TTS_VOICE": voice]).stdout)
+            if n?.contains("has an American English accent") != true { fail("legacyKokoroOther(\(voice)): \(n?.debugDescription ?? "nil")") }
+            if n?.contains(langSentinel) == true { fail("legacyKokoroOther(\(voice)): unexpected language line") }
+            if n?.contains("voice=\"\(voice)\"") != true { fail("legacyKokoroOther(\(voice)): speak arg changed") }
+        }
     }
 
     // --- Pinned reply language: tts_language / OW_TTS_LANGUAGE ---
-    // The one way to make the spoken language *not* follow the conversation. Any language the
-    // voice map knows, for any voice — a Kokoro voice can be pinned too.
+    // The one way to make the spoken language *not* follow the conversation. Any language Pocket
+    // speaks (English plus the six), for any voice — Heart can be pinned too.
 
-    // 35) tts_language=de with a Kokoro voice → a hard pin, named German, no "by default".
+    // 35) tts_language=de with Heart → a hard pin, named German, no "by default".
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("af_heart"); s.writeTtsLanguage("de")
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart"); s.writeTtsLanguage("de")
         let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
         if n?.contains("in German, whatever language the conversation is in") != true { fail("pinnedGerman: \(n?.debugDescription ?? "nil")") }
         if n?.contains("by default") == true { fail("pinnedGerman: a pin must not read as a default") }
     }
 
-    // 36) OW_TTS_LANGUAGE=en beats a German Supertonic voice: English is pinned, and the
-    //     per-project env var wins over the voice, matching every other OW_* override.
+    // 36) OW_TTS_LANGUAGE=en beats German jane: English is pinned, and the per-project env var
+    //     wins over the voice, matching every other OW_* override.
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:de:M1")
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:de:jane")
         let r = Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"),
                          sandbox: s, env: ["OW_TTS_LANGUAGE": "en"])
         let n = nudge(r.stdout)
@@ -492,7 +524,7 @@ func voiceContextFailures() -> [String] {
     do {
         for raw in ["pt-BR", "pt_BR", "PT-br"] {
             let s = newSandbox()
-            s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("af_heart"); s.writeTtsLanguage(raw)
+            s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart"); s.writeTtsLanguage(raw)
             let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
             if n?.contains("in Portuguese, whatever language the conversation is in") != true { fail("pinSubtag(\(raw)): \(n?.debugDescription ?? "nil")") }
         }
@@ -503,7 +535,7 @@ func voiceContextFailures() -> [String] {
     do {
         for raw in ["english", "English", " ENGLISH "] {
             let s = newSandbox()
-            s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:de:M1"); s.writeTtsLanguage(raw)
+            s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:de:jane"); s.writeTtsLanguage(raw)
             let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
             if n?.contains("in English, whatever language the conversation is in") != true { fail("pinEnglishAlias(\(raw)): \(n?.debugDescription ?? "nil")") }
         }
@@ -512,9 +544,21 @@ func voiceContextFailures() -> [String] {
     // 37) an unknown tts_language is ignored, not turned into a broken pin: the voice rule applies.
     do {
         let s = newSandbox()
-        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("supertonic:de:M1"); s.writeTtsLanguage("klingon")
+        s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:de:jane"); s.writeTtsLanguage("klingon")
         let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
         if n?.contains("in German by default") != true { fail("unknownPinIgnored: \(n?.debugDescription ?? "nil")") }
+    }
+
+    // 37b) a pin in a language Pocket has no model for is ignored too (3 Nov 2026): the spoken text
+    //      would be read by a voice that cannot speak it. Heart then gets no language line at all.
+    do {
+        for raw in ["pl", "ru", "ja", "ko"] {
+            let s = newSandbox()
+            s.writeVoiceTurn(forPrompt: "go"); s.writeTtsVoice("pocket:heart"); s.writeTtsLanguage(raw)
+            let n = nudge(Hook.run("voice-context.sh", stdin: input(prompt: "go", session: "s1"), sandbox: s).stdout)
+            if n == nil { fail("pinWithoutPocketModel(\(raw)): no nudge at all") }
+            if n?.contains(langSentinel) == true { fail("pinWithoutPocketModel(\(raw)): \(n!.debugDescription)") }
+        }
     }
 
     // 38) Muted (#51): a dictated turn gets no nudge — no tokens spent on a summary nobody
