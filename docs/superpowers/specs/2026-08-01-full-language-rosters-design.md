@@ -2,6 +2,12 @@
 
 **Date:** 2026-08-01
 **Status:** Approved, not yet implemented
+
+> **Voice half superseded, owner decision 2026-11-03:** Kokoro and Supertonic-3 are removed;
+> Pocket TTS is the only engine, so the Voice roster is Pocket's seven languages (English plus
+> Spanish, Italian, Portuguese, Dutch, German and French) and a language Pocket has no model for
+> gets no voice. The "do not re-narrow" note below no longer applies to Voice. The Dictate half
+> stands.
 **Version:** 2.0.1 (no bump — version bumps are the owner's call)
 
 ## Problem
