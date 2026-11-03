@@ -45,8 +45,9 @@ enum Diagnostics {
             lines.append("Voice moved at upgrade: \(moved.trimmingCharacters(in: .whitespacesAndNewlines)) (Kokoro and Supertonic-3 removed)")
         }
         lines.append("Server: \(server.status) on port \(server.port)")
-        if FileManager.default.fileExists(atPath: ModelStorage.removedEngines.path) {
-            lines.append("Kokoro and Supertonic-3 files: still at ~/.cache/fluidaudio (\(ModelStorage.format(ModelStorage.size(of: ModelStorage.removedEngines))), unused) — Settings → Advanced → Delete models removes them")
+        let oldVoiceFiles = ModelStorage.removedEnginesSize()
+        if oldVoiceFiles > 0 {
+            lines.append("Kokoro and Supertonic-3 files: \(ModelStorage.format(oldVoiceFiles)) in ~/.cache/fluidaudio/Models, unused — Settings → Advanced → Remove old voice files deletes them")
         }
         lines.append("")
 

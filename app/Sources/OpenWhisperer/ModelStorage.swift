@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 /// On-disk locations of everything OpenWhisperer downloads or compiles, with helpers to
 /// total their size and wipe them — backing the "Delete models" maintenance button in
@@ -10,21 +11,36 @@ enum ModelStorage {
         let url: URL
     }
 
-    /// Where the removed Kokoro and Supertonic-3 engines (owner, 3 Nov 2026) kept their models,
-    /// voices and lexicon: FluidAudio's cache. Nothing reads it any more. It is **not** deleted
-    /// automatically — it is the user's disk, and a silent delete of a few hundred MB is not ours
-    /// to make — but it stays listed below, so Settings → Advanced → "Delete models" (which shows
-    /// what it removes and asks first) reclaims it, and Diagnostics says it is there and how to
-    /// remove it. Same treatment the Parakeet orphan got in 2026-07.
-    static var removedEngines: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/fluidaudio")
+    /// Where the removed Kokoro and Supertonic-3 engines (owner, 3 Nov 2026) kept their files:
+    /// three folders inside FluidAudio's shared cache (`OldVoiceFiles`, Kit — the whole cache is
+    /// never touched, other apps keep models there). Not deleted automatically: Settings → Advanced
+    /// offers "Remove old voice files…" while they exist (it lists them and asks first), "Delete
+    /// models" includes them, and Diagnostics says they are there. Same treatment the Parakeet
+    /// orphan got in 2026-07.
+    static var removedEngineLocations: [Location] {
+        OldVoiceFiles.folders(home: FileManager.default.homeDirectoryForCurrentUser)
+            .map { Location(name: $0.name, url: $0.url) }
+    }
+
+    /// Bytes the removed engines' folders still take; 0 when they are gone.
+    static func removedEnginesSize() -> Int64 {
+        OldVoiceFiles.size(home: FileManager.default.homeDirectoryForCurrentUser)
+    }
+
+    /// Remove only those folders (and FluidAudio's above them, if that left them empty). Asked for
+    /// in Settings → Advanced, never on its own.
+    static func deleteRemovedEngines() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        OldVoiceFiles.remove(home: home)
+        NSLog("ModelStorage: removed the Kokoro and Supertonic-3 files from \(OldVoiceFiles.modelsFolder(home: home).path), as asked in Settings")
     }
 
     /// The caches OpenWhisperer populates: the Whisper STT model (WhisperKit's HF hub
     /// under Application Support), Pocket TTS's models and voices, and the compiled
     /// CoreML/ANE bytecode. The Kokoro/Supertonic-3 and Parakeet paths are orphans of
     /// removed engines and the Documents path a legacy Whisper location — all listed so
-    /// "Delete models" reclaims them; empty locations are hidden from the breakdown.
+    /// "Delete models" reclaims them (it lists each and asks first); empty locations are hidden
+    /// from the breakdown.
     static var locations: [Location] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return [
@@ -39,9 +55,7 @@ enum ModelStorage {
                 // voices fetched; Heart and the program are in the app.
                 name: "Pocket TTS models",
                 url: Paths.pocketFolder),
-            Location(
-                name: "Kokoro and Supertonic-3 models (removed engines)",
-                url: removedEngines),
+        ] + removedEngineLocations + [
             Location(
                 name: "Whisper STT model (legacy location)",
                 url: home.appendingPathComponent("Documents/huggingface/models/argmaxinc/whisperkit-coreml")),
@@ -86,20 +100,7 @@ enum ModelStorage {
 
     /// Recursive on-disk (allocated) size of a file or directory; 0 when missing.
     static func size(of url: URL) -> Int64 {
-        let fm = FileManager.default
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return 0 }
-        let key: Set<URLResourceKey> = [.totalFileAllocatedSizeKey]
-        if !isDir.boolValue {
-            return Int64((try? url.resourceValues(forKeys: key))?.totalFileAllocatedSize ?? 0)
-        }
-        var total: Int64 = 0
-        if let en = fm.enumerator(at: url, includingPropertiesForKeys: Array(key)) {
-            for case let f as URL in en {
-                total += Int64((try? f.resourceValues(forKeys: key))?.totalFileAllocatedSize ?? 0)
-            }
-        }
-        return total
+        OldVoiceFiles.allocatedSize(of: url)
     }
 
     static func format(_ bytes: Int64) -> String {

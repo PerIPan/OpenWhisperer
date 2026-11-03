@@ -31,8 +31,8 @@ enum Paths {
     // collapsible cards. Removed 2026-07-20.
 
     /// Where the app downloads its models: Whisper (WhisperKit) and Pocket TTS. (The removed
-    /// Kokoro and Supertonic-3 engines kept theirs in ~/.cache/fluidaudio — see
-    /// `ModelStorage.removedEngines`.)
+    /// Kokoro and Supertonic-3 engines kept theirs in ~/.cache/fluidaudio/Models — see
+    /// `ModelStorage.removedEngineLocations`.)
     static let modelsDir = appSupport.appendingPathComponent("models")
     /// WhisperKit's HuggingFace hub root. Kept under Application Support rather than
     /// the user's (often iCloud-synced) ~/Documents, mirroring the legacy

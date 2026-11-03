@@ -89,6 +89,18 @@ enum SettingsData {
         return nil
     }
 
+    /// Pocket's other spoken languages, by the picker's names, as a sentence list: "English,
+    /// Spanish, Italian, Portuguese, Dutch or French" for German jane. A six-language voice follows
+    /// the text into these and no others (owner, 3 Nov 2026: Pocket TTS is the only engine).
+    static func otherSpokenLanguages(than language: String) -> String {
+        let names = ["English"] + TTSVoiceRegistry.groups
+            .filter { group in group.voices.allSatisfy { TTSVoiceRouter.route($0.id).language != nil } }
+            .map(\.name)
+        let others = names.filter { $0 != language }
+        guard let last = others.last else { return "" }
+        return others.count == 1 ? last : others.dropLast().joined(separator: ", ") + " or " + last
+    }
+
     // MARK: - Dictate (STT)
 
     /// The roster (`STTLanguages`) intersected with what the linked WhisperKit build actually

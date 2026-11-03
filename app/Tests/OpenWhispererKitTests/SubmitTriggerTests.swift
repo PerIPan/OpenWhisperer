@@ -43,6 +43,7 @@ struct KitTestRunner {
         failures += ttsPortFailures()
         failures += updateCheckFailures()
         failures += pocketFailures()
+        failures += oldVoiceFilesFailures()
 
         if failures.isEmpty {
             print("✅ OpenWhispererKit: all checks passed")

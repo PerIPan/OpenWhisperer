@@ -1,7 +1,7 @@
 import SwiftUI
 import OpenWhispererKit
 
-/// Spoken replies (TTS output only): which voice, how fast/loud, how much, and when.
+/// Spoken replies (TTS output only): which voice, how loud, how much, and when.
 struct VoiceTab: View {
     @EnvironmentObject var serverManager: ServerManager
     /// Only for `ttsPlaying` — the same signal that drives the overlay waveform, so the
@@ -55,15 +55,15 @@ struct VoiceTab: View {
                         // Cache state changes as soon as a preview or reply downloads a
                         // pack, and the section list bakes it into each row's badge.
                         voiceSections = SettingsData.voiceSections
-                        }
+                    }
 
                     // The genuinely surprising half of picking a non-English voice: the
                     // model is told to write the spoken text in that language by default
                     // (resolve_language_line in voice-shared.sh), and the engine follows
-                    // whatever language it actually writes (TTSLanguageFollow), so replies
-                    // switch with the conversation unless tts_language pins one.
+                    // the language it actually writes (TTSLanguageFollow) — but only into
+                    // Pocket's other six, so the caption names them rather than promising any.
                     if let language = SettingsData.voiceLanguageName(selectedVoice) {
-                        Text("Replies are spoken in \(language) by default and follow the language you write in. Your on-screen reply stays in the language of the conversation.")
+                        Text("Replies are spoken in \(language) by default, and in \(SettingsData.otherSpokenLanguages(than: language)) when written in one of those. Your on-screen reply stays in the language of the conversation.")
                             .font(OWFont.caption())
                             .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
