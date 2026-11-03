@@ -8,7 +8,7 @@ Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [C
 
 <p align="center">
   <img src="docs/screenshots/dictation.png" width="45%" alt="Settings — Dictation tab: mode, trigger key, overlay style, language, custom vocabulary, App Focus">
-  <img src="docs/screenshots/voice.png" width="45%" alt="Settings — Voice tab: voice picker, speed and volume, spoken-reply length and when replies are spoken">
+  <img src="docs/screenshots/voice.png" width="45%" alt="Settings — Voice tab: voice picker and volume, spoken-reply length and when replies are spoken">
 </p>
 <p align="center">
   <img src="docs/screenshots/agents.png" width="45%" alt="Settings — Agents tab: Claude Code, Codex CLI, Pi and Antigravity, each with its own connect button">
@@ -20,7 +20,7 @@ Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [C
 
 ## What It Does
 
-You use your coding agent — **Claude Code, Codex, Antigravity, or Pi** — normally. After a turn you dictated by voice, the AI's reply is automatically spoken aloud through your Mac's speakers using a local TTS model. Pick one of the nine accented English/European voices and the reply is written in a persona to match; pick one of the 24 multilingual voices and it's written in that language instead (you can also set replies to always speak — see Response mode). Three voice input modes: **Press-to-Talk** (press hotkey to start/stop), **Hold-to-Talk** (hold hotkey to record, release to transcribe), or **Hands-Free** (say "initiate" to start recording, 3s silence auto-transcribes, say "hold on" to interrupt TTS).
+You use your coding agent — **Claude Code, Codex, Antigravity, or Pi** — normally. After a turn you dictated by voice, the AI's reply is automatically spoken aloud through your Mac's speakers using a local TTS model. Pick one of the six English voices and the reply is written in a persona to match its accent; pick Jane in Spanish, Italian, Portuguese, Dutch, German or French and it's written in that language instead (you can also set replies to always speak — see Response mode). Three voice input modes: **Press-to-Talk** (press hotkey to start/stop), **Hold-to-Talk** (hold hotkey to record, release to transcribe), or **Hands-Free** (say "initiate" to start recording, 3s silence auto-transcribes, say "hold on" to interrupt TTS).
 
 Everything runs on your Mac — no cloud APIs; nothing you say or type leaves your machine. The only network traffic is the one-time model downloads and, unless you turn it off, a once-a-day check of GitHub for a newer version number.
 
@@ -161,8 +161,8 @@ Then allow **Accessibility** (to type into other apps) and **Microphone** when a
 **After every update, grant both again.** macOS ties those permissions to the exact build, and without a Developer ID every release is a new build to macOS, so the new version starts without them. In **System Settings → Privacy & Security → Accessibility**, select OpenWhisperer, remove it with **−**, then add it back with **+**. Do the same under **Microphone**. Until then dictation does nothing and the menubar shows a warning triangle.
 
 On first launch, the app:
-- Downloads the Whisper speech-to-text model and the Kokoro voice models (CoreML), and Pocket TTS's model (~219 MB) in the background
-- Loads Whisper and Kokoro on the Apple Neural Engine; Pocket TTS runs on the CPU, one sentence at a time — until its model is ready, Kokoro speaks
+- Downloads the Whisper speech-to-text model, and Pocket TTS's English model (~219 MB) in the background
+- Loads Whisper on the Apple Neural Engine; Pocket TTS runs on the CPU, one sentence at a time. Replies are spoken once its model has downloaded
 - Starts the in-app TTS server automatically (loopback only, port 8000)
 
 While that one-time download and Neural-Engine compile runs, Settings opens on **General**, which shows live progress so you know it isn't stuck. The menubar icon shows an hourglass for the same reason.
@@ -180,14 +180,14 @@ Everything else lives in the **Settings** window (⌘,), across five tabs:
 - **App Focus** — switch to a target app before typing, press Return afterwards, and hand focus back
 
 **Voice**
-- **Voice** — **108 voices across 32 languages**, searchable: **Heart** (the default) and five more English voices on Pocket TTS, the full Kokoro-82M roster (~54 voices), plus **every one of the 24 languages Kokoro can't speak** — Arabic, Bulgarian, Croatian, Czech, Danish, Dutch, Estonian, Finnish, German, **Greek**, Hungarian, Indonesian, Korean, Latvian, Lithuanian, Polish, Romanian, Russian, Slovak, Slovenian, Swedish, Turkish, Ukrainian and Vietnamese. Rows show the language, the speaker, and whether it still needs downloading; **▶ previews any voice reading a sample in its own language**. Non-default voices download on demand
-- **Speed** (0.7×–1.5×, default 1.1×) and **Volume**
+- **Voice** — **12 voices in 7 languages**, all on Pocket TTS, searchable: **Heart** (the default) and five more English voices — Jane, Eve, Vera, Alba and Michael — plus **Jane in Spanish, Italian, Portuguese, Dutch, German and French**. Rows show the language, the speaker, and whether it still needs downloading; **▶ previews any voice reading a sample in its own language**. Non-default voices download on demand: an English voice ~6–7 MB, another language ~227 MB with its voice. No other language has a voice
+- **Volume**
 - **Length** — how much is spoken: Terse, Normal (default), Rich, or **Full** (a spoken paragraph that explains the reasoning, not just the outcome)
 - **Speak** — Only when I dictate (default), On every turn, or **Only when I'm needed** (silent unless the turn ends on you)
 
 **Agents** — all four agents (Claude Code, Codex CLI, Pi, Antigravity) with their own status and **Connect** button; connect as many as you use. Each has an ⓘ explaining exactly which files get written.
 
-**Advanced** — model status (Whisper STT / TTS engines), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, server/events logs, and Copy Diagnostics.
+**Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), server/events logs, and Copy Diagnostics.
 
 **General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Cream · Light · Dark · Pastel · Champagne · Sky), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
 
@@ -253,7 +253,7 @@ There's no special tag to add — voice mode works automatically. The app and it
 
 1. When you dictate, the app records a fingerprint of the text it inserted.
 2. The **UserPromptSubmit** hook recognizes that turn as a voice turn and quietly nudges the model to open its reply by calling an in-app `speak` tool with a short summary that stands alone.
-3. The model calls `speak` and the app synthesizes it sentence-by-sentence on-device — through Pocket TTS for the English voices (Heart by default, with Kokoro standing in for any line Pocket can't say), Kokoro for its other voices, or Supertonic-3 if you picked one of the 24 languages Kokoro can't speak — so speech starts mid-turn, not after the whole reply lands. (There is no Stop hook; Pi uses an equivalent extension instead of a hook + tool.)
+3. The model calls `speak` and the app synthesizes it sentence-by-sentence on-device with Pocket TTS, so speech starts mid-turn, not after the whole reply lands. A sentence Pocket can't say (its model still downloading, or a failed run) is skipped; no other voice says it. (There is no Stop hook; Pi uses an equivalent extension instead of a hook + tool.)
 
 - **Screen**: you see the full detailed response
 - **Speakers**: you hear the spoken opening summary
@@ -277,15 +277,16 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 
 | Variable | Default | Used by | Description |
 |----------|---------|---------|-------------|
-| `TTS_VOICE` | the voice chosen in Settings | `speak.sh` | Voice id — a Pocket voice (`pocket:heart`, `pocket:jane`, …), a Kokoro name (`af_heart`) or a multilingual id (`supertonic:nl:F1`). Unset, `speak.sh` sends none and the app uses Settings' choice |
+| `TTS_VOICE` | the voice chosen in Settings | `speak.sh` | Voice id — an English voice (`pocket:heart`, `pocket:jane`, …) or Jane in another language (`pocket:de:jane`). Unset, `speak.sh` sends none and the app uses Settings' choice |
 | `TTS_URL` | `http://localhost:8000/v1/audio/speech` | `speak.sh` | Blocking synthesize-to-WAV endpoint |
 | `TTS_VOLUME` | `1` | `speak.sh` | Playback volume (the in-app player uses the menubar volume setting instead) |
 | `OW_TTS_STYLE` | Settings → Voice → **Length** | hooks | Per-project spoken-summary length (`terse`/`normal`/`rich`/`full`); overrides the global `tts_style` |
-| `OW_TTS_VOICE` | menubar voice | hooks | Per-project voice id: `pocket:<name>` (heart, jane, eve, vera, alba, michael), a Kokoro name, or `supertonic:<lang>:<style>` (any of its 31 languages — the picker shows the 24 Kokoro can't speak); overrides the global `tts_voice` |
+| `OW_TTS_VOICE` | menubar voice | hooks | Per-project voice id: `pocket:<name>` (heart, jane, eve, vera, alba, michael) or `pocket:<lang>:jane` (es, it, pt, nl, de, fr); overrides the global `tts_voice`. An old Kokoro or Supertonic-3 id still works and is spoken in the closest Pocket voice: one in those six languages by that language's Jane, any other by Heart (female) or Michael (male) |
 | `OW_TTS_RESPONSE` | menubar **Response** | hooks | Per-project response mode (`voice`/`always`/`needed`); overrides the global `tts_response_mode` |
 | `OW_TTS_PERSONA` | Settings → Voice → **Persona** | hooks | Per-project persona (`auto`, or an id such as `british`/`japanese`/`dutch`); overrides the global `tts_persona`. An unrecognized value falls back to the voice's own persona rather than removing it |
-| `OW_TTS_SPEED` | Settings → Voice → **Speed** | hooks | Per-project playback rate, clamped to 0.7–1.5; overrides the global `tts_speed` |
-| `OW_TTS_LANGUAGE` | — (no Settings control) | hooks, Pi | Per-project reply-language pin: the language every spoken reply is written in, for any voice, whatever the conversation is in. A language code (`de`, `pt-BR` → Portuguese); `english` is accepted for `en`, anything unrecognized is ignored. Overrides the global `tts_language`, a hand-written file. Without it, a multilingual voice's language is the *default* and the engine follows whatever the model writes |
+| `OW_TTS_LANGUAGE` | — (no Settings control) | hooks, Pi | Per-project reply-language pin: the language every spoken reply is written in, for any voice, whatever the conversation is in. A code for a language Pocket TTS speaks (`en`, `es`, `it`, `pt`, `nl`, `de`, `fr`; `pt-BR` → Portuguese); `english` is accepted for `en`, anything else is ignored. Overrides the global `tts_language`, a hand-written file. Without it, a non-English voice's language is the *default* and the engine follows whatever the model writes, among those seven |
+
+`OW_TTS_SPEED` and `tts_speed` are no longer read: Pocket TTS has no speed setting.
 
 > **Tip:** A specific language beats auto-detect. It prevents the model hallucinating text in other languages during silence or background noise, skips a decoding pass, and is more reliable on short phrases — which is most of what dictation produces. English is the default for exactly this reason; change it in Settings → Dictate if you dictate in something else. The exception is **Translate to English**, which auto-detects on purpose — you often don't know in advance what language you're about to hear, and pinning the wrong one garbles the result.
 
@@ -322,7 +323,7 @@ Most settings are configured in the Settings window (voice, volume, language, ho
   brew install jq
   ```
 
-There is **no Python, virtualenv, or `pip`/`uv` step** — speech-to-text and text-to-speech are native (WhisperKit for STT; Kyutai's Pocket TTS program, which `build-dmg.sh` downloads at a pinned release, checks by sha256 and bundles, plus FluidAudio Kokoro and Supertonic-3 for TTS) and run in-process on the Apple Neural Engine.
+There is **no Python, virtualenv, or `pip`/`uv` step** — speech-to-text and text-to-speech are native: WhisperKit for speech-to-text, in-process on the Apple Neural Engine, and Kyutai's Pocket TTS program for text-to-speech, on the CPU (`build-dmg.sh` downloads it at a pinned release, checks it by sha256 and bundles it).
 
 ### Step 1: Build the app
 
@@ -333,7 +334,7 @@ chmod +x build-dmg.sh
 ./build-dmg.sh
 ```
 
-This produces `OpenWhisperer.app` and `OpenWhisperer-<version>.dmg` in `app/.build/`. Launch the app — on first launch it downloads the Whisper, Kokoro and Pocket TTS models, then starts the in-app TTS server on `localhost:8000` automatically. (For a plain debug build during development, run `swift build` from `app/`.)
+This produces `OpenWhisperer.app` and `OpenWhisperer-<version>.dmg` in `app/.build/`. Launch the app — on first launch it downloads the Whisper and Pocket TTS models, then starts the in-app TTS server on `localhost:8000` automatically. (For a plain debug build during development, run `swift build` from `app/`.)
 
 ### Step 2: Wire up the hooks
 
@@ -378,7 +379,7 @@ OpenWhisperer/
 └── app/                      # macOS menubar app (Swift Package)
     ├── Package.swift
     ├── Sources/
-    │   ├── OpenWhisperer/     # App + native STT (WhisperKit) + native TTS (Pocket TTS, Kokoro, Supertonic-3)
+    │   ├── OpenWhisperer/     # App + native STT (WhisperKit) + TTS (Pocket TTS)
     │   │   ├── FirstRun/       # First-launch setup sheet
     │   │   └── Settings/       # Settings window tabs
     │   └── OpenWhispererKit/  # Pure, unit-tested logic
@@ -398,11 +399,9 @@ The native rewrite at the heart of this app — replacing the out-of-process Pyt
 ## Credits
 
 - [WhisperKit](https://github.com/argmaxinc/WhisperKit) — on-device speech-to-text (CoreML / Apple Neural Engine)
-- [FluidAudio](https://github.com/FluidInference/FluidAudio) — on-device Kokoro and Supertonic-3 text-to-speech (CoreML / Apple Neural Engine)
-- [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai — the default English voice engine (program MIT, model and voices [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); its voices Jane, Eve, Vera and Michael come from the VCTK corpus (University of Edinburgh), Alba from Alba MacKenna
+- [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai — the voice engine, in English, Spanish, Italian, Portuguese, Dutch, German and French (program MIT, models and voices [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)); its voices Jane (in all seven languages), Eve, Vera and Michael come from the VCTK corpus (University of Edinburgh), Alba from Alba MacKenna
 - **Heart** — Kokoro's af_heart cloned onto Pocket TTS, made for [Estia](https://estia.one); full credits and licences in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
-- [Kokoro](https://huggingface.co/prince-canuma/Kokoro-82M) — TTS model (English and eight other languages), and the stand-in for any line Pocket can't say
-- [Supertonic-3](https://github.com/FluidInference/FluidAudio) — multilingual TTS model, via FluidAudio
+- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) by hexgrad — its voice af_heart, which Heart is cloned from (Apache-2.0)
 - [jq](https://jqlang.github.io/jq/) — JSON processor (used by the hooks)
 - [Claude Code](https://claude.ai/claude-code) — Anthropic's CLI
 - [Codex CLI](https://github.com/openai/codex) — OpenAI's CLI agent
