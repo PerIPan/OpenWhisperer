@@ -126,9 +126,10 @@ class DictationManager: ObservableObject {
     /// which left `ttsPlaying` permanently false in the default hold-to-talk mode, so the
     /// Settings → Voice preview button never showed playback.
     private var ttsStateSink: AnyCancellable?
-    /// When the last spoken reply (or voice preview) stopped playing. The start word stays
-    /// ignored for `HandsFreeKeywords.quietAfterReply` after it (main thread only).
-    private var replyEndedAt: Date?
+    /// Whether a spoken reply (or voice preview) plays, and when the last one stopped: the
+    /// start word stays ignored while one plays and for `HandsFreeKeywords.quietAfterReply`
+    /// after. Fed only by `ttsStateSink`'s edges (main thread only).
+    private var handsFreeGate = HandsFreeGate()
     /// Replaces the keyword session once the quiet window after a reply closes.
     private var freshKeywordSession: DispatchWorkItem?
 
@@ -153,7 +154,11 @@ class DictationManager: ObservableObject {
             .sink { [weak self] playing in
                 guard let self, playing != self.ttsPlaying else { return }
                 self.ttsPlaying = playing
-                if !playing { self.replyEndedAt = Date() }
+                if playing {
+                    self.handsFreeGate.replyStarted()
+                } else {
+                    self.handsFreeGate.replyStopped(at: HandsFreeGate.now)
+                }
                 self.handleTTSStateChange(playing: playing)
             }
 
@@ -179,11 +184,8 @@ class DictationManager: ObservableObject {
         // reply itself may say "initiate". The stop phrase is never gated.
         keywordDetector.startWordAllowed = { [weak self] sessionStartedAt in
             guard let self else { return true }
-            return HandsFreeKeywords.startWordAllowed(
-                replyPlaying: self.ttsPlaying || TTSPlaybackState.shared.isPlaying,
-                replyEndedAt: self.replyEndedAt,
-                sessionStartedAt: sessionStartedAt,
-                now: Date())
+            return self.handsFreeGate.startWordAllowed(sessionStartedAt: sessionStartedAt,
+                                                       now: HandsFreeGate.now)
         }
         keywordDetector.onBlocked = { [weak self] block in
             self?.blockHandsFree(block)
@@ -662,10 +664,23 @@ class DictationManager: ObservableObject {
         activateHandsFree()
     }
 
+    /// Back to listening for the keywords after a recording, a transcription or a reply's
+    /// start. The only caller of `recorder.resumeListening()` (`HookTests` holds it so): never
+    /// outside hands-free, and never while a block says it is off — a block can land while a
+    /// transcription is being typed, and that typing's completion must not reopen the mic.
+    private func resumeHandsFreeListening() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard interactionMode == .handsFree, handsFreeBlock == nil else { return }
+        recorder.resumeListening()
+        listenForKeywords()
+    }
+
     /// Start keyword detection (a no-op while it already runs), and make sure a session that
-    /// heard the last reply is replaced once the quiet window after it closes.
+    /// heard the last reply is replaced once the quiet window after it closes. The only caller
+    /// of `keywordDetector.start()`, with the same guard as `resumeHandsFreeListening()`.
     private func listenForKeywords() {
         dispatchPrecondition(condition: .onQueue(.main))
+        guard interactionMode == .handsFree, handsFreeBlock == nil else { return }
         keywordDetector.start()
         scheduleFreshKeywordSession()
     }
@@ -677,22 +692,21 @@ class DictationManager: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         freshKeywordSession?.cancel()
         freshKeywordSession = nil
-        guard !ttsPlaying, let replyEndedAt else { return }
-        let now = Date()
-        guard let due = HandsFreeKeywords.freshSessionAt(
-            replyEndedAt: replyEndedAt,
+        let now = HandsFreeGate.now
+        guard let due = handsFreeGate.freshSessionAt(
             sessionStartedAt: keywordDetector.isRunning ? keywordDetector.sessionStartedAt : nil,
-            now: now) else { return }
-        let quietEnd = replyEndedAt.addingTimeInterval(HandsFreeKeywords.quietAfterReply)
+            now: now),
+              let quietEnd = handsFreeGate.quietEnd else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.freshKeywordSession = nil
-            guard self.interactionMode == .handsFree, !self.ttsPlaying else { return }
+            guard self.interactionMode == .handsFree, !self.handsFreeGate.replyPlaying else { return }
             // Re-checked at fire time: a session that began after the window is kept.
             self.keywordDetector.replaceSession(ifStartedBefore: quietEnd)
         }
         freshKeywordSession = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, due.timeIntervalSince(now)), execute: work)
+        // Same clock as DispatchTime (uptime, paused in sleep), so the delay lands on quietEnd.
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, due - now), execute: work)
     }
 
     /// "Initiate" keyword detected — transition from listening to recording.
@@ -728,15 +742,13 @@ class DictationManager: ObservableObject {
         let pid = targetPID
 
         guard let samples = recorder.flushAndContinueFloat() else {
-            recorder.resumeListening()
-            listenForKeywords()
+            resumeHandsFreeListening()
             return
         }
 
         // Skip very short recordings (~0.1s at 16kHz)
         if samples.count < Self.minSampleCount {
-            recorder.resumeListening()
-            listenForKeywords()
+            resumeHandsFreeListening()
             return
         }
 
@@ -750,8 +762,7 @@ class DictationManager: ObservableObject {
             self.activeTranscribeTask?.cancel()
             self.activeTranscribeTask = nil
             self.isTyping = false
-            self.recorder.resumeListening()
-            self.listenForKeywords()
+            self.resumeHandsFreeListening()
             self.error = "Transcription timed out"
         }
         uploadWatchdog = watchdog
@@ -793,9 +804,7 @@ class DictationManager: ObservableObject {
                 insertText(cleaned, intoPID: pid, forceSubmit: true) { [weak self] in
                     guard let self else { return }
                     self.isTyping = false
-                    guard self.interactionMode == .handsFree else { return }
-                    self.recorder.resumeListening()
-                    self.listenForKeywords()
+                    self.resumeHandsFreeListening()
                 }
                 return
             }
@@ -805,9 +814,7 @@ class DictationManager: ObservableObject {
         }
 
         // Empty result or failure — resume listening only if still hands-free (T1.4)
-        guard interactionMode == .handsFree else { return }
-        recorder.resumeListening()
-        listenForKeywords()
+        resumeHandsFreeListening()
     }
 
     // MARK: - Barge-in
@@ -850,12 +857,11 @@ class DictationManager: ObservableObject {
             // TTS started — stop STT buffering, keep keyword detection for barge-in
             os_log(.default, log: dictLog, "TTS started — muting STT, listening for barge-in")
             if recorder.state == .recording {
-                // Discard any buffered audio during TTS transition
-                recorder.resumeListening()
-            }
-            // Ensure keyword detector is running for "hold on" barge-in (L-2)
-            if !keywordDetector.isRunning {
-                keywordDetector.start()
+                // Discard any buffered audio during TTS transition; keeps keyword detection on
+                resumeHandsFreeListening()
+            } else {
+                // Ensure keyword detector is running for "hold on" barge-in (L-2)
+                listenForKeywords()
             }
         } else {
             // TTS finished — resume listening for "initiate" (unless barge-in is active)
@@ -865,8 +871,7 @@ class DictationManager: ObservableObject {
             }
             os_log(.default, log: dictLog, "TTS ended — resuming keyword listening")
             if recorder.state != .uploading {
-                recorder.resumeListening()
-                listenForKeywords()
+                resumeHandsFreeListening()
             }
         }
     }

@@ -46,9 +46,9 @@ class KeywordDetector: ObservableObject {
     var onBlocked: ((HandsFreeBlock) -> Void)?
 
     /// Asked on the main thread for each new transcript: may the start word start a recording
-    /// now? Gets the moment the current session began listening (see
-    /// `HandsFreeKeywords.startWordAllowed`). Nil = always. The stop phrase is never gated.
-    var startWordAllowed: ((_ sessionStartedAt: Date) -> Bool)?
+    /// now? Gets the moment the current session began listening, on `HandsFreeGate.now`'s
+    /// clock (see `HandsFreeGate.startWordAllowed`). Nil = always. The stop phrase is never gated.
+    var startWordAllowed: ((_ sessionStartedAt: TimeInterval) -> Bool)?
 
     /// Configurable trigger word for starting recording (default: "initiate")
     var triggerWord: String = HandsFreeKeywords.defaultStartWord
@@ -62,21 +62,29 @@ class KeywordDetector: ObservableObject {
     /// CoreAudio tap thread via `appendAudioBuffer` (C-2 / H-6).
     private let requestLock = NSLock()
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
+    /// Audio buffers fed to the current session (under `requestLock`), for the failure log.
+    private var sessionBuffers = 0
     private var recognitionTask: SFSpeechRecognitionTask?
     private var lastProcessedText = ""
     /// Proactive session recycling timer (Apple ~60s limit) (#10)
     private var recycleTimer: Timer?
+    /// A start scheduled by `restart()` or by a retry; `stop()` cancels it, so a mode change
+    /// inside the delay can never start a session outside hands-free.
+    private var scheduledStart: DispatchWorkItem?
 
     /// Bumped by every `start()`. A callback carries the value its session started with and
     /// is dropped when it no longer matches: a cancelled session's late result must never be
     /// judged as the current one's (it may hold a reply's "initiate").
     private var sessionGeneration = 0
-    /// When the current session began listening (main thread only).
-    private(set) var sessionStartedAt = Date.distantPast
+    /// When the current session began listening, on `HandsFreeGate.now` (monotonic; main
+    /// thread only). 0 before the first session.
+    private(set) var sessionStartedAt: TimeInterval = 0
     /// True once the current session produced any transcript.
     private var sessionHeardSpeech = false
     /// Sessions that failed right after starting, in a row.
     private var failures = KeywordSessionFailures()
+    /// Starts refused because the recognizer said it was unavailable, in a row.
+    private var startRetry = KeywordStartRetry()
     /// Log an ignored start word once per session, not on every partial result.
     private var loggedIgnoredStartWord = false
 
@@ -127,6 +135,7 @@ class KeywordDetector: ObservableObject {
     /// Forget earlier failed sessions — a new hands-free activation gets a fresh count.
     func resetFailures() {
         failures.reset()
+        startRetry.reset()
     }
 
     // MARK: - Start/Stop
@@ -152,10 +161,20 @@ class KeywordDetector: ObservableObject {
             onBlocked?(.onDeviceModelMissing)
             return
         case .needsPermission, .recognizerUnavailable:
-            kwLog("start() BLOCKED — recognizer unavailable")
+            // Nothing else would retry: hands-free would read "Listening…" with nothing listening.
+            if let delay = startRetry.refused() {
+                kwLog("start() — recognizer unavailable; trying again in \(Int(delay)) s (\(startRetry.consecutive)/\(KeywordStartRetry.limit))")
+                scheduleStart(after: delay)
+            } else {
+                kwLog("Recognizer unavailable \(KeywordStartRetry.limit) times in a row — hands-free stops")
+                onBlocked?(.onDeviceRecognitionFailing)
+            }
             return
         }
         guard let recognizer else { return }
+        startRetry.started()
+        scheduledStart?.cancel()
+        scheduledStart = nil
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
@@ -169,11 +188,12 @@ class KeywordDetector: ObservableObject {
         // Protect write: appendAudioBuffer reads recognitionRequest on CoreAudio thread (C-2 / H-6)
         requestLock.lock()
         recognitionRequest = request
+        sessionBuffers = 0
         requestLock.unlock()
         lastProcessedText = ""
         sessionGeneration += 1
         let generation = sessionGeneration
-        sessionStartedAt = Date()
+        sessionStartedAt = HandsFreeGate.now
         sessionHeardSpeech = false
         loggedIgnoredStartWord = false
 
@@ -201,16 +221,31 @@ class KeywordDetector: ObservableObject {
                 }
 
                 if let error {
-                    let nsError = error as NSError
-                    kwLog("Error: \(nsError.domain) code=\(nsError.code) \(error.localizedDescription)")
                     guard self.isRunning, generation == self.sessionGeneration else { return }
-                    let ranFor = Date().timeIntervalSince(self.sessionStartedAt)
+                    let nsError = error as NSError
+                    let ranFor = HandsFreeGate.now - self.sessionStartedAt
+                    self.requestLock.lock()
+                    let buffers = self.sessionBuffers
+                    self.requestLock.unlock()
+                    // Domain, code, time and audio fed: what the 5-in-a-row rule needs checked
+                    // on real hardware (it counts every quick error, whatever its code).
+                    kwLog(String(format: "Error: %@ code=%ld after %.2f s, %ld audio buffers, heard %@ — %@",
+                                 nsError.domain, nsError.code, ranFor, buffers,
+                                 self.sessionHeardSpeech ? "speech" : "nothing", error.localizedDescription))
                     if self.failures.sessionFailed(after: ranFor, heardSpeech: self.sessionHeardSpeech) {
                         kwLog("On-device recognition failed \(KeywordSessionFailures.limit) times in a row right after starting — hands-free stops")
                         self.stop()
                         self.onBlocked?(.onDeviceRecognitionFailing)
                         return
                     }
+                    self.restart()
+                    return
+                }
+
+                // A session can also end without an error, on a final result. Nothing else
+                // would start the next one before the 45 s recycle, so detection would be deaf.
+                if result?.isFinal == true, self.isRunning, generation == self.sessionGeneration {
+                    kwLog("Session ended on a final result — starting a new one")
                     self.restart()
                 }
             }
@@ -238,6 +273,8 @@ class KeywordDetector: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         recycleTimer?.invalidate()
         recycleTimer = nil
+        scheduledStart?.cancel()
+        scheduledStart = nil
         recognitionTask?.cancel()
         recognitionTask = nil
         // Protect write: appendAudioBuffer reads recognitionRequest on CoreAudio thread (C-2 / H-6)
@@ -253,11 +290,11 @@ class KeywordDetector: ObservableObject {
         kwLog("Stopped")
     }
 
-    /// Replace the running session when it began before `date`: its transcript may hold a
+    /// Replace the running session when it began before `time`: its transcript may hold a
     /// reply's words, so it would never accept the start word (`startWordAllowed`).
-    func replaceSession(ifStartedBefore date: Date) {
+    func replaceSession(ifStartedBefore time: TimeInterval) {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard isRunning, sessionStartedAt < date else { return }
+        guard isRunning, sessionStartedAt < time else { return }
         kwLog("New session — the current one heard the last reply")
         restart()
     }
@@ -266,9 +303,19 @@ class KeywordDetector: ObservableObject {
     private func restart() {
         stop()
         // Brief delay before restarting to avoid rapid cycling
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            self?.start()
+        scheduleStart(after: 0.3)
+    }
+
+    /// Start again after `delay`, unless `stop()` is called first.
+    private func scheduleStart(after delay: TimeInterval) {
+        scheduledStart?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.scheduledStart = nil
+            self.start()
         }
+        scheduledStart = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     // MARK: - Audio Feed
@@ -278,6 +325,7 @@ class KeywordDetector: ObservableObject {
     func appendAudioBuffer(_ buffer: AVAudioPCMBuffer) {
         requestLock.lock()
         let request = recognitionRequest
+        if request != nil { sessionBuffers += 1 }
         requestLock.unlock()
         request?.append(buffer)
     }

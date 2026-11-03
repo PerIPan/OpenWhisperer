@@ -13,7 +13,8 @@ import Foundation
 /// **The start word is ignored while a reply plays, and for `quietAfterReply` after.** A reply
 /// that says "initiate" out loud must not start a recording of itself. A recognition session
 /// keeps its whole transcript, so a session that heard the reply is never trusted with the
-/// start word again; `DictationManager` replaces it once the quiet window closes.
+/// start word again; `DictationManager` replaces it once the quiet window closes. Times are
+/// seconds on `HandsFreeGate.now`, a monotonic clock, never the wall clock.
 public enum HandsFreeKeywords {
     public enum Keyword: Equatable, Sendable {
         /// The start word: start recording.
@@ -59,12 +60,12 @@ public enum HandsFreeKeywords {
     ///   - sessionStartedAt: when the current recognition session began listening. A session
     ///     that began before the quiet window closed may hold the reply's words in its
     ///     transcript, so it never gets the start word.
-    public static func startWordAllowed(replyPlaying: Bool, replyEndedAt: Date?,
-                                        sessionStartedAt: Date, now: Date,
+    public static func startWordAllowed(replyPlaying: Bool, replyEndedAt: TimeInterval?,
+                                        sessionStartedAt: TimeInterval, now: TimeInterval,
                                         quiet: TimeInterval = quietAfterReply) -> Bool {
         if replyPlaying { return false }
         guard let replyEndedAt else { return true }
-        let quietEnd = replyEndedAt.addingTimeInterval(quiet)
+        let quietEnd = replyEndedAt + quiet
         return now >= quietEnd && sessionStartedAt >= quietEnd
     }
 
@@ -77,13 +78,66 @@ public enum HandsFreeKeywords {
     ///   - sessionStartedAt: when the running session began; nil when none runs.
     /// - Returns: the window's close while it is still open (the caller re-checks then), `now`
     ///   when it has closed and the running session began inside it, else nil.
-    public static func freshSessionAt(replyEndedAt: Date?, sessionStartedAt: Date?, now: Date,
-                                      quiet: TimeInterval = quietAfterReply) -> Date? {
+    public static func freshSessionAt(replyEndedAt: TimeInterval?, sessionStartedAt: TimeInterval?,
+                                      now: TimeInterval,
+                                      quiet: TimeInterval = quietAfterReply) -> TimeInterval? {
         guard let replyEndedAt else { return nil }
-        let quietEnd = replyEndedAt.addingTimeInterval(quiet)
+        let quietEnd = replyEndedAt + quiet
         if now < quietEnd { return quietEnd }
         guard let sessionStartedAt, sessionStartedAt < quietEnd else { return nil }
         return now
+    }
+}
+
+/// What the start-word gate knows about spoken replies: `DictationManager` holds one and
+/// forwards playback's edges to it (`replyStarted()`, `replyStopped(at:)`), so "playback
+/// stopped" and "the quiet window opened" are one step that cannot come apart. Without the
+/// stop's time, the session that heard a reply would take the start word again the moment
+/// playback stopped, with the reply's "initiate" still in its transcript.
+public struct HandsFreeGate: Equatable, Sendable {
+    /// The clock every gate time is read from: seconds of uptime, monotonic. Never the wall
+    /// clock: a step back (an NTP correction) after a reply would make every new session look
+    /// older than the quiet window and keep "initiate" dead until the wall clock caught up.
+    /// Uptime pauses while the Mac sleeps, as `DispatchTime` does, so a delay computed from it
+    /// matches `asyncAfter`.
+    public static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    public private(set) var replyPlaying = false
+    /// When the last reply stopped; nil if none has played.
+    public private(set) var replyEndedAt: TimeInterval?
+    public let quiet: TimeInterval
+
+    public init(quiet: TimeInterval = HandsFreeKeywords.quietAfterReply) {
+        self.quiet = quiet
+    }
+
+    /// A reply (or a voice preview) started playing.
+    public mutating func replyStarted() {
+        replyPlaying = true
+    }
+
+    /// Playback stopped at `now`; the quiet window opens. Always, even without a start seen:
+    /// a second of refusal is the safe side of a missed edge.
+    public mutating func replyStopped(at now: TimeInterval) {
+        replyPlaying = false
+        replyEndedAt = now
+    }
+
+    /// When the quiet window after the last reply closes; nil if none has played.
+    public var quietEnd: TimeInterval? { replyEndedAt.map { $0 + quiet } }
+
+    /// May the start word start a recording now, in a session that began at `sessionStartedAt`?
+    public func startWordAllowed(sessionStartedAt: TimeInterval, now: TimeInterval) -> Bool {
+        HandsFreeKeywords.startWordAllowed(replyPlaying: replyPlaying, replyEndedAt: replyEndedAt,
+                                           sessionStartedAt: sessionStartedAt, now: now, quiet: quiet)
+    }
+
+    /// When the running session must be replaced (`HandsFreeKeywords.freshSessionAt`). Nil
+    /// while a reply plays: a replacement would hear the reply too.
+    public func freshSessionAt(sessionStartedAt: TimeInterval?, now: TimeInterval) -> TimeInterval? {
+        guard !replyPlaying else { return nil }
+        return HandsFreeKeywords.freshSessionAt(replyEndedAt: replyEndedAt, sessionStartedAt: sessionStartedAt,
+                                                now: now, quiet: quiet)
     }
 }
 
@@ -123,14 +177,23 @@ public enum HandsFreeBlock: Equatable, Sendable {
     case onDeviceRecognitionFailing
 
     /// The promise, word for word as the README states it.
-    public static let noFallback = "Your voice is never sent to Apple's servers instead."
+    public static let noFallback = "Your voice is never sent to Apple's servers."
 
     /// How to get the model, word for word as the README states it. The path is Apple's own
     /// (Mac User Guide, "Use Dictation"): Keyboard → Dictation on, then Edit next to Languages.
     public static let modelSteps = "open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages"
 
-    /// The one fix, shared by both reasons. Settings shows the Check Again button it names.
-    public static let fix = "To get it: " + modelSteps + ". Then click Check Again."
+    /// The fix: the same steps for both reasons, each led in its own words (the model is
+    /// missing → get it; it is there but failing → fix this). Settings shows the Check Again
+    /// button it names.
+    public var fix: String {
+        let lead: String
+        switch self {
+        case .onDeviceModelMissing: lead = "To get the model: "
+        case .onDeviceRecognitionFailing: lead = "To fix this: "
+        }
+        return lead + Self.modelSteps + ". Then click Check Again."
+    }
 
     /// Short enough for the overlay's one status line.
     public var overlayText: String {
@@ -152,9 +215,9 @@ public enum HandsFreeBlock: Equatable, Sendable {
     public var explanation: String {
         switch self {
         case .onDeviceModelMissing:
-            return "Hands-Free is off. \"initiate\" and \"hold on\" are heard only by Apple's on-device speech model, and it is not on this Mac. " + Self.noFallback + " " + Self.fix
+            return "Hands-Free is off. \"initiate\" and \"hold on\" are heard only by Apple's on-device speech model, and it is not on this Mac. " + Self.noFallback + " " + fix
         case .onDeviceRecognitionFailing:
-            return "Hands-Free is off. Apple's on-device speech model keeps failing to start. " + Self.noFallback + " " + Self.fix
+            return "Hands-Free is off. Apple's on-device speech model keeps failing to start. " + Self.noFallback + " " + fix
         }
     }
 }
@@ -185,5 +248,33 @@ public struct KeywordSessionFailures: Equatable, Sendable {
         return consecutive >= Self.limit
     }
 
+    public mutating func reset() { consecutive = 0 }
+}
+
+/// Starts refused because Apple's recognizer said it is unavailable (it runs on this Mac, but
+/// `isAvailable` is false — briefly, or while Dictation's state changes). Nothing else retries
+/// such a start: hands-free would show "Listening…" with the microphone open and nothing
+/// listening. So the start is tried again every `delay` seconds; after `limit` refusals in a
+/// row hands-free stops with `HandsFreeBlock.onDeviceRecognitionFailing`, which says so.
+public struct KeywordStartRetry: Equatable, Sendable {
+    /// Seconds between tries — slow enough never to spin.
+    public static let delay: TimeInterval = 3
+    /// Refusals in a row before giving up: about 15 s of trying.
+    public static let limit = 6
+
+    public private(set) var consecutive = 0
+
+    public init() {}
+
+    /// A start was refused. Returns the seconds to wait before trying again, or nil to give up.
+    public mutating func refused() -> TimeInterval? {
+        consecutive += 1
+        return consecutive >= Self.limit ? nil : Self.delay
+    }
+
+    /// A session started: the recognizer is available again.
+    public mutating func started() { consecutive = 0 }
+
+    /// A new hands-free activation gets a fresh count.
     public mutating func reset() { consecutive = 0 }
 }

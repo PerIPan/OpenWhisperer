@@ -49,11 +49,12 @@ func handsFreeKeywordsFailures() -> [String] {
     // MARK: startWordAllowed — off while a reply plays, for the quiet window after, and for
     // any session that was listening before that window closed
 
-    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    // Gate times are seconds on a monotonic clock (`HandsFreeGate.now`), never `Date`.
+    let t0: TimeInterval = 1_000
     let quiet = K.quietAfterReply
     if quiet < 0.5 || quiet > 2 { failures.append("quietAfterReply should be about 1 s, is \(quiet)") }
 
-    func allowed(playing: Bool, ended: Date?, session: Date, now: Date) -> Bool {
+    func allowed(playing: Bool, ended: TimeInterval?, session: TimeInterval, now: TimeInterval) -> Bool {
         K.startWordAllowed(replyPlaying: playing, replyEndedAt: ended, sessionStartedAt: session, now: now)
     }
     if !allowed(playing: false, ended: nil, session: t0, now: t0 + 5) {
@@ -88,7 +89,7 @@ func handsFreeKeywordsFailures() -> [String] {
     // MARK: freshSessionAt — when a session that heard the reply must be replaced, so the
     // start word works again about a second after a reply
 
-    func fresh(ended: Date?, session: Date?, now: Date) -> Date? {
+    func fresh(ended: TimeInterval?, session: TimeInterval?, now: TimeInterval) -> TimeInterval? {
         K.freshSessionAt(replyEndedAt: ended, sessionStartedAt: session, now: now)
     }
     if fresh(ended: nil, session: t0, now: t0 + 5) != nil {
@@ -121,8 +122,110 @@ func handsFreeKeywordsFailures() -> [String] {
     for (session, now) in [(t0 - 10, t0 + 5), (t0 + 0.5, t0 + 3), (t0 + quiet - 0.001, t0 + quiet + 0.001)] {
         let refused = !allowed(playing: false, ended: t0, session: session, now: now)
         if refused && fresh(ended: t0, session: session, now: now) == nil {
-            failures.append("freshSessionAt: session at +\(session.timeIntervalSince(t0)) refused at +\(now.timeIntervalSince(t0)) with no replacement due")
+            failures.append("freshSessionAt: session at +\(session - t0) refused at +\(now - t0) with no replacement due")
         }
+    }
+
+    // MARK: HandsFreeGate — the state `DictationManager` feeds from playback's edges
+
+    typealias G = HandsFreeGate
+    do {
+        // The whole self-trigger story in order: a session listens, a reply plays and stops,
+        // the session that heard it is refused, a replacement is due, the new one is allowed.
+        var g = G()
+        let session = t0
+        if !g.startWordAllowed(sessionStartedAt: session, now: t0 + 1) {
+            failures.append("HandsFreeGate: no reply yet — the start word must be allowed")
+        }
+        g.replyStarted()
+        if g.startWordAllowed(sessionStartedAt: session, now: t0 + 2) {
+            failures.append("HandsFreeGate: a reply is playing — the start word must be refused")
+        }
+        if g.freshSessionAt(sessionStartedAt: session, now: t0 + 2) != nil {
+            failures.append("HandsFreeGate: no replacement while a reply plays (it would hear the reply too)")
+        }
+        let ended = t0 + 10
+        g.replyStopped(at: ended)
+        // THE BUG this guards: playback stopping must stamp the end, or the session that heard
+        // the reply is allowed again the moment playback stops.
+        if g.quietEnd != ended + quiet {
+            failures.append("HandsFreeGate: replyStopped(at:) must open the quiet window at the stop, quietEnd is \(String(describing: g.quietEnd))")
+        }
+        if g.startWordAllowed(sessionStartedAt: session, now: ended + 0.1) {
+            failures.append("HandsFreeGate: just after the reply stopped — the start word must be refused")
+        }
+        if g.freshSessionAt(sessionStartedAt: session, now: ended + 0.1) != ended + quiet {
+            failures.append("HandsFreeGate: inside the quiet window — a replacement is due when it closes")
+        }
+        let later = ended + quiet + 0.5
+        if g.startWordAllowed(sessionStartedAt: session, now: later) {
+            failures.append("HandsFreeGate: the session that heard the reply must stay refused after the window")
+        }
+        if g.freshSessionAt(sessionStartedAt: session, now: later) != later {
+            failures.append("HandsFreeGate: the session that heard the reply must be replaced now")
+        }
+        let replacement = later + 0.3
+        if !g.startWordAllowed(sessionStartedAt: replacement, now: replacement + 0.2) {
+            failures.append("HandsFreeGate: the replacement session must be allowed")
+        }
+        if g.freshSessionAt(sessionStartedAt: replacement, now: replacement + 0.2) != nil {
+            failures.append("HandsFreeGate: the replacement session must be kept")
+        }
+        // A second reply refuses the new session again.
+        g.replyStarted()
+        if g.startWordAllowed(sessionStartedAt: replacement, now: replacement + 5) {
+            failures.append("HandsFreeGate: a second reply must refuse the start word again")
+        }
+        // …and nothing is replaced while it plays, even a session the last window refused.
+        if g.freshSessionAt(sessionStartedAt: session, now: replacement + 5) != nil {
+            failures.append("HandsFreeGate: no replacement while a second reply plays")
+        }
+    }
+    do {
+        // A stop always opens the window, even with no start seen: one second of refusal is
+        // the safe side of a missed edge.
+        var g = G()
+        g.replyStopped(at: t0)
+        if g.replyPlaying || g.startWordAllowed(sessionStartedAt: t0 - 5, now: t0 + 0.5) {
+            failures.append("HandsFreeGate: a stop without a start must still open the quiet window")
+        }
+        g.replyStarted()
+        g.replyStarted()
+        if !g.replyPlaying { failures.append("HandsFreeGate: replyStarted() must be idempotent") }
+    }
+    do {
+        // The clock is monotonic uptime, the one DispatchTime follows; never the wall clock,
+        // which can step back (an NTP correction) and keep "initiate" dead until it catches up.
+        let a = G.now, b = G.now
+        if b < a { failures.append("HandsFreeGate.now went backwards") }
+        if abs(a - ProcessInfo.processInfo.systemUptime) > 1 {
+            failures.append("HandsFreeGate.now must be ProcessInfo.systemUptime, is \(a)")
+        }
+    }
+
+    // MARK: KeywordStartRetry — a recognizer that says it is unavailable is tried again, then
+    // hands-free stops instead of showing "Listening…" with nothing listening
+
+    typealias S = KeywordStartRetry
+    do {
+        var r = S()
+        for i in 1..<S.limit {
+            if r.refused() != S.delay { failures.append("KeywordStartRetry: refusal \(i) of \(S.limit) must retry after \(S.delay) s") }
+        }
+        if r.refused() != nil { failures.append("KeywordStartRetry: must give up at the limit (\(S.limit))") }
+    }
+    do {
+        var r = S()
+        for _ in 1..<S.limit { _ = r.refused() }
+        r.started()
+        if r.refused() == nil || r.consecutive != 1 {
+            failures.append("KeywordStartRetry: a session that started must clear the count")
+        }
+        r.reset()
+        if r.consecutive != 0 { failures.append("KeywordStartRetry: reset() did not clear") }
+    }
+    if S.delay < 1 || Double(S.limit - 1) * S.delay < 8 {
+        failures.append("KeywordStartRetry: a brief outage must not stop hands-free (delay \(S.delay) s, limit \(S.limit))")
     }
 
     // MARK: HandsFreeReadiness — on-device only, never a server fallback
@@ -163,8 +266,16 @@ func handsFreeKeywordsFailures() -> [String] {
         if !block.explanation.hasPrefix("Hands-Free is off") {
             failures.append("HandsFreeBlock \(block): explanation must lead with \"Hands-Free is off\"")
         }
-        if block.explanation.contains("Hands-Free is off") && !block.explanation.contains(HandsFreeBlock.fix) {
-            failures.append("HandsFreeBlock \(block): explanation must carry the shared fix sentence")
+        // Each reason leads into the shared steps in its own words, then the same steps.
+        if !block.explanation.hasSuffix(block.fix) {
+            failures.append("HandsFreeBlock \(block): explanation must end with its fix")
+        }
+        if !block.fix.hasSuffix(HandsFreeBlock.modelSteps + ". Then click Check Again.") {
+            failures.append("HandsFreeBlock \(block): fix must end with the shared steps and Check Again")
+        }
+        for needle in ["System Settings", "Keyboard", "Dictation", "English (United States)", "Check Again"]
+        where !block.fix.contains(needle) {
+            failures.append("HandsFreeBlock \(block): fix must name \(needle)")
         }
         // Same fact, same words: every explanation states the no-fallback promise verbatim.
         if !block.explanation.contains(HandsFreeBlock.noFallback) {
@@ -182,9 +293,17 @@ func handsFreeKeywordsFailures() -> [String] {
     if !HandsFreeBlock.noFallback.contains("never sent to Apple") {
         failures.append("HandsFreeBlock.noFallback must say the voice is never sent to Apple")
     }
-    for needle in ["System Settings", "Keyboard", "Dictation", "English (United States)", "Check Again"]
-    where !HandsFreeBlock.fix.contains(needle) {
-        failures.append("HandsFreeBlock.fix must name \(needle)")
+    // The README repeats it word for word, away from any alternative: "instead" would refer
+    // to nothing.
+    if HandsFreeBlock.noFallback.contains("instead") {
+        failures.append("HandsFreeBlock.noFallback must stand on its own (no \"instead\"): \(HandsFreeBlock.noFallback)")
+    }
+    // The model is missing → get it; the model is there but failing → fix it.
+    if !HandsFreeBlock.onDeviceModelMissing.fix.hasPrefix("To get the model: ") {
+        failures.append("HandsFreeBlock.onDeviceModelMissing.fix must lead with \"To get the model: \"")
+    }
+    if !HandsFreeBlock.onDeviceRecognitionFailing.fix.hasPrefix("To fix this: ") {
+        failures.append("HandsFreeBlock.onDeviceRecognitionFailing.fix must lead with \"To fix this: \"")
     }
     if HandsFreeBlock.onDeviceModelMissing.explanation == HandsFreeBlock.onDeviceRecognitionFailing.explanation {
         failures.append("HandsFreeBlock: the two reasons must read differently")

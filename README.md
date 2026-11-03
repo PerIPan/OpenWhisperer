@@ -212,7 +212,7 @@ Three modes for speech-to-text, all using your local Whisper model. Transcribed 
 
 ### Hands-Free
 
-No button press needed. "initiate" and "hold on" are heard only by Apple's on-device speech model (Apple's Speech framework). Your voice is never sent to Apple's servers instead. Without the model, Hands-Free stays off, and Settings → Dictation, the overlay and the menubar say so. To get the model, open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages; then click **Check Again** in Settings → Dictation.
+No button press needed. "initiate" and "hold on" are heard only by Apple's on-device speech model. Your voice is never sent to Apple's servers. Without the model, Hands-Free stays off, and Settings → Dictation, the overlay and the menubar say so. To get the model, open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages; then click **Check Again** in Settings → Dictation.
 
 1. say **"initiate"** — recording starts (cyan → red indicator)
 2. speak your message
@@ -220,7 +220,7 @@ No button press needed. "initiate" and "hold on" are heard only by Apple's on-de
 4. returns to listening for "initiate" again
 5. say **"hold on"** during TTS playback — interrupts audio and starts recording
 
-"initiate" is ignored while a reply plays and for about a second after, so a reply that says it never starts a recording. "hold on" always works.
+"initiate" is ignored while a reply plays and for about a second after, so a reply that says it never starts a recording. "hold on" still works while a reply plays.
 
 > **Tip:** "Hold on" barge-in works best with headphones — without them the mic may pick up the TTS audio instead of your voice.
 

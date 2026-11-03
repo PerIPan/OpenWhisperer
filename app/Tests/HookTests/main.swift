@@ -12,6 +12,7 @@ failures += piNudgeParityFailures()
 failures += readmeVersionFailures()
 failures += pocketVoiceParityFailures()
 failures += handsFreeOnDeviceFailures()
+failures += handsFreeResumeFailures()
 
 if failures.isEmpty {
     print("✅ HookTests: all checks passed")
