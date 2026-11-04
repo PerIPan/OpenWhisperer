@@ -161,9 +161,15 @@ actor PocketSpeaker {
         switch error {
         case Failure.noProgram: return .unavailable(reason: "not a packaged app")
         case Failure.sealBroken: return .unavailable(reason: "the app's code seal doesn't hold")
-        case let urlError as URLError: return .failed(reason: urlError.localizedDescription, retryAt: retryAt)
-        default: return .failed(reason: String(String(describing: error).prefix(120)), retryAt: retryAt)
+        case let urlError as URLError: return .failed(reason: reason(urlError.localizedDescription), retryAt: retryAt)
+        default: return .failed(reason: reason(String(describing: error)), retryAt: retryAt)
         }
+    }
+
+    /// A reason fit for "failed (…)": one line, at most 120 characters, no closing period.
+    private static func reason(_ text: String) -> String {
+        String(text.split(whereSeparator: \.isNewline).first ?? "").prefix(120)
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
     }
 
     private func loadModel(_ model: PocketModel) async throws {
