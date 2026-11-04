@@ -278,6 +278,19 @@ enum ConfigManager {
         }
     }
 
+    /// At launch: replace an installed Pi extension that differs from the bundled one — an upgrade
+    /// otherwise leaves Pi on the old app's copy (`PiExtensionCopy`). Through `applyToPi`, Connect's
+    /// own idempotent path. A symlinked install (a developer pointing Pi at a checkout) is left alone.
+    /// Pi loads the new copy on its next start or `/reload`.
+    static func refreshPiExtensionIfStale() {
+        let dest = Paths.piExtensionDest
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: dest.path)) != nil { return }
+        guard PiExtensionCopy.isStale(installed: try? Data(contentsOf: dest),
+                                      bundled: try? Data(contentsOf: Paths.piExtensionSource)) else { return }
+        let result = applyToPi()
+        NSLog("Pi extension: installed copy was older than this app's; \(result.success ? "replaced" : "not replaced: \(result.message)")")
+    }
+
     static func checkPiConfigured() -> Bool {
         FileManager.default.fileExists(atPath: Paths.piExtensionDest.path)
     }

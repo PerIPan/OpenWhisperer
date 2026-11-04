@@ -33,6 +33,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ConfigManager.migrateRemoveClaudeStopHook()
         // Move a Codex hook still written inline in config.toml over to hooks.json.
         ConfigManager.migrateCodexInlineHook()
+        // Replace a connected Pi extension copied by an older app (Pi has no hook to update it).
+        ConfigManager.refreshPiExtensionIfStale()
         // Delete the orphaned overlay_lines pref (grip removed with menubar history).
         ConfigManager.removeLegacyOverlayLines()
         // Move a legacy ~/Documents Whisper hub into Application Support before the

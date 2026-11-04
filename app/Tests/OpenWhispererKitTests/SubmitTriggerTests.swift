@@ -44,6 +44,7 @@ struct KitTestRunner {
         failures += updateCheckFailures()
         failures += pocketFailures()
         failures += pocketReadinessFailures()
+        failures += piExtensionCopyFailures()
         failures += oldVoiceFilesFailures()
 
         if failures.isEmpty {
