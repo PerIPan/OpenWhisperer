@@ -114,6 +114,8 @@ actor PocketSpeaker {
         if let running = modelTasks[model.name] { return try await running.value }
         let task = Task { try await self.loadModel(model) }
         modelTasks[model.name] = task
+        // The program's seal and the files are checked first; a download, if one is needed, says so.
+        status.set(.checking, for: model)
         do {
             try await task.value
             modelTasks[model.name] = nil
@@ -130,6 +132,18 @@ actor PocketSpeaker {
                 status.set(Self.state(after: error, retryAt: backoff.restingUntil), for: model)
             }
             throw error
+        }
+    }
+
+    /// Settings' "Try Again": forget the waits after failed fetches and failed lines, then load the
+    /// model again (or, when it is loaded and only resting, let the next line run).
+    func retry(_ model: PocketModel) async {
+        modelBackoff[model.name] = nil
+        health[model.name] = nil
+        if modelReady.contains(model.name) {
+            status.set(.ready, for: model)
+        } else {
+            try? await prepare(model)
         }
     }
 
@@ -438,7 +452,7 @@ final class PocketStatus: @unchecked Sendable {
     private var listener: (@Sendable () -> Void)?
 
     func state(of model: PocketModel) -> PocketModelState {
-        if let state = lock.withLock({ states[model.name] }) { return state }
+        if let state = lock.withLock({ states[model.name] }) { return state.asOf(Date()) }
         return PocketSpeaker.program == nil ? .unavailable(reason: "not a packaged app") : .notStarted
     }
 

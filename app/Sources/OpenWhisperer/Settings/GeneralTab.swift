@@ -310,7 +310,7 @@ struct GeneralTab: View {
                     if ttsLoading {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
-                            Text(serverManager.voiceStatusLine())
+                            Text(voiceLoadingLine)
                                 .font(OWFont.caption(11))
                                 .foregroundColor(OWColor.inkSoft)
                         }
@@ -332,7 +332,7 @@ struct GeneralTab: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if ttsLoading {
-                            Text(serverManager.voiceStatusLine() + ". Replies are spoken once it is ready.")
+                            Text(voiceLoadingLine)
                                 .font(OWFont.caption(11))
                                 .foregroundColor(OWColor.inkSoft)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -342,6 +342,13 @@ struct GeneralTab: View {
                 }
             }
         }
+    }
+
+    /// What the voice side is waiting for: its model (with the download in MB), or the server.
+    private var voiceLoadingLine: String {
+        serverManager.voiceState().isWorking
+            ? serverManager.voiceStatusLine() + ". Replies are spoken once it is ready."
+            : "Starting the voice server…"
     }
 
     /// The selected voice's model failed, rests after failed lines, or can't run: every reply is

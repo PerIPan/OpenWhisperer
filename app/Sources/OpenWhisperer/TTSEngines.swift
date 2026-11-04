@@ -37,6 +37,13 @@ final class TTSEngines: Sendable {
         }
     }
 
+    /// Settings' "Try Again" for the selected voice's model: the waits after failures are forgotten.
+    func retry() {
+        let voice = TTSVoiceRouter.voice(for: Self.selectedVoice())
+        let pocket = self.pocket
+        Task.detached(priority: .utility) { await pocket.retry(voice.model) }
+    }
+
     /// Every model's state, at once, from any thread; `onChange` hears each change.
     var status: PocketStatus { pocket.status }
 

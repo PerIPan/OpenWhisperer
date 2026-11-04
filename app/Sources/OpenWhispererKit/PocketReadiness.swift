@@ -27,6 +27,13 @@ public enum PocketModelState: Sendable, Equatable {
 
     public var isReady: Bool { self == .ready }
 
+    /// The state as of `now`: a rest that is over is ready again — the model is loaded, and the next
+    /// line runs. Every other state stands until something changes it.
+    public func asOf(_ now: Date) -> PocketModelState {
+        if case .resting(let until) = self, until <= now { return .ready }
+        return self
+    }
+
     /// On its way to ready without anything wrong: not started, downloading, checking.
     public var isWorking: Bool {
         switch self {
@@ -64,11 +71,11 @@ public enum PocketReadiness {
         let subject = "\(languageName(model.language)) voice model"
         switch state {
         case .notStarted:
-            return "\(subject): not downloaded (\(megabytes(totalBytes(model))) MB)"
+            return "\(subject): not loaded yet"
         case .downloading(let received, let total):
             return "\(subject): downloading, \(megabytes(min(received, total))) of \(megabytes(total)) MB"
         case .checking:
-            return "\(subject): checking the download"
+            return "\(subject): checking its files"
         case .ready:
             return "\(subject): ready"
         case .failed(let reason, let retryAt):
@@ -89,11 +96,11 @@ public enum PocketReadiness {
         case .ready:
             return nil
         case .notStarted:
-            why = "\(voice) is not downloaded yet; its download (\(megabytes(totalBytes(model))) MB) has started"
+            why = "\(voice) is not loaded yet; loading has started"
         case .downloading(let received, let total):
             why = "\(voice) is still downloading (\(megabytes(min(received, total))) of \(megabytes(total)) MB)"
         case .checking:
-            why = "\(voice) is being checked after its download"
+            why = "\(voice) is still loading (checking its files)"
         case .failed(let reason, _):
             why = "\(voice) could not be loaded (\(reason))"
         case .resting(let until):

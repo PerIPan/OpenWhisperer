@@ -38,7 +38,7 @@ class ServerManager: ObservableObject {
 
     /// The state of `model`.
     func state(of model: PocketModel) -> PocketModelState {
-        voiceModelStates[model.name] ?? tts.status.state(of: model)
+        (voiceModelStates[model.name] ?? tts.status.state(of: model)).asOf(Date())
     }
 
     /// The state of the model `id`'s voice speaks on (the selected voice's when nil).
@@ -170,10 +170,10 @@ class ServerManager: ObservableObject {
         refreshVoiceStates()
     }
 
-    /// Settings' "Try again": fetch and check the selected voice's model now, whatever the wait
-    /// after a failed try says.
+    /// Settings' "Try Again": load the selected voice's model now, whatever the wait after a failed
+    /// fetch or the rest after failed lines says.
     func retryVoice() {
-        tts.prepare()
+        tts.retry()
     }
 }
 

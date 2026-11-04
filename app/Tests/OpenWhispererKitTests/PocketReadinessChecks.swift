@@ -16,9 +16,10 @@ func pocketReadinessFailures() -> [String] {
         if got != want { failures.append("PocketReadiness.statusLine(\(model.name), \(state)): expected \(want.debugDescription), got \(got.debugDescription)") }
     }
     expectLine(english, .ready, "English voice model: ready")
-    expectLine(german, .notStarted, "German voice model: not downloaded (219 MB)")
+    // Not started says nothing about the disk: the files may be there, just not checked yet.
+    expectLine(german, .notStarted, "German voice model: not loaded yet")
     expectLine(german, .downloading(received: 120_400_000, total: 219_275_000), "German voice model: downloading, 120 of 219 MB")
-    expectLine(english, .checking, "English voice model: checking the download")
+    expectLine(english, .checking, "English voice model: checking its files")
     expectLine(english, .failed(reason: "HTTP 403", retryAt: now.addingTimeInterval(300)),
                "English voice model: failed (HTTP 403); trying again in 5 min")
     expectLine(english, .failed(reason: "HTTP 403", retryAt: nil),
@@ -55,6 +56,14 @@ func pocketReadinessFailures() -> [String] {
     if downloading != "Not spoken: the German voice is still downloading (120 of 219 MB). Do not retry; reply in text only." {
         failures.append("PocketReadiness.notSpokenMessage(downloading): got \(downloading.debugDescription)")
     }
+    // A rest that is over is ready again: the next line runs (what Settings shows, and `speak`).
+    if PocketModelState.resting(until: now.addingTimeInterval(-1)).asOf(now) != .ready {
+        failures.append("PocketModelState.asOf: a rest that is over is ready")
+    }
+    if PocketModelState.resting(until: now.addingTimeInterval(60)).asOf(now) != .resting(until: now.addingTimeInterval(60)) {
+        failures.append("PocketModelState.asOf: a rest still running stays resting")
+    }
+    if PocketModelState.checking.asOf(now) != .checking { failures.append("PocketModelState.asOf: other states unchanged") }
     // A rest that is over is no reason: the next line runs again.
     if PocketReadiness.notSpokenMessage(for: english, state: .resting(until: now.addingTimeInterval(-1)), now: now) != nil {
         failures.append("PocketReadiness.notSpokenMessage: a rest that is over must not stop a reply")
