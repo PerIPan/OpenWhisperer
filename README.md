@@ -165,7 +165,7 @@ On first launch, the app:
 - Loads Whisper on the Apple Neural Engine; Pocket TTS runs on the CPU, one sentence at a time. Replies are spoken once its model has downloaded
 - Starts the in-app TTS server automatically (loopback only, port 8000)
 
-While that one-time download and Neural-Engine compile runs, Settings opens on **General**, which shows live progress so you know it isn't stuck: the speech model's status, and the voice model's download in MB. If the voice model can't be downloaded or checked, General says replies are not spoken, and why, with **Try Again**. The menubar icon shows an hourglass while the speech model loads.
+While that one-time download and Neural-Engine compile runs, Settings opens on **General**, which shows live progress so you know it isn't stuck: the speech model's status, and the voice model's download in MB. If the voice model can't be downloaded or checked, General says replies are not spoken, and why, with **Try Again**. The menubar icon shows an hourglass until both are ready.
 
 The menubar icon is a small dropdown — **Settings…**, a **Show Overlay** toggle, **Record Voice & Text**, a **Translate to English** toggle, a **Mute Spoken Replies** toggle, **Setup…**, and **Quit** — plus an **Update Available** item whenever a newer release is out. The icon itself doubles as a status light: an hourglass while models load, a speaker when your next reply will be spoken, a slashed speaker while replies are muted, and a warning triangle if a permission is missing.
 
