@@ -277,15 +277,11 @@ struct AdvancedTab: View {
     /// A SwiftUI `.alert` was unreliable inside the old popover; the standalone
     /// window makes that moot, but NSAlert stays for consistency with other confirms.
     private func deleteModels() {
-        let (lines, total) = ModelStorage.breakdown()
+        let total = ModelStorage.breakdown().total
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Delete downloaded models?"
-        alert.informativeText = total == 0
-            ? "No downloaded models were found — nothing to delete."
-            : "Frees \(ModelStorage.format(total)):\n\n"
-                + lines.joined(separator: "\n")
-                + "\n\nThe models re-download automatically the next time you dictate or use speech."
+        alert.informativeText = ModelStorage.confirmationMessage()
         if total == 0 {
             alert.addButton(withTitle: "OK")
         } else {

@@ -51,6 +51,21 @@ public enum OldVoiceFiles {
         }
     }
 
+    /// Settings → Advanced → Delete models' confirmation: what goes and what it frees, what comes
+    /// back, and — when a removed engine's files are among them (`removedEngines`, as named there:
+    /// "Kokoro", "Supertonic-3", "Parakeet") — that those never come back and may be shared with
+    /// another app that uses FluidAudio, as "Remove old voice files" says.
+    public static func deleteModelsMessage(lines: [String], freed: String, removedEngines: [String]) -> String {
+        var text = "Frees \(freed):\n\n" + lines.joined(separator: "\n")
+            + "\n\nWhisper and Pocket TTS download again the next time you dictate or a reply is spoken."
+        if let last = removedEngines.last {
+            let names = removedEngines.count == 1 ? last : removedEngines.dropLast().joined(separator: ", ") + " and " + last
+            text += " \(names) files are removed for good and never downloaded again."
+                + " Another app that uses FluidAudio may share those folders; it would download its own copy again."
+        }
+        return text
+    }
+
     /// Recursive allocated size of a file or folder; 0 when missing. Also what `ModelStorage`
     /// (app) measures every model folder with.
     public static func allocatedSize(of url: URL) -> Int64 {

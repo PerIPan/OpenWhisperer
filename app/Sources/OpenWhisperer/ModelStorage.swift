@@ -61,7 +61,7 @@ enum ModelStorage {
                 url: home.appendingPathComponent("Documents/huggingface/models/argmaxinc/whisperkit-coreml")),
             Location(
                 name: "Parakeet STT models (removed engine)",
-                url: home.appendingPathComponent("Library/Application Support/FluidAudio/Models")),
+                url: parakeetFolder),
             Location(
                 // `swift run` builds cache under the executable name...
                 name: "Compiled model cache",
@@ -125,8 +125,22 @@ enum ModelStorage {
     static func confirmationMessage() -> String {
         let (lines, total) = breakdown()
         guard total > 0 else { return "No downloaded models were found — nothing to delete." }
-        return "Frees \(format(total)):\n\n" + lines.joined(separator: "\n")
-            + "\n\nThe models re-download automatically the next time you dictate or use speech."
+        return OldVoiceFiles.deleteModelsMessage(lines: lines, freed: format(total), removedEngines: removedEnginesOnDisk())
+    }
+
+    /// The reverted Parakeet engine's models (FluidAudio's, in Application Support).
+    static var parakeetFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/FluidAudio/Models")
+    }
+
+    /// The removed engines whose files are still on disk, as the confirmation names them.
+    static func removedEnginesOnDisk() -> [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let models = OldVoiceFiles.modelsFolder(home: home)
+        let kokoro = size(of: models.appendingPathComponent("kokoro-82m-coreml")) + size(of: models.appendingPathComponent("kokoro"))
+        return [("Kokoro", kokoro), ("Supertonic-3", size(of: models.appendingPathComponent("supertonic-3"))),
+                ("Parakeet", size(of: parakeetFolder))]
+            .filter { $0.1 > 0 }.map(\.0)
     }
 
     /// Best-effort wipe of every location. Missing paths are ignored.

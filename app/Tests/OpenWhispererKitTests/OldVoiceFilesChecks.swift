@@ -74,5 +74,22 @@ func oldVoiceFilesFailures() -> [String] {
         OldVoiceFiles.remove(home: h)
         check("absent stays absent", !fm.fileExists(atPath: h.path))
     }
+
+    // Delete models' confirmation (review, 4 Nov 2026): it said every model listed re-downloads,
+    // which is false for a removed engine's files, and it didn't warn — as "Remove old voice
+    // files" does — that another app using FluidAudio may share those folders.
+    let lines = ["•  Whisper STT model — 1.5 GB", "•  Kokoro voices (removed engine) — 300 MB"]
+    let withOld = OldVoiceFiles.deleteModelsMessage(lines: lines, freed: "1.8 GB", removedEngines: ["Kokoro", "Supertonic-3"])
+    check("delete message lists what goes", withOld.hasPrefix("Frees 1.8 GB:\n\n" + lines.joined(separator: "\n")))
+    check("delete message: what comes back", withOld.contains("Whisper and Pocket TTS download again"))
+    check("delete message: removed engines are gone for good",
+          withOld.contains("Kokoro and Supertonic-3 files are removed for good and never downloaded again."))
+    check("delete message: another FluidAudio app may share them",
+          withOld.contains("Another app that uses FluidAudio may share those folders; it would download its own copy again."))
+    check("delete message: never promises every model returns", !withOld.contains("The models re-download"))
+    let current = OldVoiceFiles.deleteModelsMessage(lines: ["•  Whisper STT model — 1.5 GB"], freed: "1.5 GB", removedEngines: [])
+    check("delete message without old files says nothing of them", !current.contains("FluidAudio") && !current.contains("for good"))
+    let three = OldVoiceFiles.deleteModelsMessage(lines: [], freed: "1 GB", removedEngines: ["Kokoro", "Supertonic-3", "Parakeet"])
+    check("delete message names three engines", three.contains("Kokoro, Supertonic-3 and Parakeet files are removed for good"))
     return failures
 }
