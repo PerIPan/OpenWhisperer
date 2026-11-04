@@ -180,7 +180,7 @@ Everything else lives in the **Settings** window (⌘,), across five tabs:
 - **App Focus** — switch to a target app before typing, press Return afterwards, and hand focus back
 
 **Voice**
-- **Voice** — **12 voices in 7 languages**, all on Pocket TTS, searchable: **Heart** (the default) and five more English voices — Jane, Eve, Vera, Alba and Michael — plus **Jane in Spanish, Italian, Portuguese, Dutch, German and French**. Rows show the language, the speaker, and whether it still needs downloading; **▶ previews any voice reading a sample in its own language**. Non-default voices download on demand: an English voice ~6–7 MB, another language ~227 MB with its voice. No other language has a voice
+- **Voice** — **12 voices in 7 languages**, all on Pocket TTS, searchable: **Heart** (the default) and five more English voices — Jane, Eve, Vera, Alba and Michael — plus **Jane in Spanish, Italian, Portuguese, Dutch, German and French**. Rows show the language, the speaker, and whether it still needs downloading; **▶ previews any voice reading a sample in its own language**. Non-default voices download on demand: an English voice ~6–7 MB, another language ~227 MB with its voice. No other language has a voice: a sentence written in one is not spoken
 - **Volume**
 - **Length** — how much is spoken: Terse, Normal (default), Rich, or **Full** (a spoken paragraph that explains the reasoning, not just the outcome)
 - **Speak** — Only when I dictate (default), On every turn, or **Only when I'm needed** (silent unless the turn ends on you)
@@ -253,7 +253,7 @@ There's no special tag to add — voice mode works automatically. The app and it
 
 1. When you dictate, the app records a fingerprint of the text it inserted.
 2. The **UserPromptSubmit** hook recognizes that turn as a voice turn and quietly nudges the model to open its reply by calling an in-app `speak` tool with a short summary that stands alone.
-3. The model calls `speak` and the app synthesizes it sentence-by-sentence on-device with Pocket TTS, so speech starts mid-turn, not after the whole reply lands. A sentence Pocket can't say (its model still downloading, or a failed run) is skipped; no other voice says it. (There is no Stop hook; Pi uses an equivalent extension instead of a hook + tool.)
+3. The model calls `speak` and the app synthesizes it sentence-by-sentence on-device with Pocket TTS, so speech starts mid-turn, not after the whole reply lands. A sentence Pocket can't say (its model still downloading, or a failed run) is skipped; no other voice says it. So is a sentence in a language Pocket TTS has no model for: only English, Spanish, Italian, Portuguese, Dutch, German and French are spoken. (There is no Stop hook; Pi uses an equivalent extension instead of a hook + tool.)
 
 - **Screen**: you see the full detailed response
 - **Speakers**: you hear the spoken opening summary

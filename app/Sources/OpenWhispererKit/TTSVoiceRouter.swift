@@ -38,6 +38,26 @@ public enum TTSVoiceRouter {
         return PocketTTS.voice(forID: defaultVoice)!
     }
 
+    /// The Pocket voice that says `text` for `voiceID`, or nil when the line is **not spoken**. The
+    /// whole step the app takes for every line, in order:
+    ///
+    /// 1. the id's voice (`voice(for:)`: a stored Kokoro or Supertonic-3 id mapped);
+    /// 2. silence for a language Pocket has no model for (`TTSLanguageFollow.hasVoice`), for every
+    ///    voice, English included — `detect` is a detector with no language constraints (owner,
+    ///    3 Nov 2026: those languages get no voice);
+    /// 3. for a six-language voice only, jane in the language the text is written in among Pocket's
+    ///    seven (`TTSLanguageFollow.language`) — `pocketGuess`, a detector constrained to them, is
+    ///    asked only here. The English voices never follow: Heart reading German stays Heart.
+    public static func speaker(for voiceID: String, text: String,
+                               detect: (String) -> TTSLanguageFollow.Guess?,
+                               pocketGuess: () -> TTSLanguageFollow.Guess?) -> PocketVoice? {
+        let voice = voice(for: voiceID)
+        guard TTSLanguageFollow.hasVoice(text: text, detect: detect) else { return nil }
+        guard voice.followsText else { return voice }
+        let language = TTSLanguageFollow.language(forVoiceLanguage: voice.language, text: text, guess: pocketGuess())
+        return PocketTTS.voice(named: voice.name, language: language) ?? voice
+    }
+
     /// The voice's name and, for the six-language voices, its language.
     public static func route(_ voiceID: String) -> TTSVoiceRoute {
         let voice = voice(for: voiceID)

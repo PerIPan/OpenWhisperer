@@ -47,32 +47,49 @@ final class TTSEngines: Sendable {
     func synthesizeSamples(
         _ text: String, voice: String = TTSVoiceRouter.defaultVoice
     ) async throws -> (samples: [Float], sampleRate: Int) {
-        (try await pocket.samples(text, voice: speaker(for: voice, text: text)), PocketWAV.sampleRate)
+        (try await pocket.samples(text, voice: try speaker(for: voice, text: text)), PocketWAV.sampleRate)
     }
 
-    /// The Pocket voice that says `text`: the id's voice (a stored Kokoro or Supertonic-3 id mapped
-    /// to the closest Pocket voice, said once in the log), and for a six-language voice, jane in the
-    /// language the text is written in when the detector is sure and Pocket speaks it
-    /// (`TTSLanguageFollow`). The English voices never follow: Heart reading German stays Heart.
-    private func speaker(for id: String, text: String) -> PocketVoice {
-        let voice = TTSVoiceRouter.voice(for: id)
+    /// The Pocket voice that says `text` — `TTSVoiceRouter.speaker` (Kit, tested) on the
+    /// detector's two guesses: the id's voice (a stored Kokoro or Supertonic-3 id mapped, said once
+    /// in the log); no voice at all for a line in a language Pocket has no model for, whatever the
+    /// voice (owner, 3 Nov 2026), which throws so the line is skipped; and for a six-language voice,
+    /// jane in the language the text is written in. The English voices never follow.
+    private func speaker(for id: String, text: String) throws -> PocketVoice {
+        let own = TTSVoiceRouter.voice(for: id)
         if VoiceMigration.pocketID(forLegacy: id) != nil {
             legacyIDs.once(id) {
-                NSLog("TTSEngines: voice \(id) belongs to Kokoro or Supertonic-3, removed on 3 Nov 2026; \(voice.id) speaks instead")
+                NSLog("TTSEngines: voice \(id) belongs to Kokoro or Supertonic-3, removed on 3 Nov 2026; \(own.id) speaks instead")
             }
         }
-        guard voice.followsText else { return voice }
-        let guess = TextLanguageDetector.guess(for: text)
-        let language = TTSLanguageFollow.language(forVoiceLanguage: voice.language, text: text, guess: guess)
-        guard language != voice.language, let other = PocketTTS.voice(named: voice.name, language: language) else {
-            return voice
+        var guess: TTSLanguageFollow.Guess?
+        var pocketGuess: TTSLanguageFollow.Guess?
+        guard let voice = TTSVoiceRouter.speaker(for: id, text: text, detect: { piece in
+            let found = TextLanguageDetector.guess(for: piece)
+            if piece == text { guess = found }
+            return found
+        }, pocketGuess: {
+            pocketGuess = TextLanguageDetector.pocketGuess(for: text)
+            return pocketGuess
+        }) else {
+            // Metadata only — the text is the user's conversation and NSLog lands in system logs.
+            let what = guess.map { "\($0.language), \(String(format: "%.2f", $0.confidence))" } ?? "another script"
+            NSLog("TTSEngines: not spoken: written in \(what), which Pocket TTS has no model for (\(text.count) chars)")
+            throw NotSpoken.noVoiceForLanguage
         }
-        // A heuristic that can misfire deserves a trace: this is the line to look for when a
-        // sentence comes out in the wrong language. Metadata only — the text is the user's
-        // conversation and NSLog lands in system logs.
-        let confidence = guess.map { String(format: "%.2f", $0.confidence) } ?? "n/a"
-        NSLog("TTSEngines: \(voice.language) → \(language) (confidence \(confidence), \(text.count) chars)")
-        return other
+        if voice.language != own.language {
+            // A heuristic that can misfire deserves a trace: this is the line to look for when a
+            // sentence comes out in the wrong language.
+            let confidence = pocketGuess.map { String(format: "%.2f", $0.confidence) } ?? "n/a"
+            NSLog("TTSEngines: \(own.language) → \(voice.language) (confidence \(confidence), \(text.count) chars)")
+        }
+        return voice
+    }
+
+    /// Why a line is not spoken, besides Pocket failing it.
+    enum NotSpoken: Error, CustomStringConvertible {
+        case noVoiceForLanguage
+        var description: String { "written in a language Pocket TTS has no model for" }
     }
 
     /// The globally selected voice, as the hooks and Settings see it. Per-project `OW_TTS_VOICE`

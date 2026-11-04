@@ -66,5 +66,79 @@ func ttsVoiceRouterFailures() -> [String] {
         failures.append("TTSVoiceRouter.voice(for: \(voice.id)) does not round-trip")
     }
 
+    failures += ttsSpeakerFailures()
+    return failures
+}
+
+/// `TTSVoiceRouter.speaker(for:text:detect:pocketGuess:)` — the whole step the app takes for one
+/// line: the id's voice (an old id mapped), then silence for a language Pocket has no model for
+/// (every voice, English included), then, for a six-language voice only, the language the text is
+/// written in. Guesses are what NLLanguageRecognizer gave on this Mac (4 Nov 2026): `wide` with no
+/// constraints (for the whole line), `seven` constrained to Pocket's languages.
+private func ttsSpeakerFailures() -> [String] {
+    var failures: [String] = []
+    typealias Guess = TTSLanguageFollow.Guess
+
+    func expect(_ id: String, _ text: String, wide: Guess?, seven: Guess?, _ want: String?, _ label: String) {
+        let got = TTSVoiceRouter.speaker(for: id, text: text, detect: { $0 == text ? wide : nil }, pocketGuess: { seven })?.id
+        if got != want {
+            failures.append("TTSVoiceRouter.speaker [\(label)]: expected \(want ?? "not spoken"), got \(got ?? "not spoken")")
+        }
+    }
+    let english = "I'll be there in ten minutes, don't worry about it."
+    let german = "Ich bin in zehn Minuten da, mach dir keine Sorgen."
+    let polish = "To jest wystarczająco długie zdanie po polsku."
+    let czech = "Všechny testy prošly a nasazení se povedlo."
+    let swedish = "Alla tester går igenom och driftsättningen lyckades."
+    let russian = "Это достаточно длинное предложение по-русски."
+    let japanese = "すべてのテストに合格しました。"
+
+    // English voices speak English, and never follow: Heart reading German stays Heart.
+    expect("pocket:heart", english, wide: .init(language: "en", confidence: 0.99), seven: nil, "pocket:heart", "heart, english")
+    expect("pocket:heart", german, wide: .init(language: "de", confidence: 0.98), seven: .init(language: "de", confidence: 0.98),
+           "pocket:heart", "heart, german: english voices never follow")
+    // …but a language Pocket has no model for is silent for them too (it used to reach the
+    // English model: a supertonic:pl voice migrated to Heart read Polish with it).
+    expect("pocket:heart", polish, wide: .init(language: "pl", confidence: 1.0), seven: .init(language: "nl", confidence: 0.38),
+           nil, "heart, polish")
+    expect("pocket:michael", russian, wide: .init(language: "ru", confidence: 1.0), seven: nil, nil, "michael, russian")
+    expect("pocket:heart", japanese, wide: .init(language: "ja", confidence: 1.0), seven: nil, nil, "heart, japanese")
+    expect("supertonic:pl:F1", polish, wide: .init(language: "pl", confidence: 1.0), seven: nil, nil, "old polish voice, polish text")
+    expect("supertonic:pl:F1", english, wide: .init(language: "en", confidence: 0.99), seven: nil, "pocket:heart",
+           "old polish voice, english text: Heart")
+    expect("supertonic:ru:M1", russian, wide: .init(language: "ru", confidence: 1.0), seven: nil, nil, "old russian voice, russian text")
+
+    // Six-language voices follow the text among Pocket's seven…
+    expect("pocket:de:jane", german, wide: .init(language: "de", confidence: 0.98), seven: .init(language: "de", confidence: 0.98),
+           "pocket:de:jane", "german jane, german")
+    expect("pocket:de:jane", english, wide: .init(language: "en", confidence: 0.95), seven: .init(language: "en", confidence: 0.95),
+           "pocket:jane", "german jane, english: english jane")
+    expect("supertonic:de:M1", english, wide: .init(language: "en", confidence: 0.95), seven: .init(language: "en", confidence: 0.95),
+           "pocket:jane", "old german voice, english text")
+    expect("ff_siwis", "Le déploiement a réussi et la page est en ligne.", wide: .init(language: "fr", confidence: 1.0),
+           seven: .init(language: "fr", confidence: 1.0), "pocket:fr:jane", "old french kokoro voice, french")
+    // …and stay when unsure.
+    expect("pocket:de:jane", english, wide: nil, seven: .init(language: "en", confidence: 0.4), "pocket:de:jane", "unsure: own language")
+    // …but never into a language Pocket lacks: the review's example, Dutch jane handed Czech text,
+    // which the seven-language detector called Spanish at 0.97.
+    expect("pocket:nl:jane", czech, wide: .init(language: "cs", confidence: 1.0), seven: .init(language: "es", confidence: 0.97),
+           nil, "dutch jane, czech")
+    expect("pocket:nl:jane", swedish, wide: .init(language: "sv", confidence: 1.0), seven: .init(language: "de", confidence: 0.92),
+           nil, "dutch jane, swedish")
+    expect("pocket:fr:jane", russian, wide: .init(language: "ru", confidence: 1.0), seven: nil, nil, "french jane, russian")
+    expect("pocket:de:jane", "这是一个足够长的中文句子来测试。", wide: .init(language: "zh-Hans", confidence: 0.99), seven: nil,
+           nil, "german jane, chinese")
+    // The measured near miss: Dutch read as Danish at 0.71 stays spoken, in Dutch.
+    expect("pocket:nl:jane", "Alle tests slagen nu.", wide: .init(language: "da", confidence: 0.71),
+           seven: .init(language: "nl", confidence: 0.98), "pocket:nl:jane", "dutch read as danish")
+
+    // The seven-language guess is only taken for a voice that follows the text.
+    var asked = 0
+    _ = TTSVoiceRouter.speaker(for: "pocket:heart", text: english, detect: { _ in .init(language: "en", confidence: 0.99) },
+                               pocketGuess: { asked += 1; return nil })
+    _ = TTSVoiceRouter.speaker(for: "pocket:de:jane", text: polish, detect: { _ in .init(language: "pl", confidence: 1.0) },
+                               pocketGuess: { asked += 1; return nil })
+    if asked != 0 { failures.append("TTSVoiceRouter.speaker: ran the seven-language guess for an English voice or a silent line") }
+
     return failures
 }
