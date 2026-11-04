@@ -20,13 +20,37 @@ class ServerManager: ObservableObject {
     /// Computed, never stored: "Translate to English" swaps the checkpoint, and a value
     /// captured at init would describe whichever model happened to be active at launch.
     var sttModel: String { SpeechTranscriber.activeChoice.displayName }  // native WhisperKit
-    /// Computed, like `sttModel`: the model the selected voice speaks on.
+    /// Computed, like `sttModel`: the language model the selected voice speaks on ("Pocket TTS, English").
     var ttsModel: String {
-        let voice = (try? String(contentsOf: Paths.ttsVoice, encoding: .utf8))?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return "Pocket TTS, \(TTSVoiceRouter.voice(for: voice).model.name) model"
+        "Pocket TTS, \(PocketReadiness.languageName(selectedVoice.model.language))"
     }
     @Published var lastError: String = ""
+
+    /// Each Pocket model's state, by model name, kept current from `PocketSpeaker`'s board. The
+    /// server is "Running" once its port is bound; whether replies are spoken is this (owner,
+    /// 3 Nov 2026: no other voice stands in while a model downloads, fails or rests).
+    @Published private(set) var voiceModelStates: [String: PocketModelState] = [:]
+
+    /// The voice chosen in Settings (`tts_voice`; Heart when unset), as Pocket speaks it.
+    var selectedVoice: PocketVoice {
+        TTSVoiceRouter.voice(for: (try? String(contentsOf: Paths.ttsVoice, encoding: .utf8)) ?? "")
+    }
+
+    /// The state of `model`.
+    func state(of model: PocketModel) -> PocketModelState {
+        voiceModelStates[model.name] ?? tts.status.state(of: model)
+    }
+
+    /// The state of the model `id`'s voice speaks on (the selected voice's when nil).
+    func voiceState(for id: String? = nil) -> PocketModelState {
+        state(of: id.map { TTSVoiceRouter.voice(for: $0) }?.model ?? selectedVoice.model)
+    }
+
+    /// "English voice model: downloading, 120 of 219 MB" for `id`'s voice (the selected one when nil).
+    func voiceStatusLine(for id: String? = nil) -> String {
+        let model = id.map { TTSVoiceRouter.voice(for: $0) }?.model ?? selectedVoice.model
+        return PocketReadiness.statusLine(for: model, state: voiceState(for: id), now: Date())
+    }
 
     private let tts = TTSEngines()
     /// In-process TTS playback (Phase 3). Shared with `DictationManager` (via `AppDelegate`) for
@@ -43,6 +67,16 @@ class ServerManager: ObservableObject {
 
     init() {
         playback = TTSPlaybackController(tts: tts)
+        // The board calls from whatever thread changed it; the published dictionary changes on main.
+        let manager = WeakManager(self)
+        tts.status.onChange {
+            DispatchQueue.main.async { manager.value?.refreshVoiceStates() }
+        }
+        refreshVoiceStates()
+    }
+
+    private func refreshVoiceStates() {
+        voiceModelStates = Dictionary(uniqueKeysWithValues: PocketTTS.models.map { ($0.name, tts.status.state(of: $0)) })
     }
 
     var isRunning: Bool { status == .running }
@@ -133,7 +167,20 @@ class ServerManager: ObservableObject {
     /// German jane starts its ~227 MB download at once rather than at the first German line.
     func prepareVoice(_ id: String) {
         tts.prepare(voice: id)
+        refreshVoiceStates()
     }
+
+    /// Settings' "Try again": fetch and check the selected voice's model now, whatever the wait
+    /// after a failed try says.
+    func retryVoice() {
+        tts.prepare()
+    }
+}
+
+/// Lets the model board's listener, which may run on any thread, reach the manager without keeping it.
+private final class WeakManager: @unchecked Sendable {
+    weak var value: ServerManager?
+    init(_ value: ServerManager) { self.value = value }
 }
 
 // MARK: - FileHandle Helper

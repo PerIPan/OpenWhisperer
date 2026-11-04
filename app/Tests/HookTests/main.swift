@@ -12,6 +12,7 @@ failures += piNudgeParityFailures()
 failures += readmeVersionFailures()
 failures += pocketVoiceParityFailures()
 failures += voiceIDParityFailures()
+failures += piSpeakToolFailures()
 
 if failures.isEmpty {
     print("✅ HookTests: all checks passed")

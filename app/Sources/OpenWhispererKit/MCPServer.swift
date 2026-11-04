@@ -9,6 +9,9 @@ public enum MCPOutcome {
     case accepted
     /// Send `response` (200) AND play `text` aloud (optionally in `voice`). The one side effect.
     case speak(response: Data, text: String, voice: String?)
+    /// Send `response` (200), which says the reply was **not** spoken and why; play nothing. The
+    /// HTTP layer may start fetching the model `text` in `voice` needs, so a later reply is spoken.
+    case notSpoken(response: Data, text: String, voice: String?)
 }
 
 /// Pure, transport-free dispatch for the minimal slice of MCP that Claude Code needs to register
@@ -27,8 +30,13 @@ public struct MCPServer {
 
     /// - Parameter isMuted: the `tts_muted` flag. When set, `speak` returns `mutedMessage` and
     ///   produces no `.speak` side effect; every other method is unaffected.
+    /// - Parameter notSpoken: asked for a `speak` call that isn't muted, with the validated voice
+    ///   (nil: the user's own) and the text: why it can't be spoken now — the voice's model not
+    ///   ready, a language with no voice (`PocketReadiness`) — or nil when it can. Must answer at
+    ///   once (the app reads a snapshot); a message makes the outcome `.notSpoken`.
     public func handle(_ body: Data, isVoiceCached: (String) -> Bool = { _ in false },
-                       isMuted: Bool = false) -> MCPOutcome {
+                       isMuted: Bool = false,
+                       notSpoken: (_ voice: String?, _ text: String) -> String? = { _, _ in nil }) -> MCPOutcome {
         guard let msg = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
             return .json(Self.errorResponse(id: NSNull(), code: -32700, message: "Parse error"))
         }
@@ -116,6 +124,13 @@ public struct MCPServer {
             // A `speed` argument (older hooks and clients still send one) is ignored: Pocket TTS,
             // the only engine since 3 Nov 2026, has no speed control.
             let voice = Self.validVoiceID(args["voice"] as? String)
+            if let message = notSpoken(voice, text) {
+                let response = Self.resultResponse(id: requestID, result: [
+                    "content": [["type": "text", "text": message]],
+                    "isError": false,
+                ])
+                return .notSpoken(response: response, text: text, voice: voice)
+            }
             let response = Self.resultResponse(id: requestID, result: [
                 "content": [["type": "text", "text": "Speaking."]],
                 "isError": false,

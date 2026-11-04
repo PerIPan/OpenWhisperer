@@ -57,6 +57,16 @@ struct VoiceTab: View {
                         voiceSections = SettingsData.voiceSections
                     }
 
+                    // Not ready yet (downloading, failed, …): replies in this voice are silent until it
+                    // is, and nothing else would say why (owner, 3 Nov 2026: no stand-in voice).
+                    if !serverManager.voiceState(for: selectedVoice).isReady {
+                        Text(serverManager.voiceStatusLine(for: selectedVoice) + ". Replies in this voice are not spoken until it is ready.")
+                            .font(OWFont.caption())
+                            .foregroundColor(serverManager.voiceState(for: selectedVoice).isProblem ? OWColor.warn : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
                     // The genuinely surprising half of picking a non-English voice: the
                     // model is told to write the spoken text in that language by default
                     // (resolve_language_line in voice-shared.sh), and the engine follows

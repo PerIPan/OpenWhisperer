@@ -20,6 +20,7 @@ struct GeneralTab: View {
         VStack(alignment: .leading, spacing: 12) {
             setupProgressSection
             modelLoadingBanner
+            voiceProblemBanner
             aboutCard
 
             OWCard {
@@ -272,7 +273,9 @@ struct GeneralTab: View {
     @ViewBuilder
     private var modelLoadingBanner: some View {
         let sttLoading = !dictationManager.sttModelReady && !dictationManager.sttFailed
-        let ttsLoading = serverManager.status == .starting
+        // The server is up as soon as its port is bound; replies are spoken only once the selected
+        // voice's model is ready (owner, 3 Nov 2026: no other voice stands in meanwhile).
+        let ttsLoading = serverManager.status == .starting || serverManager.voiceState().isWorking
         if dictationManager.sttFailed {
             OWCard {
                 VStack(alignment: .leading, spacing: 6) {
@@ -307,7 +310,7 @@ struct GeneralTab: View {
                     if ttsLoading {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
-                            Text("Voice model still loading…")
+                            Text(serverManager.voiceStatusLine())
                                 .font(OWFont.caption(11))
                                 .foregroundColor(OWColor.inkSoft)
                         }
@@ -322,14 +325,60 @@ struct GeneralTab: View {
                         Text("Preparing models…")
                             .font(OWFont.body(11).weight(.semibold))
                             .foregroundColor(OWColor.ink)
-                        Text(sttLoading
-                             ? (dictationManager.sttStatus ?? "Loading the speech model…")
-                             : "Loading the voice model…")
-                            .font(OWFont.caption(11))
-                            .foregroundColor(OWColor.inkSoft)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if sttLoading {
+                            Text(dictationManager.sttStatus ?? "Loading the speech model…")
+                                .font(OWFont.caption(11))
+                                .foregroundColor(OWColor.inkSoft)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if ttsLoading {
+                            Text(serverManager.voiceStatusLine() + ". Replies are spoken once it is ready.")
+                                .font(OWFont.caption(11))
+                                .foregroundColor(OWColor.inkSoft)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                     Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    /// The selected voice's model failed, rests after failed lines, or can't run: every reply is
+    /// silent until it recovers, so say so here rather than only in a log.
+    @ViewBuilder
+    private var voiceProblemBanner: some View {
+        if serverManager.voiceState().isProblem {
+            OWCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "speaker.slash.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(OWColor.warn)
+                        Text("Replies are not spoken")
+                            .font(OWFont.body(11).weight(.semibold))
+                            .foregroundColor(OWColor.ink)
+                    }
+                    Text(serverManager.voiceStatusLine() + ".")
+                        .font(OWFont.caption(11))
+                        .foregroundColor(OWColor.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Button(action: { serverManager.retryVoice() }) {
+                            Label("Try Again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(OWRowButtonStyle(tinted: true))
+                        Button(action: {
+                            Diagnostics.copyToClipboard(dictation: dictationManager, server: serverManager)
+                            diagnosticsCopied = true
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { diagnosticsCopied = false }
+                        }) {
+                            Label(diagnosticsCopied ? "Copied" : "Copy Diagnostics",
+                                  systemImage: diagnosticsCopied ? "checkmark" : "doc.on.doc")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(OWRowButtonStyle())
+                    }
                 }
             }
         }

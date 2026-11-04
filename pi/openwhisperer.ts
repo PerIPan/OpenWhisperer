@@ -288,17 +288,29 @@ export default function (pi: ExtensionAPI) {
       }
       const body: Record<string, unknown> = { input: params.text };
       if (voice) body.voice = voice;
+      let reply: { status?: unknown; message?: unknown } = {};
       try {
-        await fetch(ttsPlayURL(), {
+        const res = await fetch(ttsPlayURL(), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
+        try {
+          reply = (await res.json()) as typeof reply;
+        } catch {
+          /* no JSON body: an older app; it played */
+        }
       } catch (e) {
         return {
           content: [{ type: "text", text: `speak failed: ${(e as Error).message}` }],
           isError: true,
         };
+      }
+      // Not spoken (the voice's model still downloading or failed, or a language Pocket TTS has
+      // no voice for): the app says why, in the muted message's shape — pass it on rather than
+      // claim "Speaking." Same text the MCP speak tool returns (PocketReadiness, in the app).
+      if (reply.status === "not_spoken" && typeof reply.message === "string") {
+        return { content: [{ type: "text", text: reply.message }] };
       }
       return { content: [{ type: "text", text: "Speaking." }] };
     },

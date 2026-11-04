@@ -43,6 +43,7 @@ struct KitTestRunner {
         failures += ttsPortFailures()
         failures += updateCheckFailures()
         failures += pocketFailures()
+        failures += pocketReadinessFailures()
         failures += oldVoiceFilesFailures()
 
         if failures.isEmpty {

@@ -87,9 +87,43 @@ func mcpServerFailures() -> [String] {
         if (r?["isError"] as? Bool) != false { failures.append("tools/call(muted): isError should be false") }
         let text = (r?["content"] as? [[String: Any]])?.first?["text"] as? String ?? ""
         if !text.contains("muted") { failures.append("tools/call(muted): result should say replies are muted, got \(text.debugDescription)") }
-    case .accepted:
+    case .accepted, .notSpoken:
         failures.append("tools/call(muted): expected a .json result")
     }
+
+    // Not ready (the voice's model downloading, failed, resting…) or a language with no voice:
+    // `speak` says so in the muted message's shape instead of "Speaking.", plays nothing, and hands
+    // the HTTP layer the voice and text (it starts the model's fetch). The app decides the message
+    // from the voice the call names (nil = the user's) and the text.
+    var asked: [(String?, String)] = []
+    let notReady = server.handle(
+        Data(#"{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"speak","arguments":{"text":"Hallo zusammen.","voice":"POCKET:de:jane"}}}"#.utf8),
+        notSpoken: { voice, text in asked.append((voice, text)); return "Not spoken: the German voice is still downloading. Do not retry; reply in text only." })
+    switch notReady {
+    case let .notSpoken(response, text, voice):
+        let r = decode(response)?["result"] as? [String: Any]
+        let said = (r?["content"] as? [[String: Any]])?.first?["text"] as? String ?? ""
+        if !said.hasPrefix("Not spoken: the German voice") { failures.append("tools/call(not ready): result should carry the app's message, got \(said.debugDescription)") }
+        if (r?["isError"] as? Bool) != false { failures.append("tools/call(not ready): isError should be false") }
+        if text != "Hallo zusammen." || voice != "pocket:de:jane" { failures.append("tools/call(not ready): text/voice not handed on (\(text), \(voice ?? "nil"))") }
+    default:
+        failures.append("tools/call(not ready): expected .notSpoken")
+    }
+    if asked.count != 1 || asked.first?.0 != "pocket:de:jane" || asked.first?.1 != "Hallo zusammen." {
+        failures.append("tools/call(not ready): notSpoken should be asked once with the validated voice and the text")
+    }
+    // Ready: notSpoken answers nil and the call speaks as before.
+    if case .speak = server.handle(Data(#"{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hi"}}}"#.utf8),
+                                   notSpoken: { _, _ in nil }) {} else {
+        failures.append("tools/call(ready): expected .speak")
+    }
+    // Muted wins over not ready, and the readiness isn't even asked.
+    var askedWhileMuted = false
+    if case .json = server.handle(Data(#"{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hi"}}}"#.utf8),
+                                  isMuted: true, notSpoken: { _, _ in askedWhileMuted = true; return "x" }) {} else {
+        failures.append("tools/call(muted, not ready): expected the muted .json result")
+    }
+    if askedWhileMuted { failures.append("tools/call(muted): readiness asked although muted") }
     // ...but only speak is muted: list_voices still answers.
     if case .speak = server.handle(Data(#"{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"list_voices","arguments":{}}}"#.utf8), isMuted: true) {
         failures.append("tools/call(muted list_voices): unexpected .speak")
@@ -145,7 +179,7 @@ func mcpServerFailures() -> [String] {
     switch req(#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{}}}"#) {
     case let .json(data):
         if ((decode(data)?["result"] as? [String: Any])?["isError"] as? Bool) != true { failures.append("tools/call(missing text): expected isError true") }
-    case .speak:
+    case .speak, .notSpoken:
         failures.append("tools/call(missing text): must NOT play")
     case .accepted:
         failures.append("tools/call(missing text): expected .json error")

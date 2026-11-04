@@ -36,9 +36,9 @@ struct AdvancedTab: View {
                         OWInternalDivider()
                         ModernStatusRow(
                             label: "Spoken replies",
-                            subtitle: serverManager.ttsModel,
+                            subtitle: spokenRepliesSubtitle,
                             port: "\(serverManager.port)",
-                            status: serverManager.status
+                            status: spokenRepliesStatus
                         )
                     }
 
@@ -235,6 +235,21 @@ struct AdvancedTab: View {
         oldVoiceFilesBytes = ModelStorage.removedEnginesSize()
         oldVoiceFilesRemovedBanner = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { oldVoiceFilesRemovedBanner = false }
+    }
+
+    /// "Pocket TTS, English", and the model's state while it isn't ready.
+    private var spokenRepliesSubtitle: String {
+        let state = serverManager.voiceState()
+        return state.isReady ? serverManager.ttsModel : serverManager.voiceStatusLine()
+    }
+
+    /// The server's own status, except that a running server whose voice model isn't ready yet
+    /// (or failed) doesn't show as running: no reply is spoken until it is.
+    private var spokenRepliesStatus: ServerManager.ServerStatus {
+        guard serverManager.status == .running else { return serverManager.status }
+        let state = serverManager.voiceState()
+        if state.isProblem { return .error }
+        return state.isWorking ? .starting : .running
     }
 
     private var translateHint: String {

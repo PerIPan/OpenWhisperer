@@ -37,6 +37,32 @@ final class TTSEngines: Sendable {
         }
     }
 
+    /// Every model's state, at once, from any thread; `onChange` hears each change.
+    var status: PocketStatus { pocket.status }
+
+    /// Why a reply of `text` in voice `id` can't be spoken now, in words for the model that asked
+    /// (`PocketReadiness`): a language Pocket has no model for, or the model it would be said in
+    /// not ready (downloading, failed, resting, no program). Nil when it can be. Decided on the
+    /// whole text the way each sentence is (`TTSVoiceRouter.speaker`), from a snapshot — the
+    /// `speak` handler calls it on the HTTP queue and must answer at once.
+    func notSpokenReason(voice id: String, text: String) -> String? {
+        guard let voice = wholeTextSpeaker(for: id, text: text) else { return PocketReadiness.noLanguageMessage }
+        return PocketReadiness.notSpokenMessage(for: voice.model, state: pocket.status.state(of: voice.model), now: Date())
+    }
+
+    /// Start fetching the model a reply of `text` in voice `id` needs, unless it is ready, already
+    /// on its way or waiting after a failure. Called when a reply was not spoken for want of it.
+    func fetchIfIdle(voice id: String, text: String) {
+        guard let voice = wholeTextSpeaker(for: id, text: text) else { return }
+        let pocket = self.pocket
+        Task { await pocket.fetchIfIdle(voice.model) }
+    }
+
+    private func wholeTextSpeaker(for id: String, text: String) -> PocketVoice? {
+        TTSVoiceRouter.speaker(for: id, text: text, detect: TextLanguageDetector.guess(for:),
+                               pocketGuess: { TextLanguageDetector.pocketGuess(for: text) })
+    }
+
     /// Synthesize → WAV `Data` (blocking `/v1/audio/speech`). Throws when Pocket can't say it.
     func synthesize(_ text: String, voice: String = TTSVoiceRouter.defaultVoice) async throws -> Data {
         PocketWAV.wav(try await synthesizeSamples(text, voice: voice).samples)

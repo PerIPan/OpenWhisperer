@@ -165,7 +165,7 @@ On first launch, the app:
 - Loads Whisper on the Apple Neural Engine; Pocket TTS runs on the CPU, one sentence at a time. Replies are spoken once its model has downloaded
 - Starts the in-app TTS server automatically (loopback only, port 8000)
 
-While that one-time download and Neural-Engine compile runs, Settings opens on **General**, which shows live progress so you know it isn't stuck. The menubar icon shows an hourglass for the same reason.
+While that one-time download and Neural-Engine compile runs, Settings opens on **General**, which shows live progress so you know it isn't stuck: the speech model's status, and the voice model's download in MB. If the voice model can't be downloaded or checked, General says replies are not spoken, and why, with **Try Again**. The menubar icon shows an hourglass while the speech model loads.
 
 The menubar icon is a small dropdown — **Settings…**, a **Show Overlay** toggle, **Record Voice & Text**, a **Translate to English** toggle, a **Mute Spoken Replies** toggle, **Setup…**, and **Quit** — plus an **Update Available** item whenever a newer release is out. The icon itself doubles as a status light: an hourglass while models load, a speaker when your next reply will be spoken, a slashed speaker while replies are muted, and a warning triangle if a permission is missing.
 
@@ -253,7 +253,7 @@ There's no special tag to add — voice mode works automatically. The app and it
 
 1. When you dictate, the app records a fingerprint of the text it inserted.
 2. The **UserPromptSubmit** hook recognizes that turn as a voice turn and quietly nudges the model to open its reply by calling an in-app `speak` tool with a short summary that stands alone.
-3. The model calls `speak` and the app synthesizes it sentence-by-sentence on-device with Pocket TTS, so speech starts mid-turn, not after the whole reply lands. A sentence Pocket can't say (its model still downloading, or a failed run) is skipped; no other voice says it. So is a sentence in a language Pocket TTS has no model for: only English, Spanish, Italian, Portuguese, Dutch, German and French are spoken. (There is no Stop hook; Pi uses an equivalent extension instead of a hook + tool.)
+3. The model calls `speak` and the app synthesizes it sentence-by-sentence on-device with Pocket TTS, so speech starts mid-turn, not after the whole reply lands. A sentence Pocket can't say (its model still downloading, or a failed run) is skipped; no other voice says it. So is a sentence in a language Pocket TTS has no model for: only English, Spanish, Italian, Portuguese, Dutch, German and French are spoken. When a whole reply can't be spoken (its voice still downloading, or a language with no voice), `speak` tells the agent so, and the reply stays on screen only. (There is no Stop hook; Pi uses an equivalent extension instead of a hook + tool.)
 
 - **Screen**: you see the full detailed response
 - **Speakers**: you hear the spoken opening summary

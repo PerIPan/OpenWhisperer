@@ -8,6 +8,7 @@ import OpenWhispererKit
 ///   GET  /v1/models        -> 200 minimal models JSON
 ///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 500 when Pocket can't say it
 ///   POST /v1/audio/play    -> 202 Accepted; plays sentence-by-sentence via the in-app player
+///                             (200 {"status":"muted"|"not_spoken"} when nothing will play)
 ///   POST /mcp              -> MCP (Streamable HTTP) JSON-RPC; exposes the `speak` tool to agents
 ///
 /// One request per connection (`Connection: close`), which is all `curl` (the hook) needs.
@@ -202,12 +203,21 @@ final class TTSHTTPServer {
             // player synthesizes sentence-by-sentence and queues sequential playback.
             let json = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any]
             let input = json?["input"] as? String ?? ""
-            // Same validator the MCP `speak` tool uses; a `speed` (Pi's extension still sends
-            // one) is ignored: Pocket TTS has no speed control.
+            // Same validator the MCP `speak` tool uses; a `speed` (an older Pi extension still
+            // sends one) is ignored: Pocket TTS has no speed control.
             let voice = MCPServer.validVoiceID(json?["voice"] as? String) ?? Self.userVoice()
-            // Muted (menubar): accept and drop, saying so — the Pi extension reads the status.
+            // Muted (menubar): accept and drop, saying so. (Pi checks the mute file itself.)
             if FileManager.default.fileExists(atPath: Paths.ttsMuted.path) {
                 respond(conn, "200 OK", Data(#"{"status":"muted"}"#.utf8), contentType: "application/json")
+                return
+            }
+            // Can't be spoken now — its model not ready, or a language with no voice: say why,
+            // as `speak` does, so Pi's tool tells the model instead of "Speaking.".
+            if let message = tts.notSpokenReason(voice: voice, text: input) {
+                tts.fetchIfIdle(voice: voice, text: input)
+                let body = (try? JSONSerialization.data(withJSONObject: ["status": "not_spoken", "message": message]))
+                    ?? Data(#"{"status":"not_spoken"}"#.utf8)
+                respond(conn, "200 OK", body, contentType: "application/json")
                 return
             }
             Task { [playback] in await playback.play(text: input, voice: voice) }
@@ -218,13 +228,21 @@ final class TTSHTTPServer {
             // Minimal MCP over Streamable HTTP. All JSON-RPC shaping is pure (OpenWhispererKit);
             // here we only map the outcome onto HTTP and perform the one side effect (playback).
             let muted = FileManager.default.fileExists(atPath: Paths.ttsMuted.path)
-            switch MCPServer().handle(req.body, isVoiceCached: VoiceCache.isCached, isMuted: muted) {
+            let outcome = MCPServer().handle(req.body, isVoiceCached: VoiceCache.isCached, isMuted: muted,
+                                             notSpoken: { [tts] voice, text in
+                                                 tts.notSpokenReason(voice: voice ?? Self.userVoice(), text: text)
+                                             })
+            switch outcome {
             case .json(let data):
                 respond(conn, "200 OK", data, contentType: "application/json")
             case .accepted:
                 respond(conn, "202 Accepted", Data())
             case .speak(let response, let text, let voice):
                 Task { [playback] in await playback.play(text: text, voice: voice ?? Self.userVoice()) }
+                respond(conn, "200 OK", response, contentType: "application/json")
+            case .notSpoken(let response, let text, let voice):
+                // The reply says why; start the model it needs, so a later reply is spoken.
+                tts.fetchIfIdle(voice: voice ?? Self.userVoice(), text: text)
                 respond(conn, "200 OK", response, contentType: "application/json")
             }
 

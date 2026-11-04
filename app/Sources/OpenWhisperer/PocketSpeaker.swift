@@ -83,6 +83,10 @@ actor PocketSpeaker {
             && present(tokenizer(voice.model), voice.model.tokenizer.bytes)
     }
 
+    /// Each model's state, readable at once from any thread (the `speak` handler reads it on the
+    /// HTTP queue) and announced when it changes (Settings, Diagnostics).
+    nonisolated let status = PocketStatus()
+
     /// Runs: three failures in a row rest that model's voices (English failing never rests German).
     private var health: [String: PocketHealth] = [:]
     /// Each model's fetch: one failure waits before the next try.
@@ -114,14 +118,37 @@ actor PocketSpeaker {
             try await task.value
             modelTasks[model.name] = nil
             modelBackoff[model.name] = nil
+            status.set(.ready, for: model)
         } catch {
             modelTasks[model.name] = nil
-            if !(error is CancellationError) {
+            if error is CancellationError {
+                status.set(.notStarted, for: model)
+            } else {
                 var backoff = modelBackoff[model.name] ?? PocketHealth(failuresBeforeRest: 1)
                 backoff.recordFailure(at: Date())
                 modelBackoff[model.name] = backoff
+                status.set(Self.state(after: error, retryAt: backoff.restingUntil), for: model)
             }
             throw error
+        }
+    }
+
+    /// Start fetching (and checking) `model` in the background unless it is ready, already on its
+    /// way, or waiting after a failed try — the same rule a line follows, so asking for a model on
+    /// every `speak` call can't start a download on every call.
+    func fetchIfIdle(_ model: PocketModel) {
+        guard Self.program != nil, !modelReady.contains(model.name), modelTasks[model.name] == nil,
+              modelBackoff[model.name]?.isResting(at: Date()) != true else { return }
+        Task { try? await self.prepare(model) }
+    }
+
+    /// The state a failed fetch, check or run leaves a model in.
+    private static func state(after error: Error, retryAt: Date?) -> PocketModelState {
+        switch error {
+        case Failure.noProgram: return .unavailable(reason: "not a packaged app")
+        case Failure.sealBroken: return .unavailable(reason: "the app's code seal doesn't hold")
+        case let urlError as URLError: return .failed(reason: urlError.localizedDescription, retryAt: retryAt)
+        default: return .failed(reason: String(String(describing: error).prefix(120)), retryAt: retryAt)
         }
     }
 
@@ -130,8 +157,12 @@ actor PocketSpeaker {
         let config = Self.config(model)
         try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let weights = try await checkedFile(model.weights, at: Self.weights(model), session: Self.modelSession)
-        let tokenizer = try await checkedFile(model.tokenizer, at: Self.tokenizer(model), session: Self.modelSession)
+        let total = PocketReadiness.totalBytes(model)
+        let weights = try await checkedFile(model.weights, at: Self.weights(model), session: Self.modelSession,
+                                            report: .init(model: model, offset: 0, total: total, status: status))
+        let tokenizer = try await checkedFile(model.tokenizer, at: Self.tokenizer(model), session: Self.modelSession,
+                                              report: .init(model: model, offset: Int64(model.weights.bytes), total: total,
+                                                            status: status))
         let text = model.configText(weights: Self.real(weights).path, tokenizer: Self.real(tokenizer).path)
         try Data(text.utf8).write(to: config, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: config.path)
@@ -197,9 +228,7 @@ actor PocketSpeaker {
         guard health[model.name]?.isResting(at: now) != true else { throw Failure.resting }
         guard modelReady.contains(model.name) else {
             // Never wait for a model inside a reply: start (or join) the fetch; this line is not spoken.
-            if modelTasks[model.name] == nil, modelBackoff[model.name]?.isResting(at: now) != true {
-                Task { try? await self.prepare(model) }
-            }
+            fetchIfIdle(model)
             throw Failure.notReady
         }
 
@@ -229,12 +258,20 @@ actor PocketSpeaker {
             guard result.status == 0, !result.signalled else { throw Failure.run("exit \(result.status)") }
             let samples = try PocketWAV.samples(fromWAV: result.output, gainDB: voice.gainDB)
             health[model.name] = nil
+            status.set(.ready, for: model)
             return samples
         } catch {
             if error is CancellationError || Task.isCancelled { throw CancellationError() }
             var runs = health[model.name] ?? PocketHealth()
             runs.recordFailure(at: Date())
             health[model.name] = runs
+            if case Failure.sealBroken = error {
+                status.set(Self.state(after: error, retryAt: nil), for: model)
+            } else if case Failure.changed = error, !modelReady.contains(model.name) {
+                status.set(.failed(reason: "a file changed; checking it again", retryAt: nil), for: model)
+            } else if let until = runs.restingUntil, runs.isResting(at: Date()) {
+                status.set(.resting(until: until), for: model)
+            }
             // Metadata only — the text is the user's conversation and NSLog lands in system logs.
             NSLog("Pocket TTS (\(voice.id)): \(error); this line is not spoken\(runs.isResting(at: Date()) ? ", resting" : "")")
             throw error
@@ -246,10 +283,12 @@ actor PocketSpeaker {
     /// `file` at `url`, checked against its pin (downloaded first when missing and allowed). A file
     /// already checked and unchanged is not hashed again. One that is present but wrong is set aside
     /// once and fetched fresh; wrong again, refused.
-    private func checkedFile(_ file: PocketFile, at url: URL, canDownload: Bool = true, session: URLSession) async throws -> URL {
+    private func checkedFile(_ file: PocketFile, at url: URL, canDownload: Bool = true, session: URLSession,
+                             report: FetchReport? = nil) async throws -> URL {
         if isUnchanged(url) { return url }
         let fm = FileManager.default
         if fm.fileExists(atPath: url.path) {
+            report?.checking()
             if let stamp = try await Self.verified(url, file) {
                 checked[url.path] = stamp
                 return url
@@ -259,7 +298,10 @@ actor PocketSpeaker {
             try? fm.removeItem(at: url)
         }
         guard canDownload, let source = file.url else { throw Failure.changed(file.name) }
-        try await Self.download(source, to: url, maxBytes: file.bytes + 1024, session: session)
+        report?.downloaded(0)
+        try await Self.download(source, to: url, maxBytes: file.bytes + 1024, session: session,
+                                progress: report.map { report in { @Sendable bytes in report.downloaded(bytes) } })
+        report?.checking()
         guard let stamp = try await Self.verified(url, file) else {
             try? fm.removeItem(at: url)
             throw Failure.changed(file.name)
@@ -348,11 +390,23 @@ actor PocketSpeaker {
     }
 
     /// https only, at most `maxBytes`, 200 only, into a `.part` beside the destination, then moved.
-    private static func download(_ source: URL, to url: URL, maxBytes: Int, session: URLSession) async throws {
+    /// `progress` hears the bytes received so far, about twice a second.
+    private static func download(_ source: URL, to url: URL, maxBytes: Int, session: URLSession,
+                                 progress: (@Sendable (Int64) -> Void)? = nil) async throws {
         guard source.scheme == "https" else { throw Failure.download("not https") }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        let (temp, response) = try await session.download(from: source)
+        let watcher = DownloadWatcher()
+        let ticker = progress.map { progress in
+            Task.detached(priority: .utility) {
+                while !Task.isCancelled {
+                    progress(watcher.received)
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                }
+            }
+        }
+        defer { ticker?.cancel() }
+        let (temp, response) = try await session.download(from: source, delegate: watcher)
         defer { try? FileManager.default.removeItem(at: temp) }
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw Failure.download("HTTP \((response as? HTTPURLResponse)?.statusCode ?? 0)")
@@ -373,6 +427,58 @@ actor PocketSpeaker {
         defer { free(resolved) }
         return URL(fileURLWithPath: String(cString: resolved))
     }
+}
+
+/// Each Pocket model's `PocketModelState`, by model name. A lock, not an actor: the `speak` handler
+/// must read it at once on the HTTP queue. Until a model has a state of its own it is `.notStarted`
+/// — or `.unavailable` when the app has no program to run (`swift run`).
+final class PocketStatus: @unchecked Sendable {
+    private let lock = NSLock()
+    private var states: [String: PocketModelState] = [:]
+    private var listener: (@Sendable () -> Void)?
+
+    func state(of model: PocketModel) -> PocketModelState {
+        if let state = lock.withLock({ states[model.name] }) { return state }
+        return PocketSpeaker.program == nil ? .unavailable(reason: "not a packaged app") : .notStarted
+    }
+
+    func set(_ state: PocketModelState, for model: PocketModel) {
+        let listener: (@Sendable () -> Void)? = lock.withLock {
+            guard states[model.name] != state else { return nil }
+            states[model.name] = state
+            return self.listener
+        }
+        listener?()
+    }
+
+    /// Called (on whatever thread changed it) after any model's state changes. One listener.
+    func onChange(_ listener: @escaping @Sendable () -> Void) {
+        lock.withLock { self.listener = listener }
+    }
+}
+
+/// Where a model file's fetch reports to: its model's state, with this file's bytes counted after
+/// the files before it (the weights, then the tokenizer).
+struct FetchReport: Sendable {
+    let model: PocketModel
+    let offset: Int64
+    let total: Int64
+    let status: PocketStatus
+
+    func downloaded(_ bytes: Int64) { status.set(.downloading(received: offset + bytes, total: total), for: model) }
+    func checking() { status.set(.checking, for: model) }
+}
+
+/// Holds the download's task as soon as `URLSession` creates it, so its byte count can be read.
+private final class DownloadWatcher: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var task: URLSessionTask?
+
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        lock.withLock { self.task = task }
+    }
+
+    var received: Int64 { lock.withLock { max(0, task?.countOfBytesReceived ?? 0) } }
 }
 
 /// A file's identity as `stat` sees it: a checked file whose stamp still matches is the file that

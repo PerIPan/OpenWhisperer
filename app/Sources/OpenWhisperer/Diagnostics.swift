@@ -40,7 +40,14 @@ enum Diagnostics {
             FileManager.default.fileExists(atPath: PocketSpeaker.weights($0).path)
         }.map(\.name)
         lines.append("Models on disk: \(onDisk.isEmpty ? "none" : onDisk.joined(separator: ", "))")
-        lines.append("Selected voice: \(server.ttsModel)")
+        lines.append("Selected voice: \(server.selectedVoice.id) (\(server.ttsModel))")
+        // Every model that has a state beyond "not asked for yet", the selected voice's always.
+        let selectedModel = server.selectedVoice.model
+        for model in PocketTTS.models {
+            let state = server.state(of: model)
+            guard model == selectedModel || state != .notStarted else { continue }
+            lines.append(PocketReadiness.statusLine(for: model, state: state, now: Date()))
+        }
         if let moved = try? String(contentsOf: Paths.voiceMovedNote, encoding: .utf8) {
             lines.append("Voice moved at upgrade: \(moved.trimmingCharacters(in: .whitespacesAndNewlines)) (Kokoro and Supertonic-3 removed)")
         }
