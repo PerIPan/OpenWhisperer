@@ -20,7 +20,7 @@ public enum VoiceMigration {
     /// The app writes the result back to `tts_voice` once (`ConfigManager.migrateVoiceToPocket`);
     /// a per-project `OW_TTS_VOICE` is mapped the same way each time it is read (`TTSVoiceRouter`).
     public static func pocketID(forLegacy id: String?) -> String? {
-        guard let id = id?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !id.isEmpty else { return nil }
+        guard let id = id.map(PocketTTS.normalizedID), !id.isEmpty else { return nil }
 
         if id.hasPrefix(supertonicPrefix) {
             let parts = id.dropFirst(supertonicPrefix.count)

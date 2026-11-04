@@ -140,8 +140,8 @@ public enum VoicePersona {
     /// (`VoiceMigration.pocketID(forLegacy:)`), as the hook's `pocket_voice()` does: `bf_emma` is
     /// said by Heart, so American, no longer British. Anything else has none.
     public static func forVoice(_ voiceID: String) -> Persona? {
-        let trimmed = voiceID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let id = VoiceMigration.pocketID(forLegacy: trimmed) ?? trimmed
+        let normalized = PocketTTS.normalizedID(voiceID)
+        let id = VoiceMigration.pocketID(forLegacy: normalized) ?? normalized
         guard PocketTTS.isPocketID(id) else { return nil }
         return PocketTTS.voice(forID: id)?.personaKey.flatMap { byPrefix[$0] }
     }

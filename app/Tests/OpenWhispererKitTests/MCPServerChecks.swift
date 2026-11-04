@@ -101,9 +101,14 @@ func mcpServerFailures() -> [String] {
     if MCPServer.validVoiceID("pocket:nobody") != nil { failures.append("validVoiceID: unknown pocket voice should be rejected") }
     if MCPServer.validVoiceID("POCKET:De:Jane") != "pocket:de:jane" { failures.append("validVoiceID: pocket:de:jane canonical") }
     if MCPServer.validVoiceID("pocket:pl:jane") != nil { failures.append("validVoiceID: no Polish model, rejected") }
-    // Removed engines' ids (3 Nov 2026) still pass, as given, for the router to map.
-    if MCPServer.validVoiceID("af_heart") != "af_heart" { failures.append("validVoiceID: a Kokoro id passes as given") }
-    if MCPServer.validVoiceID(" supertonic:nl:F1 ") != "supertonic:nl:F1" { failures.append("validVoiceID: a Supertonic id passes as given") }
+    // Whitespace inside an id goes too, as the hook and Pi strip it: the nudge for "pocket: de:jane"
+    // says German, so German jane must speak it, not the global voice.
+    if MCPServer.validVoiceID("pocket: de:jane") != "pocket:de:jane" { failures.append("validVoiceID: inner whitespace") }
+    if MCPServer.validVoiceID("pocket:\tvera") != "pocket:vera" { failures.append("validVoiceID: inner tab") }
+    // Removed engines' ids (3 Nov 2026) still pass, normalized but unmapped, for the router to map.
+    if MCPServer.validVoiceID("af_heart") != "af_heart" { failures.append("validVoiceID: a Kokoro id passes unmapped") }
+    if MCPServer.validVoiceID("af_ heart") != "af_heart" { failures.append("validVoiceID: a Kokoro id with inner whitespace") }
+    if MCPServer.validVoiceID(" supertonic:nl:F1 ") != "supertonic:nl:f1" { failures.append("validVoiceID: a Supertonic id passes unmapped") }
 
     // tools/call speak without voice → nil (handler must not invent one).
     switch req(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hi"}}}"#) {

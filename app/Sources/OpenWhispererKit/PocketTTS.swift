@@ -221,10 +221,18 @@ public enum PocketTTS {
         return allVoices.first { $0.name == key && $0.language == code }
     }
 
+    /// A voice id as every reader of one compares it: lowercase, with **all** whitespace removed,
+    /// inside as well as around (`pocket: de:jane` is `pocket:de:jane`, `af_ heart` is `af_heart`).
+    /// The hook (`tr -d '[:space:]'`) and the Pi extension (`/\s+/g`) normalize the same way, so an
+    /// id names one voice in the app, the nudge and Pi alike (`HookTests`' `voiceIDParityFailures`).
+    public static func normalizedID(_ id: String) -> String {
+        String(id.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) }).lowercased()
+    }
+
     /// The voice a `pocket:<name>` or `pocket:<language>:<name>` id names, nil for anything else (an
     /// unknown name or language included). An explicit `en` is English (`pocket:en:heart` is Heart).
     public static func voice(forID id: String) -> PocketVoice? {
-        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = normalizedID(id)
         guard trimmed.hasPrefix(prefix) else { return nil }
         let parts = trimmed.dropFirst(prefix.count).split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         switch parts.count {
@@ -236,7 +244,7 @@ public enum PocketTTS {
 
     /// Whether `id` carries the Pocket prefix at all (known name or not).
     public static func isPocketID(_ id: String) -> Bool {
-        id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix(prefix)
+        normalizedID(id).hasPrefix(prefix)
     }
 
     // MARK: - One run

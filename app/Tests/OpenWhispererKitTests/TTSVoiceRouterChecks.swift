@@ -20,6 +20,8 @@ func ttsVoiceRouterFailures() -> [String] {
     expect("POCKET:Jane", "jane", nil, "pocket case")
     expect("pocket:de:jane", "jane", "de", "german jane")
     expect(" pocket:FR:Jane \n", "jane", "fr", "french jane, case + whitespace")
+    expect("pocket: de :jane", "jane", "de", "whitespace inside the id, as the hook and Pi strip it")
+    expect("af_ heart", "heart", nil, "a kokoro id with whitespace inside")
     expect("pocket:en:jane", "jane", nil, "an explicit en is English")
     // Unset means the default: Heart (owner, 2026-10-29).
     expect("", "heart", nil, "empty id is the default")

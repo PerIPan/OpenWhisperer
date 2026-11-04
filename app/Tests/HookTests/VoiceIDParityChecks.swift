@@ -36,6 +36,10 @@ func voiceIDParityFailures() -> [String] {
         "supertonic:ko:F3", "supertonic:ja:M1", "supertonic:vi", "supertonic:DE:m1", "SUPERTONIC:uk:M4",
         "supertonic:deu:F1", "supertonic:1x:F1", "supertonic:",
         "xyz", "a_b", "af_", "af-heart", "afheart", "af_he-art", "american",
+        // Whitespace inside an id: all three strip all of it (the hook with `tr -d '[:space:]'`,
+        // Pi with `/\s+/g`), so "pocket: de:jane" is German jane everywhere, not only in the nudge.
+        "pocket: de:jane", "pocket:de :jane", " pocket : fr : jane ", "pocket:\tvera", "af_ heart", "a f_bella",
+        "supertonic: pl:F1", "supertonic:de: M1", "pocket:hea rt",
     ]
 
     // 1. The hook's mapping and persona key, against the Kit's. The mapping must name the voice
@@ -47,6 +51,15 @@ func voiceIDParityFailures() -> [String] {
         let hookVoice = PocketTTS.voice(forID: hookID)?.id
         if hookVoice != kitVoice {
             failures.append("pocket_voice('\(id)') = '\(hookID)', the app speaks \(kitVoice ?? "no voice of its own")")
+        }
+        // The `speak` tool and /v1/audio/* take the id through `MCPServer.validVoiceID`; an id the
+        // hook gives a voice must reach that voice there too, or the nudge describes one voice
+        // while the global voice speaks.
+        if let kitVoice {
+            let spoken = MCPServer.validVoiceID(id).map { TTSVoiceRouter.voice(for: $0).id }
+            if spoken != kitVoice {
+                failures.append("MCPServer.validVoiceID('\(id)') = \(MCPServer.validVoiceID(id) ?? "nil (the global voice speaks)"), but the id names \(kitVoice)")
+            }
         }
         let kitKey = VoicePersona.forVoice(id)?.prefix.map(String.init) ?? ""
         let hookKey = bash(shared, "voice_persona_key", id)

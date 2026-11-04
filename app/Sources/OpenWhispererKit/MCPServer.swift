@@ -149,7 +149,8 @@ public struct MCPServer {
     /// synthesis path disagreed on what a voice id is.
     public static func validVoiceID(_ raw: String?) -> String? {
         guard let raw else { return nil }
-        let voice = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        // All whitespace goes, inside too, as the hook and Pi strip it (`PocketTTS.normalizedID`).
+        let voice = PocketTTS.normalizedID(raw)
         guard !voice.isEmpty else { return nil }
 
         // Only a voice Pocket actually has is accepted, canonical and lowercase, so the model
@@ -160,8 +161,8 @@ public struct MCPServer {
 
         // A Kokoro or Supertonic-3 id (both engines removed, owner, 3 Nov 2026) is still accepted:
         // a per-project OW_TTS_VOICE may name one, and dropping it would put that project back on
-        // the global voice. It passes as given; `TTSVoiceRouter` maps it to the closest Pocket
-        // voice where the line is spoken, and the app logs that once.
+        // the global voice. It passes normalized but unmapped; `TTSVoiceRouter` maps it to the
+        // closest Pocket voice where the line is spoken, and the app logs that once.
         if VoiceMigration.pocketID(forLegacy: voice) != nil { return voice }
         return nil
     }
