@@ -10,12 +10,10 @@ struct KitTestRunner {
         failures += pcmConversionFailures()
         failures += voiceSignalFailures()
         failures += voiceMigrationFailures()
-        failures += numberNormalizerFailures()
         failures += sentenceSplitterFailures()
         failures += appFilterFailures()
         failures += focusTargetFailures()
         failures += mcpServerFailures()
-        failures += ttsSpeedFailures()
         failures += ttsVolumeFailures()
         failures += ttsVoiceRegistryFailures()
         failures += ttsVoiceRouterFailures()
@@ -46,6 +44,9 @@ struct KitTestRunner {
         failures += updateCheckFailures()
         failures += pocketFailures()
         failures += handsFreeKeywordsFailures()
+        failures += pocketReadinessFailures()
+        failures += piExtensionCopyFailures()
+        failures += oldVoiceFilesFailures()
 
         if failures.isEmpty {
             print("✅ OpenWhispererKit: all checks passed")

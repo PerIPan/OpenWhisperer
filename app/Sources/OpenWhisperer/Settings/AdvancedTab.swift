@@ -12,6 +12,10 @@ struct AdvancedTab: View {
     @State private var showStoppedBanner = false
     @State private var deletedModelsBanner = false
     @State private var diagnosticsCopied = false
+    /// Bytes the removed Kokoro and Supertonic-3 engines (3 Nov 2026) still take on disk; their
+    /// row shows only while this is above zero. Measured off the main thread on appear.
+    @State private var oldVoiceFilesBytes: Int64 = 0
+    @State private var oldVoiceFilesRemovedBanner = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -31,10 +35,10 @@ struct AdvancedTab: View {
                         )
                         OWInternalDivider()
                         ModernStatusRow(
-                            label: "TTS engines",
-                            subtitle: serverManager.ttsModel,
+                            label: "Spoken replies",
+                            subtitle: spokenRepliesSubtitle,
                             port: "\(serverManager.port)",
-                            status: serverManager.status
+                            status: spokenRepliesStatus
                         )
                     }
 
@@ -66,6 +70,31 @@ struct AdvancedTab: View {
 
                     if deletedModelsBanner {
                         Text("Models deleted — they'll re-download on next use")
+                            .font(OWFont.body(11))
+                            .foregroundColor(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .transition(.opacity)
+                    }
+
+                    // Owner, 3 Nov 2026: Kokoro and Supertonic-3 are removed. Their files stay
+                    // until the user removes them here; this row exists only while they do.
+                    if oldVoiceFilesBytes > 0 {
+                        OWInternalDivider()
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Old Kokoro and Supertonic-3 files: \(ModelStorage.format(oldVoiceFilesBytes)), unused since those voices were removed. Kept until removed here.")
+                                .font(OWFont.caption(11))
+                                .foregroundColor(OWColor.inkSoft)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button(action: removeOldVoiceFiles) {
+                                Label("Remove old voice files…", systemImage: "trash")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(OWRowButtonStyle())
+                        }
+                    }
+                    if oldVoiceFilesRemovedBanner {
+                        Text("Old voice files removed")
                             .font(OWFont.body(11))
                             .foregroundColor(.secondary)
                             .frame(maxWidth: .infinity, alignment: .center)
@@ -160,8 +189,67 @@ struct AdvancedTab: View {
         }
         // A real loopback probe (not just the manager's status flag) — the server can be
         // "running" but unreachable if the port is taken or it failed to bind.
-        .onAppear(perform: probeServer)
+        .onAppear {
+            probeServer()
+            measureOldVoiceFiles()
+        }
         .onChange(of: serverManager.status) { _, _ in probeServer() }
+    }
+
+    /// Walks a few hundred MB of files, so off the main thread.
+    private func measureOldVoiceFiles() {
+        Task.detached(priority: .utility) {
+            let bytes = ModelStorage.removedEnginesSize()
+            await MainActor.run { oldVoiceFilesBytes = bytes }
+        }
+    }
+
+    /// Removes only the three folders the removed engines made (`ModelStorage.removedEngineLocations`),
+    /// after saying what goes and what stays. Cancel is the default button, as in Delete models.
+    private func removeOldVoiceFiles() {
+        var lines: [String] = []
+        var total: Int64 = 0
+        for loc in ModelStorage.removedEngineLocations {
+            let bytes = ModelStorage.size(of: loc.url)
+            total += bytes
+            if bytes > 0 { lines.append("•  \(loc.name) — \(ModelStorage.format(bytes))") }
+        }
+        guard total > 0 else {
+            oldVoiceFilesBytes = 0
+            return
+        }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Remove the old Kokoro and Supertonic-3 files?"
+        alert.informativeText = "Frees \(ModelStorage.format(total)):\n\n"
+            + lines.joined(separator: "\n")
+            + "\n\nOnly these folders in ~/.cache/fluidaudio/Models are removed. Pocket TTS and the Whisper model are not touched. "
+            + "Another app that uses Kokoro or Supertonic-3 may share these folders; it would download its copy again."
+        alert.addButton(withTitle: "Remove")
+        alert.addButton(withTitle: "Cancel")
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        ModelStorage.deleteRemovedEngines()
+        oldVoiceFilesBytes = ModelStorage.removedEnginesSize()
+        oldVoiceFilesRemovedBanner = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { oldVoiceFilesRemovedBanner = false }
+    }
+
+    /// "Pocket TTS, English", and the model's state while it isn't ready.
+    private var spokenRepliesSubtitle: String {
+        let state = serverManager.voiceState()
+        return state.isReady ? serverManager.ttsModel : serverManager.voiceStatusLine()
+    }
+
+    /// The server's own status, except that a running server whose voice model isn't ready yet
+    /// (or failed) doesn't show as running: no reply is spoken until it is.
+    private var spokenRepliesStatus: ServerManager.ServerStatus {
+        guard serverManager.status == .running else { return serverManager.status }
+        let state = serverManager.voiceState()
+        if state.isProblem { return .error }
+        return state.isWorking ? .starting : .running
     }
 
     private var translateHint: String {
@@ -189,15 +277,11 @@ struct AdvancedTab: View {
     /// A SwiftUI `.alert` was unreliable inside the old popover; the standalone
     /// window makes that moot, but NSAlert stays for consistency with other confirms.
     private func deleteModels() {
-        let (lines, total) = ModelStorage.breakdown()
+        let total = ModelStorage.breakdown().total
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Delete downloaded models?"
-        alert.informativeText = total == 0
-            ? "No downloaded models were found — nothing to delete."
-            : "Frees \(ModelStorage.format(total)):\n\n"
-                + lines.joined(separator: "\n")
-                + "\n\nThe models re-download automatically the next time you dictate or use speech."
+        alert.informativeText = ModelStorage.confirmationMessage()
         if total == 0 {
             alert.addButton(withTitle: "OK")
         } else {
@@ -210,6 +294,7 @@ struct AdvancedTab: View {
         if total > 0, alert.runModal() == .alertFirstButtonReturn {
             serverManager.stopAll()
             ModelStorage.deleteAll()
+            oldVoiceFilesBytes = ModelStorage.removedEnginesSize()
             deletedModelsBanner = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { deletedModelsBanner = false }
         }

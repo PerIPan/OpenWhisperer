@@ -1,9 +1,9 @@
 import Foundation
 
 /// The text Pocket TTS is handed: what it reads right is left alone, what it measurably misreads is
-/// rewritten. Deliberately **not** `NumberNormalizer` — that was written for Kokoro, and on Pocket
-/// it would do harm: "2.0.8" would become "two point zero.eight", which Pocket reads correctly as
-/// written.
+/// rewritten. Deliberately **not** a general number normalizer — Kokoro's `NumberNormalizer` (deleted
+/// with Kokoro, 3 Nov 2026) would have done harm here: "2.0.8" became "two point zero.eight", which
+/// Pocket reads correctly as written.
 ///
 /// Every rule here comes from a measurement (2026-10-29, Heart on the 100M model, read back through
 /// WhisperKit turbo). Read **right** as written, so untouched: API, PR, CI, MCP, HTTP, TTS, ID, AI,
@@ -22,6 +22,14 @@ import Foundation
 public enum PocketText {
     public static func spoken(_ text: String) -> String {
         paced(rewrite(oneLine(text)))
+    }
+
+    /// The text for a line in `language`. English gets the measured rewrites above; the six other
+    /// languages get only one line and the pause guard — the rewrites write English words
+    /// ("dollars", "o'clock"), and nothing has been measured in those languages yet. Each language's
+    /// own config already maps the characters its model never saw (quotes, brackets, `¿`).
+    public static func spoken(_ text: String, language: String) -> String {
+        language == PocketTTS.english.language ? spoken(text) : paced(oneLine(text))
     }
 
     /// Smart apostrophes plain (the config also maps them; doing it here keeps the rules below

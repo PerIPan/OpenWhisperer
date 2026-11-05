@@ -2,8 +2,8 @@ import Foundation
 import Combine
 import OpenWhispererKit
 
-/// Hosts the in-process native TTS: a `KokoroTTS` actor (FluidAudio CoreML/ANE) behind a
-/// tiny embedded HTTP server (`TTSHTTPServer`) on :8000. Ported from the former out-of-process Python
+/// Hosts the in-process native TTS: `TTSEngines` (Pocket TTS, the only engine since 3 Nov 2026)
+/// behind a tiny embedded HTTP server (`TTSHTTPServer`) on :8000. Ported from the former out-of-process Python
 /// `unified_server.py` (now deleted). STT is native in-app (`SpeechTranscriber`) and needs no server.
 class ServerManager: ObservableObject {
     enum ServerStatus: String {
@@ -20,26 +20,46 @@ class ServerManager: ObservableObject {
     /// Computed, never stored: "Translate to English" swaps the checkpoint, and a value
     /// captured at init would describe whichever model happened to be active at launch.
     var sttModel: String { SpeechTranscriber.activeChoice.displayName }  // native WhisperKit
-    /// Computed, like `sttModel`: which engine speaks follows the selected voice.
+    /// Computed, like `sttModel`: the language model the selected voice speaks on ("Pocket TTS, English").
     var ttsModel: String {
-        let voice = (try? String(contentsOf: Paths.ttsVoice, encoding: .utf8))?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        switch TTSVoiceRouter.route(voice).engine {
-        case .pocket: return "Pocket TTS, Kokoro as stand-in"
-        case .kokoro: return "Kokoro-82M"
-        case .supertonic: return "Supertonic-3"
-        }
+        "Pocket TTS, \(PocketReadiness.languageName(selectedVoice.model.language))"
     }
     @Published var lastError: String = ""
+
+    /// Each Pocket model's state, by model name, kept current from `PocketSpeaker`'s board. The
+    /// server is "Running" once its port is bound; whether replies are spoken is this (owner,
+    /// 3 Nov 2026: no other voice stands in while a model downloads, fails or rests).
+    @Published private(set) var voiceModelStates: [String: PocketModelState] = [:]
+
+    /// The voice chosen in Settings (`tts_voice`; Heart when unset), as Pocket speaks it.
+    var selectedVoice: PocketVoice {
+        TTSVoiceRouter.voice(for: (try? String(contentsOf: Paths.ttsVoice, encoding: .utf8)) ?? "")
+    }
+
+    /// The state of `model`.
+    func state(of model: PocketModel) -> PocketModelState {
+        (voiceModelStates[model.name] ?? tts.status.state(of: model)).asOf(Date())
+    }
+
+    /// The state of the model `id`'s voice speaks on (the selected voice's when nil).
+    func voiceState(for id: String? = nil) -> PocketModelState {
+        state(of: id.map { TTSVoiceRouter.voice(for: $0) }?.model ?? selectedVoice.model)
+    }
+
+    /// "English voice model: downloading, 120 of 219 MB" for `id`'s voice (the selected one when nil).
+    func voiceStatusLine(for id: String? = nil) -> String {
+        let model = id.map { TTSVoiceRouter.voice(for: $0) }?.model ?? selectedVoice.model
+        return PocketReadiness.statusLine(for: model, state: voiceState(for: id), now: Date())
+    }
 
     private let tts = TTSEngines()
     /// In-process TTS playback (Phase 3). Shared with `DictationManager` (via `AppDelegate`) for
     /// instant barge-in, and with `TTSHTTPServer` to serve `/v1/audio/play`.
     let playback: TTSPlaybackController
     private var httpServer: TTSHTTPServer?
-    private var prepareTask: Task<Void, Never>?
-    /// `.running` needs both: the listener reached `.ready` AND the TTS model is resident.
-    /// Either alone used to flip the status — a dead listener read as "Running".
+    /// `.running` needs both: the listener reached `.ready` AND the TTS side has started. Either
+    /// alone used to flip the status — a dead listener read as "Running". Pocket's model is
+    /// fetched in the background, so the TTS side is up as soon as that fetch is started.
     private var listenerReady = false
     private var ttsReady = false
     /// Which `startAll` a late listener/prepare callback belongs to; a stale one is ignored.
@@ -47,13 +67,23 @@ class ServerManager: ObservableObject {
 
     init() {
         playback = TTSPlaybackController(tts: tts)
+        // The board calls from whatever thread changed it; the published dictionary changes on main.
+        let manager = WeakManager(self)
+        tts.status.onChange {
+            DispatchQueue.main.async { manager.value?.refreshVoiceStates() }
+        }
+        refreshVoiceStates()
+    }
+
+    private func refreshVoiceStates() {
+        voiceModelStates = Dictionary(uniqueKeysWithValues: PocketTTS.models.map { ($0.name, tts.status.state(of: $0)) })
     }
 
     var isRunning: Bool { status == .running }
     var statusLabel: String { status.rawValue }
 
-    /// Start the embedded server and load the TTS model. `.starting` until the model is
-    /// resident, then `.running`; `.error` (with `lastError`) on bind/load failure.
+    /// Start the embedded server and the TTS model's background fetch. `.starting` until the
+    /// listener is bound, then `.running`; `.error` (with `lastError`) on a bind failure.
     func startAll() {
         let work = { [self] in
             guard httpServer == nil else { return }
@@ -102,23 +132,11 @@ class ServerManager: ObservableObject {
                 return
             }
 
-            prepareTask = Task { [weak self] in
-                guard let self else { return }
-                do {
-                    try await self.tts.prepare()
-                    await MainActor.run {
-                        guard generation == self.startGeneration else { return }
-                        self.ttsReady = true
-                        self.settleStatus()
-                    }
-                } catch {
-                    await MainActor.run {
-                        guard generation == self.startGeneration else { return }
-                        self.status = .error
-                        self.lastError = error.localizedDescription
-                    }
-                }
-            }
+            // Pocket's model is fetched in the background and never blocks the server; until it
+            // is ready, lines are not spoken (owner, 3 Nov 2026: no other voice stands in).
+            tts.prepare()
+            ttsReady = true
+            settleStatus()
         }
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
@@ -133,8 +151,6 @@ class ServerManager: ObservableObject {
     /// immediate (the `synchronous` flag is retained for call-site compatibility).
     func stopAll(synchronous: Bool = false) {
         startGeneration += 1   // a late callback from the stopped server must not revive it
-        prepareTask?.cancel()
-        prepareTask = nil
         httpServer?.stop()
         httpServer = nil
         listenerReady = false
@@ -146,6 +162,25 @@ class ServerManager: ObservableObject {
         stopAll()
         startAll()
     }
+
+    /// Start fetching the model a newly chosen voice speaks on (Settings → Voice), so choosing
+    /// German jane starts its ~227 MB download at once rather than at the first German line.
+    func prepareVoice(_ id: String) {
+        tts.prepare(voice: id)
+        refreshVoiceStates()
+    }
+
+    /// Settings' "Try Again": load the selected voice's model now, whatever the wait after a failed
+    /// fetch or the rest after failed lines says.
+    func retryVoice() {
+        tts.retry()
+    }
+}
+
+/// Lets the model board's listener, which may run on any thread, reach the manager without keeping it.
+private final class WeakManager: @unchecked Sendable {
+    weak var value: ServerManager?
+    init(_ value: ServerManager) { self.value = value }
 }
 
 // MARK: - FileHandle Helper

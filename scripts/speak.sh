@@ -11,7 +11,8 @@ TTS_PORT=$(tr -d '[:space:]' 2>/dev/null < "$HOME/Library/Application Support/Op
 case "$TTS_PORT" in ''|*[!0-9]*) TTS_PORT=8000 ;; esac
 TTS_URL="${TTS_URL:-http://localhost:$TTS_PORT/v1/audio/speech}"
 # Unset: no voice in the request, so the app uses the one chosen in Settings (Heart by default).
-# It used to default to af_heart here, which kept speak.sh on Kokoro after the app moved to Heart.
+# A Pocket voice id (pocket:heart, pocket:de:jane); an old Kokoro or Supertonic-3 id (both engines
+# removed, owner, 3 Nov 2026) is spoken in the closest Pocket voice.
 VOICE="${TTS_VOICE:-}"
 TMPFILE=$(mktemp /tmp/tts_XXXXXX.wav)
 

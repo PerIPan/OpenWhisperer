@@ -13,6 +13,8 @@ failures += readmeVersionFailures()
 failures += pocketVoiceParityFailures()
 failures += handsFreeOnDeviceFailures()
 failures += handsFreeResumeFailures()
+failures += voiceIDParityFailures()
+failures += piSpeakToolFailures()
 
 if failures.isEmpty {
     print("✅ HookTests: all checks passed")

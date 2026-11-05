@@ -135,7 +135,7 @@ struct AgentsTab: View {
     }
 
     /// Re-read on every appear: the voice is chosen on another tab, and changing it can
-    /// retire the Supertonic-only personas this picker was offering.
+    /// retire the override-only personas this picker offers beside a six-language voice.
     private func loadPersona() {
         if let saved = try? String(contentsOf: Paths.ttsVoice, encoding: .utf8) {
             let voice = saved.trimmingCharacters(in: .whitespacesAndNewlines)

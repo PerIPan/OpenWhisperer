@@ -26,12 +26,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Pin English when no dictation language is stored — must run before the Settings
         // UI or DictationManager reads the file, so both see the same value.
         ConfigManager.migrateDefaultSTTLanguage()
-        // 2.0.9: af_heart → Heart on Pocket TTS, once — before anything reads tts_voice.
-        ConfigManager.migrateAfHeartToPocketHeart()
+        // 3 Nov 2026: a Kokoro or Supertonic-3 voice → the closest Pocket voice (the only
+        // engine), before anything reads tts_voice. Covers 2.0.9's af_heart → Heart.
+        ConfigManager.migrateVoiceToPocket()
         // Strip the obsolete Stop hook (replaced by the speak MCP tool) from existing installs.
         ConfigManager.migrateRemoveClaudeStopHook()
         // Move a Codex hook still written inline in config.toml over to hooks.json.
         ConfigManager.migrateCodexInlineHook()
+        // Replace a connected Pi extension copied by an older app (Pi has no hook to update it).
+        ConfigManager.refreshPiExtensionIfStale()
         // Delete the orphaned overlay_lines pref (grip removed with menubar history).
         ConfigManager.removeLegacyOverlayLines()
         // Move a legacy ~/Documents Whisper hub into Application Support before the

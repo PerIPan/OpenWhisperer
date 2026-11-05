@@ -1,7 +1,7 @@
 import SwiftUI
 import OpenWhispererKit
 
-/// Spoken replies (TTS output only): which voice, how fast/loud, how much, and when.
+/// Spoken replies (TTS output only): which voice, how loud, how much, and when.
 struct VoiceTab: View {
     @EnvironmentObject var serverManager: ServerManager
     /// Only for `ttsPlaying` — the same signal that drives the overlay waveform, so the
@@ -9,7 +9,6 @@ struct VoiceTab: View {
     @EnvironmentObject var dictationManager: DictationManager
 
     @State private var selectedVoice = TTSVoiceRouter.defaultVoice
-    @State private var selectedSpeed: Double = Double(TTSSpeed.default)
     @State private var selectedVolume: Double = 1.0
     @State private var selectedStyle = "normal"
     @State private var selectedResponse = "voice"
@@ -22,7 +21,7 @@ struct VoiceTab: View {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
                     OWCardHeader(title: "Sound", icon: "speaker.wave.2.fill",
-                                 help: "The voice that reads replies aloud, and how fast and loud it speaks. Non-default voices download on first use.")
+                                 help: "The voice that reads replies aloud, and how loud it speaks. Non-default voices download on first use.")
 
                     OWPickerRow(label: "Voice", labelWidth: 74) {
                         HStack(spacing: 6) {
@@ -50,18 +49,31 @@ struct VoiceTab: View {
                     }
                     .onChange(of: selectedVoice) { _, newValue in
                         try? newValue.write(to: Paths.ttsVoice, atomically: true, encoding: .utf8)
+                        // A six-language voice's model (~227 MB) starts downloading now, not at
+                        // the first line in it — that line would not be spoken.
+                        serverManager.prepareVoice(newValue)
                         // Cache state changes as soon as a preview or reply downloads a
                         // pack, and the section list bakes it into each row's badge.
                         voiceSections = SettingsData.voiceSections
-                        }
+                    }
+
+                    // Not ready yet (downloading, failed, …): replies in this voice are silent until it
+                    // is, and nothing else would say why (owner, 3 Nov 2026: no stand-in voice).
+                    if !serverManager.voiceState(for: selectedVoice).isReady {
+                        Text(serverManager.voiceStatusLine(for: selectedVoice) + ". Replies in this voice are not spoken until it is ready.")
+                            .font(OWFont.caption())
+                            .foregroundColor(serverManager.voiceState(for: selectedVoice).isProblem ? OWColor.warn : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
 
                     // The genuinely surprising half of picking a non-English voice: the
                     // model is told to write the spoken text in that language by default
                     // (resolve_language_line in voice-shared.sh), and the engine follows
-                    // whatever language it actually writes (TTSLanguageFollow), so replies
-                    // switch with the conversation unless tts_language pins one.
+                    // the language it actually writes (TTSLanguageFollow) — but only into
+                    // Pocket's other six, so the caption names them rather than promising any.
                     if let language = SettingsData.voiceLanguageName(selectedVoice) {
-                        Text("Replies are spoken in \(language) by default and follow the language you write in. Your on-screen reply stays in the language of the conversation.")
+                        Text("Replies are spoken in \(language) by default, and in \(SettingsData.otherSpokenLanguages(than: language)) when written in one of those. Your on-screen reply stays in the language of the conversation.")
                             .font(OWFont.caption())
                             .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -74,23 +86,8 @@ struct VoiceTab: View {
                     // language's persona, so the choice is informed from this side too.
                     OWInternalDivider()
 
-                    OWPickerRow(label: "Speed", labelWidth: 74) {
-                        HStack(spacing: 8) {
-                            // Bounds MUST equal TTSSpeed.min/max (see TTSSpeed.swift).
-                            // Writes once on release, not on every 0.05 step.
-                            OWSlider(value: $selectedSpeed, range: 0.7...1.5) {
-                                try? String(format: "%.2f", selectedSpeed)
-                                    .write(to: Paths.ttsSpeed, atomically: true, encoding: .utf8)
-                            }
-                            .help("How fast replies are read aloud. 1× is the default Kokoro rate.")
-                            Text(SettingsData.multiplierLabel(selectedSpeed))
-                                .font(OWFont.body(11))
-                                .foregroundColor(OWColor.inkSoft)
-                                .monospacedDigit()
-                                .frame(width: 40, alignment: .trailing)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
+                    // No Speed row since 3 Nov 2026: Pocket TTS, the only engine, has no speed
+                    // control, and the slider drove only Kokoro and Supertonic-3.
 
                     OWPickerRow(label: "Volume", labelWidth: 74) {
                         HStack(spacing: 8) {
@@ -150,29 +147,27 @@ struct VoiceTab: View {
         .onAppear(perform: load)
     }
 
-    /// Speak a sample **in the selected voice's own language** — an English line read by a
-    /// Greek voice would demonstrate the exact unintelligibility Supertonic-3 exists to fix.
+    /// Speak a sample **in the selected voice's own language** — an English line read by
+    /// German jane would misrepresent the voice.
     ///
-    /// Goes through the same controller replies use, so it honors the current speed and
-    /// volume and shares its barge-in: starting a preview stops whatever is already
-    /// playing rather than overlapping it. On an uncached voice this triggers the normal
-    /// on-demand download, which the row's "downloads" badge has already disclosed.
+    /// Goes through the same controller replies use, so it honors the current volume and
+    /// shares its barge-in: starting a preview stops whatever is already playing rather than
+    /// overlapping it. On an uncached voice this triggers the normal on-demand download, which
+    /// the row's "downloads" badge has already disclosed; a six-language voice's model is not
+    /// waited for, so the preview is silent until it has downloaded.
     private func preview() {
         let voice = selectedVoice
-        let speed = Float(selectedSpeed)
         // One actor hop, not two: `bargeIn()` then `play()` as separate awaits lets a second
         // click interleave between them, and both previews end up playing in sequence
         // instead of the second replacing the first.
         Task {
-            await serverManager.playback.replaceNow(
-                text: TTSSampleText.sample(forVoiceID: voice), voice: voice, speed: speed)
+            await serverManager.playback.replaceNow(text: TTSSampleText.sample(forVoiceID: voice), voice: voice)
         }
     }
 
     private func load() {
         voiceSections = SettingsData.voiceSections
         selectedVolume = Double(TTSVolume.parse(try? String(contentsOf: Paths.ttsVolume, encoding: .utf8)))
-        selectedSpeed = Double(TTSSpeed.parse(try? String(contentsOf: Paths.ttsSpeed, encoding: .utf8)))
         if let savedVoice = try? String(contentsOf: Paths.ttsVoice, encoding: .utf8),
            !savedVoice.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let voice = savedVoice.trimmingCharacters(in: .whitespacesAndNewlines)

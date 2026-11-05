@@ -144,7 +144,10 @@ private struct MenuBarStatusIcon: View {
     @ObservedObject var accessibility: AccessibilityManager
 
     var body: some View {
+        // The voice model counts too: until it is ready no reply is spoken (owner, 3 Nov 2026: no
+        // stand-in voice), as Kokoro's load once held the server in .starting.
         let loading = (!dictation.sttModelReady && !dictation.sttFailed) || server.status == .starting
+            || server.voiceState().isWorking
         let needsAttention = !accessibility.isGranted || !dictation.recorder.micPermission
             || dictation.handsFreeBlock != nil
         if loading {

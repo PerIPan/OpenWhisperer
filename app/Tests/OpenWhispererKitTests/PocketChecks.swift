@@ -26,9 +26,8 @@ func pocketFailures() -> [String] {
     }
     check(PocketTTS.voice(named: "heart")?.gainDB == 1.0, "Heart's measured gain")
     check(PocketTTS.voices.filter { $0.gender == "Male" }.map(\.name) == ["alba", "michael"], "alba & michael for males (owner)")
-    for v in PocketTTS.voices {
-        check(v.kokoroStandIn == (v.gender == "Male" ? "am_michael" : "af_heart"), "\(v.name): stand-in keeps the speaker's sex")
-    }
+    check(PocketTTS.voices.allSatisfy { $0.model == PocketTTS.english && $0.language == "en" && !$0.followsText },
+          "the six English voices speak the English model and never follow the text")
     check(PocketTTS.voice(named: "alba")?.personaKey == nil, "Alba: accent undocumented → no persona")
     check(PocketTTS.voice(named: "vera")?.personaKey == "b", "Vera: VCTK p229, Southern England → British")
     for n in ["heart", "jane", "eve", "michael"] { check(PocketTTS.voice(named: n)?.personaKey == "a", "\(n): American") }
@@ -37,10 +36,94 @@ func pocketFailures() -> [String] {
     check(PocketTTS.voice(forID: "pocket:nobody") == nil, "forID: unknown name")
     check(PocketTTS.voice(forID: "af_heart") == nil, "forID: Kokoro id")
     check(PocketTTS.isPocketID("pocket:nobody") && !PocketTTS.isPocketID("af_heart"), "isPocketID")
-    for f in [PocketTTS.weights, PocketTTS.tokenizer] {
+    for f in [PocketTTS.english.weights, PocketTTS.english.tokenizer] {
         check(f.url?.path.contains("/languages/english/") == true, "\(f.name): 100M English model path")
     }
-    check(PocketTTS.weights.bytes == 219_029_196, "weights size (verified download 2026-10-29)")
+    check(PocketTTS.english.weights.bytes == 219_029_196, "weights size (verified download 2026-10-29)")
+    // English's files stay where 2.0.9 put them, so an installed model is never fetched again.
+    check(PocketTTS.english.weights.name == "model.safetensors" && PocketTTS.english.tokenizer.name == "tokenizer.json"
+          && PocketTTS.english.configName == "english.yaml" && PocketTTS.voice(named: "jane")?.file.name == "voices/jane.safetensors",
+          "English file names unchanged since 2.0.9")
+
+    // MARK: the six other languages (owner, 3 Nov 2026: Pocket TTS is the only engine; Estia's
+    // jane in each, pins from local-assistant 71019c6d, sizes and hashes re-verified 3 Nov)
+
+    check(PocketTTS.languages == ["en", "es", "it", "pt", "nl", "de", "fr"], "Pocket speaks English plus six languages")
+    check(PocketTTS.languageModels.map(\.name) == ["spanish", "italian", "portuguese", "dutch", "german", "french"],
+          "the six models, by the release's names")
+    check(PocketTTS.languageModels.map(\.language) == ["es", "it", "pt", "nl", "de", "fr"], "the six models' codes")
+    check(PocketTTS.models.first == PocketTTS.english && PocketTTS.models.count == 7, "models: English first, then the six")
+    let pins: [String: (weights: String, tokenizer: String, tokenizerBytes: Int, jane: String, gain: Double)] = [
+        "spanish": ("c4988ff376692f2ab1e85b17350755b08f16e49c0b5f0de8b271efa9abd71de7",
+                    "9ade09bbdc64ab2b59952b90773fa0890b780ece4fd5aef0d36a00c6ad5f0531", 246_610,
+                    "a1f1c36c155e84da0bce58d635128059413e618324d47f9679aa012d8bdeb9a0", -1.0),
+        "italian": ("16365c43eaabee9b222cd414d6a48f0976b4800a21fe5d55253f645eff7eeb1f",
+                    "4bc1c0d4d54f9480183e94c94cfabf74fd89b0912537d4ef607d1982c4a381ec", 246_586,
+                    "b9787a3a8e3d3e608c493bd24ec2880fe65717807f938a8c1565c126590acdc4", -3.5),
+        "portuguese": ("28e20f32515ba8bd0eaec69671f11f8921414fcdc375aa072fa09f46cc1057c5",
+                       "b33e269f7f042a763080d71ba087d74d2f6759674b238a723c028e436b1a25ab", 247_014,
+                       "161d4cc6b023d20207220d3687e42d41847c1f823956062646b0c9e22705805e", -1.0),
+        "dutch": ("59b5c3249ab05e8b5fcb0a296e9b0cb0c0a20da5e1fd28c04bb90b2175612aeb",
+                  "e6f610b98c427641b4ab0e1024dca7843e3d6b620871a14b204932e42c5a1736", 245_206,
+                  "36816d4767fe69a67eeb4d9778c71eea272f34d99d63c2af8c47cf772339b5c1", -4.5),
+        "german": ("9fe42605604832349e3f495177bde56b77ae8fee73b2ed4b63236092ccde7621",
+                   "2d77849811e3d1b6ae80e5b11b203f57e1847901104d8a0573b34f46f8dddb53", 245_966,
+                   "bd1bc91fd38a724b14f5c9cb4d67327f968568beb28d72fe7bb81f0fba75b685", -4.5),
+        "french": ("56366cfed6c25bfcd3bf4c61e66e06efaf52e78a5d06e1dcade1c588495bc699",
+                   "6211acffe9cb95172f71f0051f18e26ea305b2b32ea00b331ee976551c70887f", 246_403,
+                   "1482685d8a1a22a7294df650f61293bab353445710e26a60ae057cbf4ad85221", -3.5),
+    ]
+    let weightsRevision = "1e08e6a23401048648a9fdcfde2f89348215c2a7"
+    for model in PocketTTS.languageModels {
+        guard let pin = pins[model.name] else { failures.append("Pocket: no expected pins for \(model.name)"); continue }
+        check(model.weights.sha256 == pin.weights && model.weights.bytes == 219_029_196, "\(model.name): weights pin")
+        check(model.weights.name == "\(model.name)/model.safetensors", "\(model.name): weights in its own folder")
+        check(model.weights.url?.path == "/kyutai/pocket-tts-without-voice-cloning/resolve/\(weightsRevision)/languages/\(model.name)/model.safetensors",
+              "\(model.name): weights from the non-gated repo at the release's revision")
+        check(model.tokenizer.sha256 == pin.tokenizer && model.tokenizer.bytes == pin.tokenizerBytes, "\(model.name): tokenizer pin")
+        check(model.tokenizer.name == "\(model.name)/tokenizer.json", "\(model.name): tokenizer in its own folder")
+        let tokenizerRevision = model.name == "french" ? "8843db76457a91db32077edf8dfcd1c0e3e755fd" : "4e1e0a3e611c51c0b4ed8174fc10f32a54644303"
+        check(model.tokenizer.url?.path == "/kyutai/pocket-tts-without-voice-cloning/resolve/\(tokenizerRevision)/languages/\(model.name)/tokenizer.json",
+              "\(model.name): tokenizer at the revision the program names")
+        check(model.configName == "\(model.name).yaml", "\(model.name): config name")
+        let config = model.configText(weights: "/P/\(model.name)/model.safetensors", tokenizer: "/P/\(model.name)/tokenizer.json")
+        check(config.hasPrefix("weights_path: '/P/\(model.name)/model.safetensors'"), "\(model.name): config names the checked weights")
+        check(config.contains("tokenizer_path: '/P/\(model.name)/tokenizer.json'"), "\(model.name): config names the checked tokenizer")
+        check(config.contains("sample_rate: 24000") && config.contains("replace_characters:")
+              && !config.contains("{weights}") && !config.contains("{tokenizer}") && !config.contains("hf://"),
+              "\(model.name): config filled, local files only")
+        guard let jane = PocketTTS.voice(named: "jane", language: model.language) else {
+            failures.append("Pocket: no jane in \(model.name)"); continue
+        }
+        check(jane.model == model && jane.language == model.language && jane.followsText, "\(model.name): jane speaks its model and follows the text")
+        check(jane.id == "pocket:\(model.language):jane", "\(model.name): jane's id")
+        check(jane.file.sha256 == pin.jane && jane.file.bytes == 7_325_496 && !jane.bundled, "\(model.name): jane's pin")
+        check(jane.file.name == "\(model.name)/voices/jane.safetensors", "\(model.name): jane in the model's folder")
+        check(jane.file.url?.path == "/kyutai/pocket-tts-without-voice-cloning/resolve/\(weightsRevision)/languages/\(model.name)/embeddings/jane.safetensors",
+              "\(model.name): jane at the weights' revision")
+        check(jane.gainDB == pin.gain, "\(model.name): jane's measured gain (Estia)")
+        check(jane.gender == "Female" && jane.personaKey == nil, "\(model.name): jane is female and carries no persona key")
+    }
+    check(PocketTTS.languageVoices.count == 6 && PocketTTS.languageVoices.allSatisfy { $0.name == PocketTTS.languageVoiceName },
+          "one voice per language: jane (owner, Estia 25 Oct)")
+    check(PocketTTS.allVoices.count == 12, "12 voices: six English, jane in six languages")
+    check(PocketTTS.model(language: "de")?.name == "german" && PocketTTS.model(language: "en") == PocketTTS.english
+          && PocketTTS.model(language: "pl") == nil && PocketTTS.model(language: "ja") == nil, "model(language:): Pocket's seven, nothing else")
+    // German and French drop semicolons; French turns a colon into a comma (the release's own configs).
+    let german = PocketTTS.model(language: "de")!.configText(weights: "/w", tokenizer: "/t")
+    let french = PocketTTS.model(language: "fr")!.configText(weights: "/w", tokenizer: "/t")
+    let spanish = PocketTTS.model(language: "es")!.configText(weights: "/w", tokenizer: "/t")
+    check(german.contains("remove_semicolons: true") && french.contains("remove_semicolons: true")
+          && !spanish.contains("remove_semicolons"), "config heads: semicolons")
+    check(french.contains("':': ','") && spanish.contains("'¿': ''"), "config heads: language characters")
+    // Ids: the language rides inside (pocket:<code>:<name>), English keeps its 2.0.9 shape.
+    check(PocketTTS.voice(forID: "pocket:de:jane")?.language == "de", "forID: language voice")
+    check(PocketTTS.voice(forID: " POCKET:DE:Jane ")?.id == "pocket:de:jane", "forID: language voice, case + whitespace")
+    check(PocketTTS.voice(forID: "pocket:en:heart")?.id == "pocket:heart", "forID: an explicit en is English")
+    check(PocketTTS.voice(forID: "pocket:pl:jane") == nil, "forID: no Polish model")
+    check(PocketTTS.voice(forID: "pocket:de:heart") == nil, "forID: no German Heart")
+    check(PocketTTS.voice(forID: "pocket:de") == nil && PocketTTS.voice(forID: "pocket:de:jane:x") == nil, "forID: malformed")
+    check(PocketTTS.voice(named: "jane", language: "en")?.id == "pocket:jane", "named+language: English jane")
 
     // MARK: text pass — each rule is a measured misreading (see PocketText)
 
@@ -90,6 +173,17 @@ func pocketFailures() -> [String] {
     said("Check the TODO list and two TODOs.", "Check the to-do list and two to-dos.", "TODO: was \"total\"")
     said("Line one.\nLine two.", "Line one. Line two.", "one line")
     said("It\u{2019}s done.", "It's done.", "plain apostrophe")
+
+    // The six other languages: no English rewrite ("dollars", "o'clock" are English words), only one
+    // line and the pause guard; English through the language entry point is the English pass.
+    for (text, language) in [("Es kostet $5.99 um 2:00 PM.", "de"), ("Páginas 10-20.", "es"), ("C'est l'heure.", "fr")] {
+        let got = PocketText.spoken(text, language: language)
+        if got != text { failures.append("PocketText [\(language) untouched]: \(text.debugDescription) → \(got.debugDescription)") }
+    }
+    check(PocketText.spoken("Eins.\nZwei.", language: "de") == "Eins. Zwei.", "language text: one line")
+    check(PocketText.spoken("It costs $5.99.", language: "en") == PocketText.spoken("It costs $5.99."), "language text: en is the English pass")
+    let langLong = Array(repeating: "die Tests und die Dokumente", count: 20).joined(separator: " ") + "."
+    check(PocketText.spoken(langLong, language: "de").contains(","), "language text: pause guard")
 
     // Pause guard: ordinary text byte for byte; only an over-long comma-less stretch is cut.
     let ordinary = "I checked the build, the tests and the release notes, and everything is ready to ship."
@@ -161,7 +255,7 @@ func pocketFailures() -> [String] {
     check(env == ["PATH": "/usr/bin:/bin", "HOME": "/P", "RAYON_NUM_THREADS": "2", "HF_HUB_OFFLINE": "1"], "env: exactly these")
     check(PocketTTS.runSeconds(for: "") == 2 && abs(PocketTTS.runSeconds(for: String(repeating: "x", count: 1500)) - 17) < 0.001,
           "run budget: 2 s + 10 ms/char")
-    let config = PocketTTS.configText(weights: "/P/model.safetensors", tokenizer: "/P/it's/tokenizer.json")
+    let config = PocketTTS.english.configText(weights: "/P/model.safetensors", tokenizer: "/P/it's/tokenizer.json")
     check(config.contains("weights_path: '/P/model.safetensors'"), "config: weights path quoted")
     check(config.contains("tokenizer_path: '/P/it''s/tokenizer.json'"), "config: quote doubled")
     check(config.contains("sample_rate: 24000") && !config.contains("{weights}") && !config.contains("{tokenizer}"), "config: filled")

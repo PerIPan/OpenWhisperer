@@ -1,5 +1,11 @@
 # Multilingual TTS via Supertonic-3 (speak languages Kokoro can't)
 
+> **Superseded, owner decision 2026-11-03:** Kokoro and Supertonic-3 are removed from Open
+> Whisperer and Estia (Supertonic's upstream was archived in Sept 2026, "Development and support
+> have ended"); Pocket TTS is the only engine, and nothing replaces them — a line Pocket can't
+> say is not spoken, and a language Pocket has no model for gets no voice. The "don't
+> re-litigate" measurements below are kept as history. See AGENTS.md, TTS.
+
 > **Status: implemented, shipped in 2.0.0.** Supersedes the Piper proposal in PR #32, which was
 > never merged. The engine decision was settled by measurement, not preference — see
 > [Engine selection](#engine-selection).

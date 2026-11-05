@@ -2,20 +2,30 @@ import Foundation
 import NaturalLanguage
 import OpenWhispererKit
 
-/// On-device language identification for the text `speak` hands Supertonic, so the engine can
-/// follow the language the model wrote rather than the one fused into the voice id. Apple's
-/// `NLLanguageRecognizer` — no model download, no network. The decision (thresholds, code
-/// normalization, "does Supertonic speak it") is `TTSLanguageFollow` in Kit, where it is tested.
+/// On-device language identification for the text `speak` hands Pocket TTS. Apple's
+/// `NLLanguageRecognizer` — no model download, no network. The decisions (thresholds, codes,
+/// silence, following) are `TTSLanguageFollow` / `TTSVoiceRouter.speaker` in Kit, where they are
+/// tested; this only produces the two guesses they take.
 enum TextLanguageDetector {
-    /// Constrain the recognizer to what Supertonic can actually speak: fewer candidates means
-    /// fewer confusions between close languages, and a language it can't use is no use to us.
-    private static let constraints: [NLLanguage] =
-        TTSVoiceRouter.supertonicLanguages.sorted().map { NLLanguage(rawValue: $0) }
-
-    /// The recognizer's top hypothesis for `text`, or nil when it has none.
+    /// The recognizer's top hypothesis with **no** language constraints, or nil when it has none.
+    /// What decides whether a line is spoken at all (owner, 3 Nov 2026: a language Pocket has no
+    /// model for gets no voice) — a recognizer limited to Pocket's seven would force a wrong
+    /// guess instead (measured: Czech → Spanish at 0.97, Swedish → German at 0.92).
     static func guess(for text: String) -> TTSLanguageFollow.Guess? {
+        top(text, constraints: [])
+    }
+
+    /// The top hypothesis among Pocket's seven languages only: fewer candidates, fewer confusions
+    /// between close languages. Used only to choose among them, for a six-language voice.
+    static func pocketGuess(for text: String) -> TTSLanguageFollow.Guess? {
+        top(text, constraints: pocketLanguages)
+    }
+
+    private static let pocketLanguages: [NLLanguage] = PocketTTS.languages.map { NLLanguage(rawValue: $0) }
+
+    private static func top(_ text: String, constraints: [NLLanguage]) -> TTSLanguageFollow.Guess? {
         let recognizer = NLLanguageRecognizer()
-        recognizer.languageConstraints = constraints
+        if !constraints.isEmpty { recognizer.languageConstraints = constraints }
         recognizer.processString(text)
         guard let (language, confidence) = recognizer.languageHypotheses(withMaximum: 1).first else {
             return nil

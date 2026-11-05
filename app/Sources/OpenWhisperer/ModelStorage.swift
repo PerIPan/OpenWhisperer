@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 /// On-disk locations of everything OpenWhisperer downloads or compiles, with helpers to
 /// total their size and wipe them — backing the "Delete models" maintenance button in
@@ -10,12 +11,36 @@ enum ModelStorage {
         let url: URL
     }
 
+    /// Where the removed Kokoro and Supertonic-3 engines (owner, 3 Nov 2026) kept their files:
+    /// three folders inside FluidAudio's shared cache (`OldVoiceFiles`, Kit — the whole cache is
+    /// never touched, other apps keep models there). Not deleted automatically: Settings → Advanced
+    /// offers "Remove old voice files…" while they exist (it lists them and asks first), "Delete
+    /// models" includes them, and Diagnostics says they are there. Same treatment the Parakeet
+    /// orphan got in 2026-07.
+    static var removedEngineLocations: [Location] {
+        OldVoiceFiles.folders(home: FileManager.default.homeDirectoryForCurrentUser)
+            .map { Location(name: $0.name, url: $0.url) }
+    }
+
+    /// Bytes the removed engines' folders still take; 0 when they are gone.
+    static func removedEnginesSize() -> Int64 {
+        OldVoiceFiles.size(home: FileManager.default.homeDirectoryForCurrentUser)
+    }
+
+    /// Remove only those folders (and FluidAudio's above them, if that left them empty). Asked for
+    /// in Settings → Advanced, never on its own.
+    static func deleteRemovedEngines() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        OldVoiceFiles.remove(home: home)
+        NSLog("ModelStorage: removed the Kokoro and Supertonic-3 files from \(OldVoiceFiles.modelsFolder(home: home).path), as asked in Settings")
+    }
+
     /// The caches OpenWhisperer populates: the Whisper STT model (WhisperKit's HF hub
-    /// under Application Support), the Kokoro TTS models + lexicon (FluidAudio, in
-    /// ~/.cache), and the compiled CoreML/ANE bytecode. The Parakeet path is an orphan
-    /// of the engine it replaced (2026-07-30) and the Documents path a legacy Whisper
-    /// location — both listed so "Delete models" reclaims them; empty locations are
-    /// hidden from the breakdown.
+    /// under Application Support), Pocket TTS's models and voices, and the compiled
+    /// CoreML/ANE bytecode. The Kokoro/Supertonic-3 and Parakeet paths are orphans of
+    /// removed engines and the Documents path a legacy Whisper location — all listed so
+    /// "Delete models" reclaims them (it lists each and asks first); empty locations are hidden
+    /// from the breakdown.
     static var locations: [Location] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return [
@@ -26,18 +51,17 @@ enum ModelStorage {
                 name: "Whisper STT model",
                 url: Paths.whisperHubBase),
             Location(
-                // The model and any stock voices fetched; Heart and the program are in the app.
-                name: "Pocket TTS model",
+                // The models (English, and any of the six other languages used) and any stock
+                // voices fetched; Heart and the program are in the app.
+                name: "Pocket TTS models",
                 url: Paths.pocketFolder),
-            Location(
-                name: "Kokoro TTS models",
-                url: home.appendingPathComponent(".cache/fluidaudio")),
+        ] + removedEngineLocations + [
             Location(
                 name: "Whisper STT model (legacy location)",
                 url: home.appendingPathComponent("Documents/huggingface/models/argmaxinc/whisperkit-coreml")),
             Location(
                 name: "Parakeet STT models (removed engine)",
-                url: home.appendingPathComponent("Library/Application Support/FluidAudio/Models")),
+                url: parakeetFolder),
             Location(
                 // `swift run` builds cache under the executable name...
                 name: "Compiled model cache",
@@ -76,20 +100,7 @@ enum ModelStorage {
 
     /// Recursive on-disk (allocated) size of a file or directory; 0 when missing.
     static func size(of url: URL) -> Int64 {
-        let fm = FileManager.default
-        var isDir: ObjCBool = false
-        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return 0 }
-        let key: Set<URLResourceKey> = [.totalFileAllocatedSizeKey]
-        if !isDir.boolValue {
-            return Int64((try? url.resourceValues(forKeys: key))?.totalFileAllocatedSize ?? 0)
-        }
-        var total: Int64 = 0
-        if let en = fm.enumerator(at: url, includingPropertiesForKeys: Array(key)) {
-            for case let f as URL in en {
-                total += Int64((try? f.resourceValues(forKeys: key))?.totalFileAllocatedSize ?? 0)
-            }
-        }
-        return total
+        OldVoiceFiles.allocatedSize(of: url)
     }
 
     static func format(_ bytes: Int64) -> String {
@@ -114,13 +125,30 @@ enum ModelStorage {
     static func confirmationMessage() -> String {
         let (lines, total) = breakdown()
         guard total > 0 else { return "No downloaded models were found — nothing to delete." }
-        return "Frees \(format(total)):\n\n" + lines.joined(separator: "\n")
-            + "\n\nThe models re-download automatically the next time you dictate or use speech."
+        return OldVoiceFiles.deleteModelsMessage(lines: lines, freed: format(total), removedEngines: removedEnginesOnDisk())
+    }
+
+    /// The reverted Parakeet engine's models (FluidAudio's, in Application Support).
+    static var parakeetFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/FluidAudio/Models")
+    }
+
+    /// The removed engines whose files are still on disk, as the confirmation names them.
+    static func removedEnginesOnDisk() -> [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let models = OldVoiceFiles.modelsFolder(home: home)
+        let kokoro = size(of: models.appendingPathComponent("kokoro-82m-coreml")) + size(of: models.appendingPathComponent("kokoro"))
+        return [("Kokoro", kokoro), ("Supertonic-3", size(of: models.appendingPathComponent("supertonic-3"))),
+                ("Parakeet", size(of: parakeetFolder))]
+            .filter { $0.1 > 0 }.map(\.0)
     }
 
     /// Best-effort wipe of every location. Missing paths are ignored.
     static func deleteAll() {
         let fm = FileManager.default
         for loc in locations { try? fm.removeItem(at: loc.url) }
+        // The removed engines' folders are gone by now; this also takes FluidAudio's parent
+        // folders, but only if that left them empty (another app's models keep them).
+        OldVoiceFiles.remove(home: fm.homeDirectoryForCurrentUser)
     }
 }

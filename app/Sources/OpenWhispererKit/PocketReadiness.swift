@@ -1,0 +1,133 @@
+import Foundation
+
+/// Where one Pocket TTS model (one language) stands. `PocketSpeaker` (app) publishes it; Settings,
+/// Diagnostics and the `speak` tool read it.
+///
+/// Why it exists: before 3 Nov 2026 Kokoro's load gated the server's "Running" and the "Loading the
+/// voice model…" banner. With Pocket alone (owner: no other voice stands in), a model that isn't
+/// ready means every reply is silent — first launch (219 MB), a six-language voice (another
+/// 219 MB), a download a firewall blocks — and nothing showed it, while `speak` still answered
+/// "Speaking.".
+public enum PocketModelState: Sendable, Equatable {
+    /// Not asked for yet: a six-language model before its voice is chosen or a line is written in it.
+    case notStarted
+    /// Being fetched: bytes so far of the model's total (weights and tokenizer).
+    case downloading(received: Int64, total: Int64)
+    /// On disk; its sha256 is being checked.
+    case checking
+    case ready
+    /// The last fetch or check failed. `retryAt`: when a line may start the next try (nil, or
+    /// past: the next line does).
+    case failed(reason: String, retryAt: Date?)
+    /// Three lines in a row failed to run; nothing is said in this model until then.
+    case resting(until: Date)
+    /// Can never speak in this process: no bundled program (`swift run`), or the app bundle's code
+    /// seal doesn't hold.
+    case unavailable(reason: String)
+
+    public var isReady: Bool { self == .ready }
+
+    /// The state as of `now`: a rest that is over is ready again — the model is loaded, and the next
+    /// line runs. Every other state stands until something changes it.
+    public func asOf(_ now: Date) -> PocketModelState {
+        if case .resting(let until) = self, until <= now { return .ready }
+        return self
+    }
+
+    /// On its way to ready without anything wrong: not started, downloading, checking.
+    public var isWorking: Bool {
+        switch self {
+        case .notStarted, .downloading, .checking: return true
+        default: return false
+        }
+    }
+
+    /// Something is wrong: failed, resting, unavailable.
+    public var isProblem: Bool {
+        switch self {
+        case .failed, .resting, .unavailable: return true
+        default: return false
+        }
+    }
+}
+
+/// The words for a `PocketModelState`: one status line for Settings and Diagnostics, and what the
+/// `speak` tool (and `/v1/audio/play`) answer when a reply can't be spoken now — in the muted
+/// message's shape ("Not spoken: …. Do not retry; reply in text only."), so the model neither
+/// retries nor claims it spoke.
+public enum PocketReadiness {
+    /// "English", or the picker's name for one of the six ("German").
+    public static func languageName(_ code: String) -> String {
+        code == PocketTTS.english.language ? "English" : (TTSVoiceRegistry.languageNames[code] ?? code)
+    }
+
+    /// The model's download size, weights and tokenizer.
+    public static func totalBytes(_ model: PocketModel) -> Int64 {
+        Int64(model.weights.bytes + model.tokenizer.bytes)
+    }
+
+    /// "German voice model: downloading, 120 of 219 MB".
+    public static func statusLine(for model: PocketModel, state: PocketModelState, now: Date) -> String {
+        let subject = "\(languageName(model.language)) voice model"
+        switch state {
+        case .notStarted:
+            return "\(subject): not loaded yet"
+        case .downloading(let received, let total):
+            return "\(subject): downloading, \(megabytes(min(received, total))) of \(megabytes(total)) MB"
+        case .checking:
+            return "\(subject): checking its files"
+        case .ready:
+            return "\(subject): ready"
+        case .failed(let reason, let retryAt):
+            return "\(subject): failed (\(reason)); trying again \(when(retryAt, now: now))"
+        case .resting(let until):
+            return "\(subject): paused after failed lines; trying again \(when(until, now: now))"
+        case .unavailable(let reason):
+            return "\(subject): can't run (\(reason))"
+        }
+    }
+
+    /// What `speak` answers for a reply in `model`'s language while it is in `state`; nil when the
+    /// model is ready and the reply is spoken.
+    public static func notSpokenMessage(for model: PocketModel, state: PocketModelState, now: Date) -> String? {
+        let voice = "the \(languageName(model.language)) voice"
+        let why: String
+        switch state {
+        case .ready:
+            return nil
+        case .notStarted:
+            why = "\(voice) is not loaded yet; loading has started"
+        case .downloading(let received, let total):
+            why = "\(voice) is still downloading (\(megabytes(min(received, total))) of \(megabytes(total)) MB)"
+        case .checking:
+            why = "\(voice) is still loading (checking its files)"
+        case .failed(let reason, _):
+            why = "\(voice) could not be loaded (\(reason))"
+        case .resting(let until):
+            guard until > now else { return nil }   // over: the next line runs again
+            why = "the voice failed several lines in a row and is paused, trying again \(when(until, now: now))"
+        case .unavailable(let reason):
+            why = "Open Whisperer's voice can't run here (\(reason))"
+        }
+        return "Not spoken: \(why). Do not retry; reply in text only."
+    }
+
+    /// What `speak` answers for a reply in a language Pocket TTS has no model for (owner, 3 Nov
+    /// 2026: those languages get no voice).
+    public static var noLanguageMessage: String {
+        let names = PocketTTS.languages.map(languageName)
+        let list = names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
+        return "Not spoken: Open Whisperer has no voice for this language; only \(list) are spoken. "
+            + "Do not retry; reply in text only."
+    }
+
+    /// Bytes in decimal megabytes, rounded.
+    static func megabytes(_ bytes: Int64) -> Int { Int((Double(max(0, bytes)) / 1_000_000).rounded()) }
+
+    /// "in 5 min", "in under a minute", "with the next reply" (no time, or already past).
+    static func when(_ date: Date?, now: Date) -> String {
+        guard let date, date > now else { return "with the next reply" }
+        let seconds = date.timeIntervalSince(now)
+        return seconds < 60 ? "in under a minute" : "in \(Int((seconds / 60).rounded())) min"
+    }
+}

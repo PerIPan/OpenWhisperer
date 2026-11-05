@@ -278,6 +278,19 @@ enum ConfigManager {
         }
     }
 
+    /// At launch: replace an installed Pi extension that differs from the bundled one — an upgrade
+    /// otherwise leaves Pi on the old app's copy (`PiExtensionCopy`). Through `applyToPi`, Connect's
+    /// own idempotent path. A symlinked install (a developer pointing Pi at a checkout) is left alone.
+    /// Pi loads the new copy on its next start or `/reload`.
+    static func refreshPiExtensionIfStale() {
+        let dest = Paths.piExtensionDest
+        if (try? FileManager.default.destinationOfSymbolicLink(atPath: dest.path)) != nil { return }
+        guard PiExtensionCopy.isStale(installed: try? Data(contentsOf: dest),
+                                      bundled: try? Data(contentsOf: Paths.piExtensionSource)) else { return }
+        let result = applyToPi()
+        NSLog("Pi extension: installed copy was older than this app's; \(result.success ? "replaced" : "not replaced: \(result.message)")")
+    }
+
     static func checkPiConfigured() -> Bool {
         FileManager.default.fileExists(atPath: Paths.piExtensionDest.path)
     }
@@ -571,6 +584,26 @@ enum ConfigManager {
         try? fm.moveItem(at: Paths.legacyVoiceDetail, to: Paths.ttsStyle)
     }
 
+    /// Owner, 3 Nov 2026: Kokoro and Supertonic-3 are removed; Pocket TTS is the only engine. A
+    /// stored `tts_voice` naming one of their voices moves to the closest Pocket voice
+    /// (`VoiceMigration.pocketID(forLegacy:)`: one of Pocket's six other languages → its jane,
+    /// otherwise female → Heart, male → Michael), once — the usual old-state check: afterwards the
+    /// file names a Pocket voice, and no Kokoro or Supertonic voice can be chosen again. Said once
+    /// in the log, and kept for Diagnostics (`Paths.voiceMovedNote`).
+    ///
+    /// Replaces 2.0.9's `migrateAfHeartToPocketHeart` (af_heart → Heart, marker
+    /// `.migrated-pocket-heart`), which this covers. Per-project `OW_TTS_VOICE` overrides are not
+    /// rewritten — they live in each repository's own settings — but are mapped the same way
+    /// wherever a voice is read (`TTSVoiceRouter`).
+    static func migrateVoiceToPocket() {
+        guard let current = try? String(contentsOf: Paths.ttsVoice, encoding: .utf8),
+              let moved = VoiceMigration.pocketID(forLegacy: current) else { return }
+        let old = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        try? moved.write(to: Paths.ttsVoice, atomically: true, encoding: .utf8)
+        try? "\(old) → \(moved)".write(to: Paths.voiceMovedNote, atomically: true, encoding: .utf8)
+        NSLog("Voice moved from \(old) to \(moved): Kokoro and Supertonic-3 were removed (3 Nov 2026); Pocket TTS is the only engine")
+    }
+
     /// One-shot: make English the stored dictation language when nothing is stored.
     ///
     /// Auto-detect used to be the implicit default (a missing `stt_language` file leaves
@@ -582,22 +615,6 @@ enum ConfigManager {
     /// Writing the file rather than defaulting in the reader keeps Settings honest — the
     /// picker shows the language actually in force instead of an invisible fallback. A
     /// stored value of any kind, `auto` included, is left alone.
-    /// 2.0.9: move af_heart to Heart on Pocket TTS (`VoiceMigration.pocketHeart`), once. A marker
-    /// rather than the usual "old state present" check, because af_heart is also a choice someone
-    /// can make again afterwards ("Heart (Kokoro)") — that must stick. Per-project `OW_TTS_VOICE`
-    /// overrides are left alone: they are written by hand, per repository, on purpose.
-    static func migrateAfHeartToPocketHeart() {
-        let marker = Paths.appSupport.appendingPathComponent(".migrated-pocket-heart")
-        guard !FileManager.default.fileExists(atPath: marker.path) else { return }
-        Paths.ensureDirectories()
-        let current = try? String(contentsOf: Paths.ttsVoice, encoding: .utf8)
-        if let moved = VoiceMigration.pocketHeart(current: current) {
-            try? moved.write(to: Paths.ttsVoice, atomically: true, encoding: .utf8)
-            NSLog("Voice moved from af_heart to \(moved) (2.0.9)")
-        }
-        try? "".write(to: marker, atomically: true, encoding: .utf8)
-    }
-
     static func migrateDefaultSTTLanguage() {
         let stored = try? String(contentsOf: Paths.sttLanguage, encoding: .utf8)
         guard let language = STTLanguages.defaultedLanguage(existing: stored) else { return }

@@ -30,9 +30,9 @@ enum Paths {
     // server_expanded) died with the pop-over — the tabbed Settings window has no
     // collapsible cards. Removed 2026-07-20.
 
-    /// Where the app downloads the Whisper (WhisperKit) model. (Kokoro's models live
-    /// in ~/.cache/fluidaudio — upstream pins the shared G2P/lexicon assets there, so
-    /// they can't be cleanly relocated.)
+    /// Where the app downloads its models: Whisper (WhisperKit) and Pocket TTS. (The removed
+    /// Kokoro and Supertonic-3 engines kept theirs in ~/.cache/fluidaudio/Models — see
+    /// `ModelStorage.removedEngineLocations`.)
     static let modelsDir = appSupport.appendingPathComponent("models")
     /// WhisperKit's HuggingFace hub root. Kept under Application Support rather than
     /// the user's (often iCloud-synced) ~/Documents, mirroring the legacy
@@ -117,8 +117,11 @@ enum Paths {
     /// TTS volume file (tts-hook.sh reads volume level from this)
     static let ttsVolume = appSupport.appendingPathComponent("tts_volume")
 
-    /// TTS speed file
-    static let ttsSpeed = appSupport.appendingPathComponent("tts_speed")
+    // `tts_speed` (the Speed slider) is no longer read: Pocket TTS, the only engine since
+    // 3 Nov 2026, has no speed control. An existing file is left where it is (a few bytes).
+
+    /// What `ConfigManager.migrateVoiceToPocket()` moved, for Diagnostics: "<old> → <new>".
+    static let voiceMovedNote = appSupport.appendingPathComponent(".voice-moved-to-pocket")
 
     /// Legacy (pre menubar-history): the overlay resize grip's persisted line count.
     /// Kept only so `ConfigManager.removeLegacyOverlayLines()` can delete stale files.

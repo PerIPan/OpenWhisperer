@@ -11,34 +11,25 @@ enum SettingsData {
 
     // MARK: - Voice (TTS)
 
-    /// Voice picker sections: Kokoro's nine language groups, then the 24 Supertonic
-    /// languages Kokoro can't speak. Rows are self-describing because the picker is
+    /// Voice picker sections: Pocket TTS's three English accent groups, then jane in each of its
+    /// six other languages (owner, 3 Nov 2026: the only engine; no engine word in the titles,
+    /// as there is nothing to tell apart). Rows are self-describing because the picker is
     /// searchable — under a query, section headers scroll out of view.
     static var voiceSections: [OWPickerSection] {
         TTSVoiceRegistry.groups.map { group in
-            let isSupertonic = group.voices.allSatisfy { TTSVoiceRouter.isSupertonic($0.id) }
-            // The engine word only when one engine speaks the whole group. Since 2.0.9 the English
-            // groups mix Pocket voices (first) with Kokoro's, and calling them "Kokoro" put the
-            // default voice under the wrong engine (review, 2026-10-29).
-            let engines = Set(group.voices.map { TTSVoiceRouter.route($0.id).engine })
-            let engineWord: String? = engines.count == 1
-                ? [.pocket: "Pocket TTS", .kokoro: "Kokoro", .supertonic: "Supertonic"][engines.first!] : nil
+            let isLanguage = group.voices.allSatisfy { TTSVoiceRouter.route($0.id).language != nil }
             let unplaced = group.voices.allSatisfy { PocketTTS.voice(forID: $0.id).map { $0.personaKey == nil } ?? false }
             return OWPickerSection(
                 id: group.name,
-                title: engineWord.map { "\(group.name) · \($0)" } ?? group.name,
-                // Each engine's groups need a different thing explained.
-                //
-                // Supertonic: F1/M1 read as accents or quality grades unless told otherwise
-                // (settled in the 2.0.0 design, and only ever lived in that doc until now).
-                //
-                // Kokoro: the group carries a persona that shapes every spoken reply, so the
-                // header says which one — letting you compare personas before committing to
-                // a voice, rather than reading about the one already chosen. Keyed off the
-                // group's first voice: persona is per-language, and `VoicePersonaChecks`
-                // asserts every voice in a group agrees rather than trusting it.
-                caption: isSupertonic
-                    ? "Speaker styles, not regional accents."
+                title: group.name,
+                // An English group carries a persona that shapes every spoken reply, so the
+                // header says which one — letting you compare personas before committing to a
+                // voice, rather than reading about the one already chosen. Keyed off the group's
+                // first voice; `VoicePersonaChecks` asserts every voice in a group agrees rather
+                // than trusting it. A six-language group carries a reply language instead, and
+                // no caption (the voice's own caption says what the language does).
+                caption: isLanguage
+                    ? nil
                     : unplaced
                         ? "No persona: this speaker's accent isn't documented."
                         : group.voices.first.flatMap { VoicePersona.summary(for: $0.id) },
@@ -56,29 +47,29 @@ enum SettingsData {
     }
 
     /// Persona options for the selected voice. "Automatic" first, then the nine a voice can
-    /// select on its own — and the override-only personas *only* when a Supertonic voice is
-    /// active, since those exist precisely because Supertonic voices get none automatically.
-    /// Offering "Dutch" beside an American-English voice is a pairing nobody asked for.
+    /// select on its own — and the override-only personas *only* when a six-language voice is
+    /// active, since those voices get none automatically. Offering "Dutch" beside an
+    /// American-English voice is a pairing nobody asked for.
     static func personaOptions(for voiceID: String) -> [(id: String, label: String)] {
         var options: [(id: String, label: String)] = [
             (VoicePersona.automatic, automaticPersonaLabel(for: voiceID))
         ]
         options += VoicePersona.automaticPersonas.map { ($0.id, $0.name) }
-        if TTSVoiceRouter.isSupertonic(voiceID) {
+        if TTSVoiceRouter.route(voiceID).language != nil {
             options += VoicePersona.overrideOnlyPersonas.map { ($0.id, $0.name) }
         }
         return options
     }
 
     /// Names what "Automatic" resolves to, so the default is not a mystery — and says
-    /// plainly when it resolves to nothing, which is every Supertonic voice today (issue #39).
+    /// plainly when it resolves to nothing (Alba, and the six-language voices).
     private static func automaticPersonaLabel(for voiceID: String) -> String {
         if let persona = VoicePersona.forVoice(voiceID) { return "Automatic (\(persona.name))" }
         return "Automatic (none for this voice)"
     }
 
-    /// Fully-qualified label for the collapsed control — `Greek · F1 (Female)`. The bare
-    /// voice name is ambiguous once the menu is closed: `F1 (F)` named no language at all.
+    /// Fully-qualified label for the collapsed control — `German · Jane (Female)`. The bare
+    /// voice name is ambiguous once the menu is closed: jane speaks seven languages.
     static func voiceLabel(_ voiceID: String) -> String {
         for group in TTSVoiceRegistry.groups {
             if let voice = group.voices.first(where: { $0.id == voiceID }) {
@@ -91,11 +82,23 @@ enum SettingsData {
     /// The language a voice speaks, when that differs from the conversation's language and
     /// so changes what the model is told to write. Nil for English voices and unknowns.
     static func voiceLanguageName(_ voiceID: String) -> String? {
-        guard TTSVoiceRouter.isSupertonic(voiceID) else { return nil }
+        guard TTSVoiceRouter.route(voiceID).language != nil else { return nil }
         for group in TTSVoiceRegistry.groups where group.voices.contains(where: { $0.id == voiceID }) {
             return group.name
         }
         return nil
+    }
+
+    /// Pocket's other spoken languages, by the picker's names, as a sentence list: "English,
+    /// Spanish, Italian, Portuguese, Dutch or French" for German jane. A six-language voice follows
+    /// the text into these and no others (owner, 3 Nov 2026: Pocket TTS is the only engine).
+    static func otherSpokenLanguages(than language: String) -> String {
+        let names = ["English"] + TTSVoiceRegistry.groups
+            .filter { group in group.voices.allSatisfy { TTSVoiceRouter.route($0.id).language != nil } }
+            .map(\.name)
+        let others = names.filter { $0 != language }
+        guard let last = others.last else { return "" }
+        return others.count == 1 ? last : others.dropLast().joined(separator: ", ") + " or " + last
     }
 
     // MARK: - Dictate (STT)
@@ -201,7 +204,7 @@ enum SettingsData {
         ("Ghostty", "Ghostty (Terminal)"), ("CUSTOM", "Custom…"),
     ]
 
-    /// "1×", "1.15×" — trims trailing zeros so slider readouts stay tidy.
+    /// "1×", "1.15×" — trims trailing zeros so slider readouts (Volume) stay tidy.
     static func multiplierLabel(_ v: Double) -> String {
         var s = String(format: "%.2f", v)
         while s.contains(".") && (s.hasSuffix("0") || s.hasSuffix(".")) { s.removeLast() }

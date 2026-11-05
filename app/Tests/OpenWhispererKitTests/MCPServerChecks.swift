@@ -48,17 +48,27 @@ func mcpServerFailures() -> [String] {
         let props = schema?["properties"] as? [String: Any]
         if props?["text"] == nil { failures.append("tools/list: speak missing text property") }
         if props?["voice"] == nil { failures.append("tools/list: speak missing voice property") }
-        if props?["speed"] == nil { failures.append("tools/list: speak missing speed property") }
+        // Pocket TTS has no speed (3 Nov 2026: the only engine), so the tool offers none.
+        if props?["speed"] != nil { failures.append("tools/list: speak still offers speed, which nothing applies") }
+        // A model reading the schema must not be pointed at ids of removed engines.
+        let voiceDescription = (props?["voice"] as? [String: Any])?["description"] as? String ?? ""
+        for dead in ["Kokoro", "supertonic", "af_heart", "bf_emma"] where voiceDescription.contains(dead) {
+            failures.append("tools/list: speak.voice description still names \(dead)")
+        }
+        if !voiceDescription.contains("pocket:heart") || !voiceDescription.contains("pocket:de:jane") {
+            failures.append("tools/list: speak.voice description should show a Pocket id in each shape")
+        }
     } else {
         failures.append("tools/list: expected speak tool in .json outcome")
     }
 
-    // tools/call speak (text + voice + speed) → .speak side effect, all args passed through.
+    // tools/call speak (text + voice) → .speak side effect. A speed from an older hook or client is
+    // accepted and ignored; a Kokoro id from a per-project override passes as given — the router
+    // maps it to the closest Pocket voice where it is spoken.
     switch req(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello there","voice":"af_bella","speed":1.25}}}"#) {
-    case let .speak(response, text, voice, speed):
+    case let .speak(response, text, voice):
         if text != "hello there" { failures.append("tools/call: text not passed through") }
         if voice != "af_bella" { failures.append("tools/call: voice not passed through") }
-        if speed != 1.25 { failures.append("tools/call: speed not passed through") }
         if let r = decode(response)?["result"] as? [String: Any] {
             if (r["isError"] as? Bool) != false { failures.append("tools/call: isError should be false") }
             if ((r["content"] as? [[String: Any]])?.first?["type"] as? String) != "text" { failures.append("tools/call: content[0].type != \"text\"") }
@@ -77,9 +87,43 @@ func mcpServerFailures() -> [String] {
         if (r?["isError"] as? Bool) != false { failures.append("tools/call(muted): isError should be false") }
         let text = (r?["content"] as? [[String: Any]])?.first?["text"] as? String ?? ""
         if !text.contains("muted") { failures.append("tools/call(muted): result should say replies are muted, got \(text.debugDescription)") }
-    case .accepted:
+    case .accepted, .notSpoken:
         failures.append("tools/call(muted): expected a .json result")
     }
+
+    // Not ready (the voice's model downloading, failed, resting…) or a language with no voice:
+    // `speak` says so in the muted message's shape instead of "Speaking.", plays nothing, and hands
+    // the HTTP layer the voice and text (it starts the model's fetch). The app decides the message
+    // from the voice the call names (nil = the user's) and the text.
+    var asked: [(String?, String)] = []
+    let notReady = server.handle(
+        Data(#"{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"speak","arguments":{"text":"Hallo zusammen.","voice":"POCKET:de:jane"}}}"#.utf8),
+        notSpoken: { voice, text in asked.append((voice, text)); return "Not spoken: the German voice is still downloading. Do not retry; reply in text only." })
+    switch notReady {
+    case let .notSpoken(response, text, voice):
+        let r = decode(response)?["result"] as? [String: Any]
+        let said = (r?["content"] as? [[String: Any]])?.first?["text"] as? String ?? ""
+        if !said.hasPrefix("Not spoken: the German voice") { failures.append("tools/call(not ready): result should carry the app's message, got \(said.debugDescription)") }
+        if (r?["isError"] as? Bool) != false { failures.append("tools/call(not ready): isError should be false") }
+        if text != "Hallo zusammen." || voice != "pocket:de:jane" { failures.append("tools/call(not ready): text/voice not handed on (\(text), \(voice ?? "nil"))") }
+    default:
+        failures.append("tools/call(not ready): expected .notSpoken")
+    }
+    if asked.count != 1 || asked.first?.0 != "pocket:de:jane" || asked.first?.1 != "Hallo zusammen." {
+        failures.append("tools/call(not ready): notSpoken should be asked once with the validated voice and the text")
+    }
+    // Ready: notSpoken answers nil and the call speaks as before.
+    if case .speak = server.handle(Data(#"{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hi"}}}"#.utf8),
+                                   notSpoken: { _, _ in nil }) {} else {
+        failures.append("tools/call(ready): expected .speak")
+    }
+    // Muted wins over not ready, and the readiness isn't even asked.
+    var askedWhileMuted = false
+    if case .json = server.handle(Data(#"{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hi"}}}"#.utf8),
+                                  isMuted: true, notSpoken: { _, _ in askedWhileMuted = true; return "x" }) {} else {
+        failures.append("tools/call(muted, not ready): expected the muted .json result")
+    }
+    if askedWhileMuted { failures.append("tools/call(muted): readiness asked although muted") }
     // ...but only speak is muted: list_voices still answers.
     if case .speak = server.handle(Data(#"{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"list_voices","arguments":{}}}"#.utf8), isMuted: true) {
         failures.append("tools/call(muted list_voices): unexpected .speak")
@@ -89,35 +133,43 @@ func mcpServerFailures() -> [String] {
     if MCPServer.validVoiceID("pocket:Heart") != "pocket:heart" { failures.append("validVoiceID: pocket:Heart should canonicalize to pocket:heart") }
     if MCPServer.validVoiceID(" pocket:vera ") != "pocket:vera" { failures.append("validVoiceID: pocket:vera") }
     if MCPServer.validVoiceID("pocket:nobody") != nil { failures.append("validVoiceID: unknown pocket voice should be rejected") }
-    if MCPServer.validVoiceID("af_heart") != "af_heart" { failures.append("validVoiceID: Kokoro ids unchanged") }
+    if MCPServer.validVoiceID("POCKET:De:Jane") != "pocket:de:jane" { failures.append("validVoiceID: pocket:de:jane canonical") }
+    if MCPServer.validVoiceID("pocket:pl:jane") != nil { failures.append("validVoiceID: no Polish model, rejected") }
+    // Whitespace inside an id goes too, as the hook and Pi strip it: the nudge for "pocket: de:jane"
+    // says German, so German jane must speak it, not the global voice.
+    if MCPServer.validVoiceID("pocket: de:jane") != "pocket:de:jane" { failures.append("validVoiceID: inner whitespace") }
+    if MCPServer.validVoiceID("pocket:\tvera") != "pocket:vera" { failures.append("validVoiceID: inner tab") }
+    // Removed engines' ids (3 Nov 2026) still pass, normalized but unmapped, for the router to map.
+    if MCPServer.validVoiceID("af_heart") != "af_heart" { failures.append("validVoiceID: a Kokoro id passes unmapped") }
+    if MCPServer.validVoiceID("af_ heart") != "af_heart" { failures.append("validVoiceID: a Kokoro id with inner whitespace") }
+    if MCPServer.validVoiceID(" supertonic:nl:F1 ") != "supertonic:nl:f1" { failures.append("validVoiceID: a Supertonic id passes unmapped") }
 
-    // tools/call speak without voice/speed → both nil (handler must not invent them).
+    // tools/call speak without voice → nil (handler must not invent one).
     switch req(#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hi"}}}"#) {
-    case let .speak(_, text, voice, speed):
+    case let .speak(_, text, voice):
         if text != "hi" { failures.append("tools/call(no voice): text wrong") }
         if voice != nil { failures.append("tools/call(no voice): voice should be nil") }
-        if speed != nil { failures.append("tools/call(no speed): speed should be nil") }
     default:
         failures.append("tools/call(no voice): expected .speak outcome")
     }
 
     // tools/call speak with a persona/display voice name → ignore it so playback falls back to
-    // the user's configured Kokoro voice instead of forwarding an invalid synthesis voice.
+    // the user's configured voice instead of forwarding an invalid synthesis voice.
     switch req(#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello","voice":"British English"}}}"#) {
-    case let .speak(_, text, voice, _):
+    case let .speak(_, text, voice):
         if text != "hello" { failures.append("tools/call(display voice): text wrong") }
         if voice != nil { failures.append("tools/call(display voice): voice should be nil") }
     default:
         failures.append("tools/call(display voice): expected .speak outcome")
     }
     switch req(#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello","voice":"british_english"}}}"#) {
-    case let .speak(_, _, voice, _):
+    case let .speak(_, _, voice):
         if voice != nil { failures.append("tools/call(display voice slug): voice should be nil") }
     default:
         failures.append("tools/call(display voice slug): expected .speak outcome")
     }
     switch req(#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello","voice":"12_voice"}}}"#) {
-    case let .speak(_, _, voice, _):
+    case let .speak(_, _, voice):
         if voice != nil { failures.append("tools/call(invalid voice prefix): voice should be nil") }
     default:
         failures.append("tools/call(invalid voice prefix): expected .speak outcome")
@@ -127,7 +179,7 @@ func mcpServerFailures() -> [String] {
     switch req(#"{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{}}}"#) {
     case let .json(data):
         if ((decode(data)?["result"] as? [String: Any])?["isError"] as? Bool) != true { failures.append("tools/call(missing text): expected isError true") }
-    case .speak:
+    case .speak, .notSpoken:
         failures.append("tools/call(missing text): must NOT play")
     case .accepted:
         failures.append("tools/call(missing text): expected .json error")
@@ -170,7 +222,7 @@ func mcpServerFailures() -> [String] {
     }
 
     // tools/call list_voices → returns the serialized voices list with correct cached state
-    let mockIsCached: (String) -> Bool = { $0 == "af_heart" }
+    let mockIsCached: (String) -> Bool = { $0 == "pocket:heart" }
     switch server.handle(Data(#"{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"list_voices"}}"#.utf8), isVoiceCached: mockIsCached) {
     case let .json(data):
         if let r = decode(data)?["result"] as? [String: Any],
@@ -179,20 +231,20 @@ func mcpServerFailures() -> [String] {
            let bodyData = text.data(using: .utf8),
            let voicesObj = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any],
            let voicesList = voicesObj["voices"] as? [[String: Any]] {
-            // 54 Kokoro + 48 multilingual (24 languages × F1/M1).
+            // Pocket's 12: six English, jane in six more languages.
             if voicesList.count != TTSVoiceRegistry.allVoices.count { failures.append("list_voices tool: expected every registry voice (\(TTSVoiceRegistry.allVoices.count)), got \(voicesList.count)") }
-            if !voicesList.contains(where: { ($0["id"] as? String) == "supertonic:nl:F1" }) {
-                failures.append("list_voices tool: missing the Dutch supertonic:nl:F1 voice")
+            if !voicesList.contains(where: { ($0["id"] as? String) == "pocket:nl:jane" && ($0["language"] as? String) == "Dutch" }) {
+                failures.append("list_voices tool: missing the Dutch pocket:nl:jane voice")
             }
-            if !voicesList.contains(where: { ($0["id"] as? String) == "supertonic:el:F1" }) {
-                failures.append("list_voices tool: missing the Greek supertonic:el:F1 voice")
+            if voicesList.contains(where: { (($0["id"] as? String) ?? "").hasPrefix("supertonic:") || ($0["id"] as? String) == "af_heart" }) {
+                failures.append("list_voices tool: lists a removed engine's voice")
             }
-            if let heart = voicesList.first(where: { ($0["id"] as? String) == "af_heart" }) {
-                if (heart["cached"] as? Bool) != true { failures.append("list_voices tool: af_heart cached should be true") }
-            } else { failures.append("list_voices tool: missing af_heart") }
-            if let bella = voicesList.first(where: { ($0["id"] as? String) == "af_bella" }) {
-                if (bella["cached"] as? Bool) != false { failures.append("list_voices tool: af_bella cached should be false") }
-            } else { failures.append("list_voices tool: missing af_bella") }
+            if let heart = voicesList.first(where: { ($0["id"] as? String) == "pocket:heart" }) {
+                if (heart["cached"] as? Bool) != true { failures.append("list_voices tool: pocket:heart cached should be true") }
+            } else { failures.append("list_voices tool: missing pocket:heart") }
+            if let jane = voicesList.first(where: { ($0["id"] as? String) == "pocket:jane" }) {
+                if (jane["cached"] as? Bool) != false { failures.append("list_voices tool: pocket:jane cached should be false") }
+            } else { failures.append("list_voices tool: missing pocket:jane") }
         } else { failures.append("list_voices tool: invalid response shape") }
     default:
         failures.append("list_voices tool: expected .json outcome")
