@@ -64,6 +64,17 @@ public enum HooksJSON {
         }
     }
 
+    /// The object a JSON config file holds, read for a read-modify-write. No file (`nil`) and a
+    /// file of only whitespace are an empty object: there is nothing in them to lose. Anything
+    /// that does not parse to an object returns `nil`, and the caller must then refuse to write:
+    /// these files are shared with the user and other tools (permissions, env, other hooks), and
+    /// writing only our entries over one that failed to parse would delete all of that.
+    public static func existingObject(_ data: Data?) -> [String: Any]? {
+        guard let data else { return [:] }
+        if String(decoding: data, as: UTF8.self).allSatisfy(\.isWhitespace) { return [:] }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
     /// Serialise in the style both files use: 2-space indent, `"key": value`, sorted keys,
     /// unescaped slashes. Foundation's `.prettyPrinted` writes `"key" : value` on Darwin and
     /// differs across platforms, so the structure is laid out here and only the leaves (strings,

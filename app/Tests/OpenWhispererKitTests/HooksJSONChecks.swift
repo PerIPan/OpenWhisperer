@@ -108,5 +108,20 @@ func hooksJSONFailures() -> [String] {
     """
     expect(rendered == expectedBody, "renderHouseStyle", "got \(rendered.debugDescription)")
 
+    // Reading a file for a read-modify-write: absent or blank is empty; unparsable is refused.
+    func bytes(_ s: String) -> Data { Data(s.utf8) }
+    expect(HooksJSON.existingObject(nil).map { $0.isEmpty } == true, "existingAbsentIsEmpty")
+    expect(HooksJSON.existingObject(Data()).map { $0.isEmpty } == true, "existingEmptyIsEmpty")
+    expect(HooksJSON.existingObject(bytes(" \n\t")).map { $0.isEmpty } == true, "existingBlankIsEmpty")
+    let kept = HooksJSON.existingObject(bytes("{\"permissions\": {\"allow\": [\"Bash(ls)\"]}, \"hooks\": {}}"))
+    expect(kept?["permissions"] != nil && kept?["hooks"] != nil, "existingValidKept")
+    expect(HooksJSON.existingObject(bytes("{\"permissions\": {} \"env\": {}}")) == nil, "existingMissingCommaRefused")
+    // Foundation on macOS 27 accepts a trailing comma; the file's content is then kept, not lost.
+    expect(HooksJSON.existingObject(bytes("{\"permissions\": {\"allow\": []},}"))?["permissions"] != nil, "existingTrailingCommaKept")
+    expect(HooksJSON.existingObject(bytes("{\"env\": ")) == nil, "existingTruncatedRefused")
+    expect(HooksJSON.existingObject(bytes("[]")) == nil, "existingArrayRefused")
+    expect(HooksJSON.existingObject(bytes("null")) == nil, "existingNullRefused")
+    expect(HooksJSON.existingObject(Data([0xFF, 0xFE, 0x00])) == nil, "existingBinaryRefused")
+
     return failures
 }

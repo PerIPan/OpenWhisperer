@@ -326,6 +326,20 @@ enum ConfigManager {
     static func applyToAntigravity() -> (success: Bool, message: String) {
         let fm = FileManager.default
 
+        // Read hooks.json first, so a file that won't parse stops Connect before anything is
+        // written. Same rule as ~/.claude.json: it is never treated as empty, because it can hold
+        // other tools' hooks and writing only ours over it would lose them.
+        var hooksData: Data?
+        if fm.fileExists(atPath: Paths.agyHooksConfig.path) {
+            guard let read = try? Data(contentsOf: Paths.agyHooksConfig) else {
+                return (false, "hooks.json can't be read — check its permissions, then connect again")
+            }
+            hooksData = read
+        }
+        guard var hooksRoot = HooksJSON.existingObject(hooksData) else {
+            return (false, "hooks.json isn't valid JSON — fix it, then connect again")
+        }
+
         // MCP registration.
         try? fm.createDirectory(at: Paths.agyMCPConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
         var mcpRoot: [String: Any] = [:]
@@ -351,12 +365,6 @@ enum ConfigManager {
 
         // Hook registration.
         try? fm.createDirectory(at: Paths.agyHooksConfig.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var hooksRoot: [String: Any] = [:]
-        if fm.fileExists(atPath: Paths.agyHooksConfig.path),
-           let data = try? Data(contentsOf: Paths.agyHooksConfig),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            hooksRoot = json
-        }
         hooksRoot["openwhisperer"] = [
             "PreInvocation": [
                 ["type": "command", "command": Paths.agyPreInvocationHook.path, "timeout": 10]
@@ -366,7 +374,7 @@ enum ConfigManager {
             return (false, "Failed to serialize hooks.json")
         }
         do {
-            try hooksOut.write(to: Paths.agyHooksConfig)
+            try hooksOut.write(to: Paths.agyHooksConfig, options: .atomic)
             return (true, "MCP server + PreInvocation hook applied — start a new agy session")
         } catch {
             return (false, "hooks.json write failed: \(error.localizedDescription)")
@@ -476,11 +484,18 @@ enum ConfigManager {
         // Ensure ~/.claude/ exists
         try? fm.createDirectory(at: settingsDir, withIntermediateDirectories: true)
 
-        var settings: [String: Any] = [:]
-        if fm.fileExists(atPath: Paths.claudeSettings.path),
-           let data = try? Data(contentsOf: Paths.claudeSettings),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            settings = json
+        // Same rule as ~/.claude.json: a file that can't be read or won't parse is never treated
+        // as empty. settings.json also holds the user's permissions, env and other tools' hooks,
+        // and writing only our hook over it would lose all of that.
+        var data: Data?
+        if fm.fileExists(atPath: Paths.claudeSettings.path) {
+            guard let read = try? Data(contentsOf: Paths.claudeSettings) else {
+                return (false, "~/.claude/settings.json can't be read — check its permissions, then connect again")
+            }
+            data = read
+        }
+        guard var settings = HooksJSON.existingObject(data) else {
+            return (false, "~/.claude/settings.json isn't valid JSON — fix it, then connect again")
         }
 
         // Drop any obsolete Stop hook of ours — the `speak` MCP tool replaced it — then register
