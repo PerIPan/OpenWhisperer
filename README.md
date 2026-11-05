@@ -26,6 +26,18 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ## What's New
 
+### 2.1.0
+
+- **Pocket TTS is the only voice.** Kokoro and Supertonic-3 are removed (Supertonic's development has ended).
+- **Seven languages are spoken:** English, and Jane in Spanish, Italian, Portuguese, Dutch, German and French. A reply in any other language stays on screen only, and the agent is told so.
+- **Your voice moves once:** a Kokoro or Supertonic-3 voice in one of those six languages becomes Jane in that language; any other becomes Heart (female) or Michael (male). Polish, Russian, Korean, Japanese and the other Supertonic-3 languages have no voice now.
+- **No stand-in voice:** a line Pocket TTS can't say, or one asked for while its model downloads, is not spoken. Settings → General shows the download in MB, and why when it fails; the menubar shows an hourglass until the voice is ready.
+- **No Speed slider:** Pocket TTS has no speed setting.
+- **Hands-Free listens on the Mac only.** "initiate" and "hold on" are recognized by Apple's on-device speech model, never Apple's servers. Without that model Hands-Free stays off, and Settings → Dictation says how to add it.
+- **Connect never overwrites a broken settings file:** if `~/.claude/settings.json` or Antigravity's `hooks.json` isn't valid JSON, Connect says so and leaves it as it is.
+- **Pi's extension is updated at launch:** run `/reload` in Pi, or restart it, to load the new one.
+- **Old voice files stay until removed:** Settings → Advanced → Remove old voice files.
+
 ### 2.0.9
 
 - **A new voice: Heart.** Spoken replies now come from **Pocket TTS**, Kyutai's small, fast text-to-speech model, and the default voice is **Heart** — Kokoro's af_heart, the voice OpenWhisperer has spoken in by default all along, cloned onto Pocket. If you use af_heart today you're moved to Heart once; pick **Heart (Kokoro)** in Settings → Voice to go back.
@@ -143,7 +155,7 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ## Install
 
-[**Download OpenWhisperer-2.0.9.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.0.9/OpenWhisperer-2.0.9.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
+[**Download OpenWhisperer-2.1.0.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.1.0/OpenWhisperer-2.1.0.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
 
 ### First launch on a new Mac
 
@@ -152,7 +164,7 @@ OpenWhisperer isn't signed with a paid Apple Developer ID, so macOS blocks the f
 - **macOS 15 (Sequoia) and later:** open the app and dismiss the *"Apple could not verify…"* warning. Then open **System Settings → Privacy & Security**, scroll to *"OpenWhisperer was blocked"*, and click **Open Anyway**. (Right-click → Open no longer gets past this on macOS 15.)
 - **Any macOS, from Terminal:** clear the download's quarantine flag before you open the DMG:
   ```bash
-  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.0.9.dmg
+  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.1.0.dmg
   ```
   If you already copied the app to Applications: `xattr -cr /Applications/OpenWhisperer.app`
 

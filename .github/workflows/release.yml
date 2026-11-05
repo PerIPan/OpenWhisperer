@@ -1,0 +1,59 @@
+name: Release DMG
+
+# Builds the ad-hoc-signed DMG for an existing tag and attaches it to that tag's
+# (draft) GitHub release. Run by hand: Actions → Release DMG → Run workflow, or
+#   gh workflow run release.yml -f tag=v2.1.0
+# Publishing the draft stays a person's step: the app's update check offers the
+# latest published release to every user.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build, e.g. v2.1.0 (its draft release must exist)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: app
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Select the newest Xcode
+        run: |
+          latest=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$latest" ]; then sudo xcode-select -s "$latest"; fi
+          xcodebuild -version
+
+      - name: The tag must match the app's version
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
+          if [ "v$version" != "$TAG" ]; then
+            echo "Tag $TAG does not match the app version $version"; exit 1
+          fi
+
+      - name: Tests
+        run: |
+          swift run OpenWhispererKitTests
+          swift run HookTests
+
+      - name: Build the DMG
+        run: ./build-dmg.sh
+
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          dmg=".build/OpenWhisperer-${TAG#v}.dmg"
+          shasum -a 256 "$dmg"
+          gh release upload "$TAG" "$dmg" --clobber
