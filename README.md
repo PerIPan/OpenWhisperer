@@ -11,8 +11,8 @@ Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [C
   <img src="docs/screenshots/voice.png" width="45%" alt="Settings — Voice tab: voice picker and volume, spoken-reply length and when replies are spoken">
 </p>
 <p align="center">
-  <img src="docs/screenshots/agents.png" width="45%" alt="Settings — Agents tab: Claude Code, Codex CLI, Pi and Antigravity, each with its own connect button">
-  <img src="docs/screenshots/advanced.png" width="45%" alt="Settings — Advanced tab: model status, the local TTS server and port, logs and diagnostics">
+  <img src="docs/screenshots/agents.png" width="45%" alt="Settings — Agents tab: Claude Code, Codex CLI, Pi and Antigravity, each with its own connect button, and the spoken-reply persona">
+  <img src="docs/screenshots/advanced.png" width="45%" alt="Settings — Advanced tab: model status, Translate to English, the local TTS server and port, logs and diagnostics">
 </p>
 <p align="center">
   <img src="docs/screenshots/general.png" width="45%" alt="Settings — General tab: version, the speech engines in use, permissions and launch at login">
