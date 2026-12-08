@@ -26,6 +26,18 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ## What's New
 
+### 2.1.1
+
+- **Dictation goes only to the app it is meant for.** When the App Focus app is not open, or the app you dictated into quits or does not come to the front, nothing is typed and Return is never pressed in another app. The overlay and Settings → Dictation say why ("Not typed: Ghostty is not open (App Focus).").
+- **App Focus names typed by hand match more apps:** case is ignored, and the app's file name works too ("Visual Studio Code" finds Code).
+- **A frozen app no longer freezes Open Whisperer:** the wait for it is capped at 2 seconds.
+- **Saying only "send" no longer deletes selected text.** With Auto-Submit, Return is still pressed.
+- **Long spoken replies from `/v1/audio/speech` are no longer cut off after 10 seconds.**
+- **The overlay keeps its number of transcript lines** after a restart.
+- **Pi's speak tool reports a failure** when something other than Open Whisperer answers on its port, instead of "Speaking.". Run `/reload` in Pi, or restart it, to load it.
+- **`scripts/speak.sh` says why nothing was spoken,** and exits with an error.
+- **Building from source works with only the Command Line Tools** and the macOS 27 SDK: `build-dmg.sh` picks an SDK that builds.
+
 ### 2.1.0
 
 - **Pocket TTS is the only voice.** Kokoro and Supertonic-3 are removed (Supertonic's development has ended).
@@ -155,7 +167,7 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ## Install
 
-[**Download OpenWhisperer-2.1.0.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.1.0/OpenWhisperer-2.1.0.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
+[**Download OpenWhisperer-2.1.1.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.1.1/OpenWhisperer-2.1.1.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
 
 ### First launch on a new Mac
 
@@ -164,7 +176,7 @@ OpenWhisperer isn't signed with a paid Apple Developer ID, so macOS blocks the f
 - **macOS 15 (Sequoia) and later:** open the app and dismiss the *"Apple could not verify…"* warning. Then open **System Settings → Privacy & Security**, scroll to *"OpenWhisperer was blocked"*, and click **Open Anyway**. (Right-click → Open no longer gets past this on macOS 15.)
 - **Any macOS, from Terminal:** clear the download's quarantine flag before you open the DMG:
   ```bash
-  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.1.0.dmg
+  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.1.1.dmg
   ```
   If you already copied the app to Applications: `xattr -cr /Applications/OpenWhisperer.app`
 
