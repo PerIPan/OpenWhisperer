@@ -14,7 +14,10 @@ DMG_NAME="OpenWhisperer-$VERSION"
 
 echo "=== Building Open Whisperer ==="
 
-# Step 1: Build Swift binary
+# Step 1: Build Swift binary. On a Mac with only the Command Line Tools, their default SDK (27+)
+# can't build the app: pick an older one when needed (see sdk-select.sh). SDKROOT, if set, wins.
+. "$SCRIPT_DIR/sdk-select.sh"
+ow_use_buildable_sdk || exit 1
 echo "Compiling Swift..."
 cd "$SCRIPT_DIR"
 swift build -c release 2>&1
