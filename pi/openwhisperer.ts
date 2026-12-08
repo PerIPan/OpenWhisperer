@@ -311,7 +311,12 @@ export default function (pi: ExtensionAPI) {
         }
       } catch (e) {
         return {
-          content: [{ type: "text", text: `speak failed: ${(e as Error).message}` }],
+          // Same instruction as the HTTP failure above: nothing is listening, so a retry
+          // would fail the same way.
+          content: [{
+            type: "text",
+            text: `speak failed: ${(e as Error).message}. Nothing was spoken. Do not retry; reply in text only.`,
+          }],
           isError: true,
         };
       }

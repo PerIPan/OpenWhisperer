@@ -27,6 +27,11 @@ func ttsServerTimeoutFailures() -> [String] {
         if accept.range(of: #"asyncAfter\([^\n]*execute:\s*deadline\s*\)"#, options: .regularExpression) == nil {
             failures.append("TTSHTTPServer.accept() must schedule the request timeout as `asyncAfter(…, execute: deadline)`")
         }
+        // The work item must still drop the connection: an empty block would pass the checks
+        // above and silently remove the guard against connections that never send a request.
+        if accept.range(of: #"DispatchWorkItem\s*\{[^}]*conn\??\.cancel\(\)"#, options: .regularExpression) == nil {
+            failures.append("TTSHTTPServer.accept(): the timeout work item must cancel the connection (conn?.cancel())")
+        }
         if !accept.contains("deadline: deadline") {
             failures.append("TTSHTTPServer.accept() must hand the timeout to receive(…, deadline: deadline)")
         }

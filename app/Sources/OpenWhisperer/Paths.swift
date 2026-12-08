@@ -85,7 +85,8 @@ enum Paths {
     static let uiTheme = appSupport.appendingPathComponent("ui_theme")
 
     /// TTS spoken-summary style/length: terse | normal | rich | full. Read by
-    /// voice-context.sh to shape the nudge; overridable per-project via OW_TTS_STYLE.
+    /// hooks/voice-shared.sh and the Pi extension to shape the nudge; overridable
+    /// per-project via OW_TTS_STYLE.
     static let ttsStyle = appSupport.appendingPathComponent("tts_style")
 
     /// Legacy name for `ttsStyle` (pre-rename). Migrated to `tts_style` on launch.

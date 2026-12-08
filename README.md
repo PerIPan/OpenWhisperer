@@ -356,7 +356,7 @@ chmod +x build-dmg.sh
 ./build-dmg.sh
 ```
 
-This produces `OpenWhisperer.app` and `OpenWhisperer-<version>.dmg` in `app/.build/`. Launch the app — on first launch it downloads the Whisper and Pocket TTS models, then starts the in-app TTS server on `localhost:8000` automatically. (For a plain debug build during development, run `swift build` from `app/`.)
+This produces `OpenWhisperer.app` and `OpenWhisperer-<version>.dmg` in `app/.build/`. Launch the app — on first launch it downloads the Whisper and Pocket TTS models, then starts the in-app TTS server on `localhost:8000` automatically. (For a plain debug build during development, run `swift build` from `app/`. On a Mac with only the Command Line Tools and the macOS 27 SDK, prefix it with `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`, or any installed SDK below 27: that SDK's SwiftUI needs a macro plugin the Command Line Tools do not include. `build-dmg.sh` picks such an SDK by itself.)
 
 ### Step 2: Wire up the hooks
 

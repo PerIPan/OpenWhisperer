@@ -82,6 +82,17 @@ func sdkSelectFailures() -> [String] {
             failures.append("sdk-select: plugin in \(sub) should leave the SDK alone, got exit \(r.exit) '\(r.out)'")
         }
     }
+    // …and in the two platform folders the driver also searches (`-external-plugin-path`):
+    // <sdk>/../../../Developer/usr{,/local}/lib/swift/host/plugins, i.e. beside the
+    // developer folder. A future CLT that ships the plugin there must not be forced below 27.
+    for sub in ["Developer/usr/lib/swift/host/plugins", "Developer/usr/local/lib/swift/host/plugins"] {
+        let withPlugin = devDir("q-\(sub.count)/CommandLineTools", versions: ["27.2", "26.5"], defaultVersion: "27.2")
+        addPlugin(withPlugin.dev.deletingLastPathComponent().appendingPathComponent(sub))
+        r = pick(withPlugin.dev, withPlugin.sdk)
+        if r.exit != 0 || !r.out.isEmpty {
+            failures.append("sdk-select: plugin in the platform folder \(sub) should leave the SDK alone, got exit \(r.exit) '\(r.out)'")
+        }
+    }
 
     // Full Xcode: never touched, plugin or not.
     let xcode = devDir("Xcode.app/Contents/Developer", versions: ["27.2", "26.5"], defaultVersion: "27.2")

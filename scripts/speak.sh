@@ -66,7 +66,9 @@ CURL_RC=$?
 if [ -z "$HTTP_CODE" ] || [ "$HTTP_CODE" = "000" ]; then
   not_spoken "no answer from $TTS_URL (is Open Whisperer running?)"
 elif [ "$HTTP_CODE" != "200" ]; then
-  not_spoken "the server answered HTTP $HTTP_CODE $(head -c 200 "$TMPFILE" 2>/dev/null)"
+  # A 500 is usually the voice's model still downloading, or a language Pocket TTS has no
+  # model for: Settings → General and Voice show which.
+  not_spoken "the server answered HTTP $HTTP_CODE $(head -c 200 "$TMPFILE" 2>/dev/null) (see Settings → General: a voice model may still be downloading)"
 elif [ "$CURL_RC" -ne 0 ]; then
   not_spoken "the request to $TTS_URL failed (curl exit $CURL_RC)"
 fi
