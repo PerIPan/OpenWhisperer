@@ -289,12 +289,21 @@ export default function (pi: ExtensionAPI) {
       const body: Record<string, unknown> = { input: params.text };
       if (voice) body.voice = voice;
       let reply: { status?: unknown; message?: unknown } = {};
+      const url = ttsPlayURL();
       try {
-        const res = await fetch(ttsPlayURL(), {
+        const res = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
+        // The app answers only 200 or 202. Anything else is not OpenWhisperer playing it: another
+        // program on the port (OpenWhisperer could not bind it), or a path it does not serve.
+        if (!res.ok) {
+          const text =
+            `speak failed: ${url} answered HTTP ${res.status}. Nothing was spoken. ` +
+            "Do not retry; reply in text only.";
+          return { content: [{ type: "text", text }], isError: true };
+        }
         try {
           reply = (await res.json()) as typeof reply;
         } catch {
