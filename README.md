@@ -34,10 +34,10 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 - **Saying only "send" no longer deletes selected text.** With Auto-Submit, Return is still pressed.
 - **Long spoken replies from `/v1/audio/speech` are no longer cut off after 10 seconds.**
 - **The overlay keeps its number of transcript lines** after a restart.
-- **Pi's speak tool reports a failure** when the server on its port answers with an error, or does not answer, instead of "Speaking.". Run `/reload` in Pi, or restart it, to load it.
+- **Pi's speak tool reports a failure** when the server on its port answers with an error, instead of "Speaking.". When nothing answers, it now also tells the model not to retry. Run `/reload` in Pi, or restart it, to load it.
 - **`scripts/speak.sh` says why nothing was spoken,** and exits with an error.
 - **The bundled jq runs on every Mac.** Through 2.1.0 the DMG could carry a jq that needed Homebrew; on a Mac without Homebrew and without its own jq (macOS 14), no reply was spoken.
-- **Building from source works with only the Command Line Tools** and the macOS 27 SDK: `build-dmg.sh` picks an SDK that builds.
+- **Building from source works with only the Command Line Tools,** even when their default SDK is macOS 27: `build-dmg.sh` builds with the newest installed SDK below 27, and stops with a message if there is none.
 
 ### 2.1.0
 
@@ -190,7 +190,7 @@ On first launch, the app:
 - Loads Whisper on the Apple Neural Engine; Pocket TTS runs on the CPU, one sentence at a time. Replies are spoken once its model has downloaded
 - Starts the in-app TTS server automatically (loopback only, port 8000)
 
-While that one-time download and Neural-Engine compile runs, Settings opens on **General**, which shows live progress so you know it isn't stuck: the speech model's status, and the voice model's download in MB. If the voice model can't be downloaded or checked, General says replies are not spoken, and why, with **Try Again**. The menubar icon shows an hourglass until both are ready.
+While that one-time download and Neural-Engine compile runs, a four-step setup window opens (Permissions, Dictate, Voice, Agent). Its bottom line shows the speech model's progress, so you know it isn't stuck. Settings → General shows the same, plus the voice model's download in MB. If the voice model can't be downloaded or checked, General says replies are not spoken, and why, with **Try Again**. The menubar icon shows an hourglass until both are ready.
 
 The menubar icon is a small dropdown — **Settings…**, a **Show Overlay** toggle, **Record Voice & Text**, a **Translate to English** toggle, a **Mute Spoken Replies** toggle, **Setup…**, and **Quit** — plus an **Update Available** item whenever a newer release is out. The icon itself doubles as a status light: an hourglass while models load, a speaker when your next reply will be spoken, a slashed speaker while replies are muted, and a warning triangle if a permission is missing.
 
@@ -239,9 +239,9 @@ Three modes for speech-to-text, all using your local Whisper model. Transcribed 
 
 No button press needed. "initiate" and "hold on" are heard only by Apple's on-device speech model. Your voice is never sent to Apple's servers. Without the model, Hands-Free stays off, and Settings → Dictation, the overlay and the menubar say so. To get the model, open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages; then click **Check Again** in Settings → Dictation.
 
-1. say **"initiate"** — recording starts (cyan → red indicator)
+1. say **"initiate"**: recording starts (the indicator turns red)
 2. speak your message
-3. **3 seconds of silence** — audio is auto-transcribed and inserted
+3. **3 seconds of silence** (the default; 3–20 s in Settings → Dictation): audio is transcribed, typed, and Return is pressed
 4. returns to listening for "initiate" again
 5. say **"hold on"** during TTS playback — interrupts audio and starts recording
 
@@ -265,13 +265,13 @@ Both features live in **Settings → Dictation → App Focus** and require **Acc
 
 Enable **Auto-Focus** to automatically bring a specific app to the front when you finish speaking. The app picker is searchable: type a name to filter across **every app installed on your Mac** (Word, WhatsApp, Slack, …), plus a curated **Favorites** section of dev/terminal apps (VS Code, Cursor, Windsurf, Zed, Xcode, Sublime Text, Nova, Fleet, Claude, Terminal, iTerm2, Warp, Alacritty, Ghostty), plus a **Custom…** entry to type any app name. Uses native `NSRunningApplication.activate()` — no System Events permission needed.
 
-The text goes only to the chosen app, never to another one. When that app is not open, nothing is typed and Return is never pressed, Hands-Free included. The same holds without Auto-Focus when the app you dictated into quits, or does not come to the front, before the text is ready. When the text is already in but the app is not in front, Return is not pressed. Settings → Dictation, and the overlay in its Wave style, show why (for example "Not typed: Ghostty is not open (App Focus).").
+The text goes only to the chosen app, never to another one. When that app is not open, nothing is typed and Return is never pressed, Hands-Free included. The same holds without Auto-Focus when the app you dictated into quits before the text is ready. When that app is open but not in front, the text goes in only through Accessibility, which reaches that app alone; if that fails, nothing is typed. When the text is in but the app is not in front, Return is not pressed. Settings → Dictation, and the overlay in its Wave style, show why (for example "Not typed: Ghostty is not open (App Focus).").
 
 #### Auto-Submit
 
 Enable **Auto-Submit** to automatically submit after every transcription — no trigger word needed. The transcribed text is typed and Enter is pressed.
 
-**Barge-in:** Any currently playing TTS audio is automatically interrupted when you start recording (press Ctrl) or when Auto-Submit triggers, so you can speak without waiting for the AI to finish talking.
+**Barge-in:** a reply that is playing stops the moment recording starts (the trigger key pressed, or "hold on" said in Hands-Free), so there is no waiting for it to finish.
 
 ### Fallback: macOS Dictation
 
@@ -288,7 +288,7 @@ There's no special tag to add — voice mode works automatically. The app and it
 - **Screen**: you see the full detailed response
 - **Speakers**: you hear the spoken opening summary
 
-This "dictated turns only" behavior is the default. The **Response** control in Voice Settings changes *when* replies are spoken: **Only when I dictate** (the default), **On every turn**, or **Only when I'm needed** — which treats every turn as a candidate but speaks only when the turn ends on you (a question, a blocked step, an approval, or a failure), staying silent when work simply succeeded. Per-project override via `OW_TTS_RESPONSE`.
+This "dictated turns only" behavior is the default. The **Speak** control in Settings → Voice changes *when* replies are spoken: **Only when I dictate** (the default), **On every turn**, or **Only when I'm needed** — which treats every turn as a candidate but speaks only when the turn ends on you (a question, a blocked step, an approval, or a failure), staying silent when work simply succeeded. Per-project override via `OW_TTS_RESPONSE`.
 
 ### Voice Style Levels
 
@@ -303,17 +303,17 @@ Choose how verbose that opening summary should be (set in **Settings → Voice �
 
 ## Configuration
 
-Most settings are configured in the Settings window (voice, volume, language, hotkey, length, speak mode) and stored under `~/Library/Application Support/OpenWhisperer`. The hooks and `speak.sh` also honor a few environment variables:
+Most settings are configured in the Settings window (voice, volume, language, hotkey, length, speak mode) and stored under `~/Library/Application Support/OpenWhisperer`. The hooks, the Pi extension and `speak.sh` also honor a few environment variables:
 
 | Variable | Default | Used by | Description |
 |----------|---------|---------|-------------|
 | `TTS_VOICE` | the voice chosen in Settings | `speak.sh` | Voice id — an English voice (`pocket:heart`, `pocket:jane`, …) or Jane in another language (`pocket:de:jane`). Unset, `speak.sh` sends none and the app uses Settings' choice |
 | `TTS_URL` | `http://localhost:<port>/v1/audio/speech`, with the port set in Settings → Advanced → **Server** (8000 by default) | `speak.sh` | Blocking synthesize-to-WAV endpoint |
 | `TTS_VOLUME` | `1` | `speak.sh` | Playback volume (the in-app player uses Settings → Voice → **Volume** instead) |
-| `OW_TTS_STYLE` | Settings → Voice → **Length** | hooks | Per-project spoken-summary length (`terse`/`normal`/`rich`/`full`); overrides the global `tts_style` |
-| `OW_TTS_VOICE` | Settings → Voice → **Voice** | hooks | Per-project voice id: `pocket:<name>` (heart, jane, eve, vera, alba, michael) or `pocket:<lang>:jane` (es, it, pt, nl, de, fr); overrides the global `tts_voice`. An old Kokoro or Supertonic-3 id still works and is spoken in the closest Pocket voice: one in those six languages by that language's Jane, any other by Heart (female) or Michael (male) |
-| `OW_TTS_RESPONSE` | Settings → Voice → **Speak** | hooks | Per-project response mode (`voice`/`always`/`needed`); overrides the global `tts_response_mode` |
-| `OW_TTS_PERSONA` | Settings → Agents → **Persona** | hooks | Per-project persona (`auto`, or an id such as `british`/`japanese`/`dutch`); overrides the global `tts_persona`. An unrecognized value falls back to the voice's own persona rather than removing it |
+| `OW_TTS_STYLE` | Settings → Voice → **Length** | hooks, Pi | Per-project spoken-summary length (`terse`/`normal`/`rich`/`full`); overrides the global `tts_style` |
+| `OW_TTS_VOICE` | Settings → Voice → **Voice** | hooks, Pi | Per-project voice id: `pocket:<name>` (heart, jane, eve, vera, alba, michael) or `pocket:<lang>:jane` (es, it, pt, nl, de, fr); overrides the global `tts_voice`. An old Kokoro or Supertonic-3 id still works and is spoken in the closest Pocket voice: one in those six languages by that language's Jane, any other by Heart (female) or Michael (male) |
+| `OW_TTS_RESPONSE` | Settings → Voice → **Speak** | hooks, Pi | Per-project response mode (`voice`/`always`/`needed`); overrides the global `tts_response_mode` |
+| `OW_TTS_PERSONA` | Settings → Agents → **Persona** | hooks, Pi | Per-project persona (`auto`, or an id such as `british`/`japanese`/`dutch`); overrides the global `tts_persona`. An unrecognized value falls back to the voice's own persona rather than removing it |
 | `OW_TTS_LANGUAGE` | — (no Settings control) | hooks, Pi | Per-project reply-language pin: the language every spoken reply is written in, for any voice, whatever the conversation is in. A code for a language Pocket TTS speaks (`en`, `es`, `it`, `pt`, `nl`, `de`, `fr`; `pt-BR` → Portuguese); `english` is accepted for `en`, anything else is ignored. Overrides the global `tts_language`, a hand-written file. Without it, a non-English voice's language is the *default* and the engine follows whatever the model writes, among those seven |
 
 `OW_TTS_SPEED` and `tts_speed` are no longer read: Pocket TTS has no speed setting.
@@ -348,7 +348,7 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 
 - Mac with Apple Silicon (M1/M2/M3/M4), macOS 14 or later
 - Xcode Command Line Tools (`xcode-select --install`) — provides `swift`
-- [Claude Code](https://claude.ai/claude-code) or [Codex CLI](https://github.com/openai/codex)
+- At least one supported agent: [Claude Code](https://claude.ai/claude-code), [Codex CLI](https://github.com/openai/codex), Antigravity or Pi
 - [jq](https://jqlang.github.io/jq/) — only needed to run the hooks straight from the source tree (the built `.app` bundles its own copy). Install with one of:
   ```bash
   # Option A: Direct download (no package manager needed)
@@ -390,12 +390,15 @@ The easiest path is the **Agents** tab's **Connect** button, which wires up the 
 
 ### Running the TTS server headlessly
 
-For testing or CI you can run just the native TTS server, no GUI:
+For testing or CI, the TTS server runs without the GUI. Pocket TTS speaks only from the packaged app, so run the built app:
 
 ```bash
 cd app
-swift run OpenWhisperer --serve-tts   # serves http://localhost:8000 (set TTS_PORT to change)
+./build-dmg.sh
+.build/OpenWhisperer.app/Contents/MacOS/OpenWhisperer --serve-tts   # serves http://localhost:8000 (set TTS_PORT to change)
 ```
+
+`swift run OpenWhisperer --serve-tts` also starts the server, but nothing is spoken there: `/v1/audio/speech` answers 500.
 
 ## File Structure
 
