@@ -74,9 +74,9 @@ echo "Bundling jq..."
 JQ_PATH=$(which jq 2>/dev/null || echo "")
 if [ -z "$JQ_PATH" ]; then
     if [ "$ARCH" = "arm64" ]; then
-        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-arm64"
+        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-arm64"
     else
-        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64"
+        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-amd64"
     fi
     echo "Downloading jq for $ARCH..."
     curl -LsS "$JQ_URL" -o "$APP_BUNDLE/Contents/Resources/jq"
