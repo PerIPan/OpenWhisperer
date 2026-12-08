@@ -28,6 +28,7 @@ struct KitTestRunner {
         failures += overlayStyleFailures()
         failures += diagLogTrimFailures()
         failures += axInsertionCheckFailures()
+        failures += dictationDeliveryFailures()
         failures += peakHoldFailures()
         failures += overlaySizeFailures()
         failures += vocabularyCorrectorFailures()
