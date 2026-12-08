@@ -295,25 +295,26 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 | Variable | Default | Used by | Description |
 |----------|---------|---------|-------------|
 | `TTS_VOICE` | the voice chosen in Settings | `speak.sh` | Voice id — an English voice (`pocket:heart`, `pocket:jane`, …) or Jane in another language (`pocket:de:jane`). Unset, `speak.sh` sends none and the app uses Settings' choice |
-| `TTS_URL` | `http://localhost:8000/v1/audio/speech` | `speak.sh` | Blocking synthesize-to-WAV endpoint |
-| `TTS_VOLUME` | `1` | `speak.sh` | Playback volume (the in-app player uses the menubar volume setting instead) |
+| `TTS_URL` | `http://localhost:<port>/v1/audio/speech`, with the port set in Settings → Advanced → **Server** (8000 by default) | `speak.sh` | Blocking synthesize-to-WAV endpoint |
+| `TTS_VOLUME` | `1` | `speak.sh` | Playback volume (the in-app player uses Settings → Voice → **Volume** instead) |
 | `OW_TTS_STYLE` | Settings → Voice → **Length** | hooks | Per-project spoken-summary length (`terse`/`normal`/`rich`/`full`); overrides the global `tts_style` |
-| `OW_TTS_VOICE` | menubar voice | hooks | Per-project voice id: `pocket:<name>` (heart, jane, eve, vera, alba, michael) or `pocket:<lang>:jane` (es, it, pt, nl, de, fr); overrides the global `tts_voice`. An old Kokoro or Supertonic-3 id still works and is spoken in the closest Pocket voice: one in those six languages by that language's Jane, any other by Heart (female) or Michael (male) |
-| `OW_TTS_RESPONSE` | menubar **Response** | hooks | Per-project response mode (`voice`/`always`/`needed`); overrides the global `tts_response_mode` |
-| `OW_TTS_PERSONA` | Settings → Voice → **Persona** | hooks | Per-project persona (`auto`, or an id such as `british`/`japanese`/`dutch`); overrides the global `tts_persona`. An unrecognized value falls back to the voice's own persona rather than removing it |
+| `OW_TTS_VOICE` | Settings → Voice → **Voice** | hooks | Per-project voice id: `pocket:<name>` (heart, jane, eve, vera, alba, michael) or `pocket:<lang>:jane` (es, it, pt, nl, de, fr); overrides the global `tts_voice`. An old Kokoro or Supertonic-3 id still works and is spoken in the closest Pocket voice: one in those six languages by that language's Jane, any other by Heart (female) or Michael (male) |
+| `OW_TTS_RESPONSE` | Settings → Voice → **Speak** | hooks | Per-project response mode (`voice`/`always`/`needed`); overrides the global `tts_response_mode` |
+| `OW_TTS_PERSONA` | Settings → Agents → **Persona** | hooks | Per-project persona (`auto`, or an id such as `british`/`japanese`/`dutch`); overrides the global `tts_persona`. An unrecognized value falls back to the voice's own persona rather than removing it |
 | `OW_TTS_LANGUAGE` | — (no Settings control) | hooks, Pi | Per-project reply-language pin: the language every spoken reply is written in, for any voice, whatever the conversation is in. A code for a language Pocket TTS speaks (`en`, `es`, `it`, `pt`, `nl`, `de`, `fr`; `pt-BR` → Portuguese); `english` is accepted for `en`, anything else is ignored. Overrides the global `tts_language`, a hand-written file. Without it, a non-English voice's language is the *default* and the engine follows whatever the model writes, among those seven |
 
 `OW_TTS_SPEED` and `tts_speed` are no longer read: Pocket TTS has no speed setting.
 
-> **Tip:** A specific language beats auto-detect. It prevents the model hallucinating text in other languages during silence or background noise, skips a decoding pass, and is more reliable on short phrases — which is most of what dictation produces. English is the default for exactly this reason; change it in Settings → Dictate if you dictate in something else. The exception is **Translate to English**, which auto-detects on purpose — you often don't know in advance what language you're about to hear, and pinning the wrong one garbles the result.
+> **Tip:** A specific language beats auto-detect. It prevents the model hallucinating text in other languages during silence or background noise, skips a decoding pass, and is more reliable on short phrases — which is most of what dictation produces. English is the default for exactly this reason; change it in Settings → Dictation if you dictate in something else. The exception is **Translate to English**, which auto-detects on purpose — you often don't know in advance what language you're about to hear, and pinning the wrong one garbles the result.
 
 ## Troubleshooting
 
 **No audio after response:**
-1. Check the TTS server is running: `curl http://localhost:8000/v1/models`
-2. Test TTS directly: `echo "hello" | ./scripts/speak.sh`
-3. Check the hook path in `settings.json` is correct and absolute
-4. Remember only **dictated** turns are spoken — typed prompts stay silent by design
+1. Check **Mute Spoken Replies** is off in the menubar dropdown. While it is on, the menubar icon is a slashed speaker and no reply is spoken.
+2. Check the TTS server is running: `curl http://localhost:8000/v1/models`. If you changed the port in Settings → Advanced → **Server**, use that port instead of 8000.
+3. Test TTS directly: `echo "hello" | ./scripts/speak.sh`
+4. Check the hook path in `settings.json` is correct and absolute
+5. Check Settings → Voice → **Speak**. With **Only when I dictate** (the default), only **dictated** turns are spoken: typed prompts stay silent by design. **Only when I'm needed** also stays silent when a turn simply succeeded.
 
 **Hands-Free off ("on-device speech model missing" or "on-device speech failed"):**
 1. Open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages
@@ -322,7 +323,7 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 **Push-to-talk not typing text:**
 1. Check Accessibility permission is granted in System Settings
 2. After an update or a rebuild, remove and re-add the app in Accessibility (and Microphone) settings — macOS ties the grant to the exact build (see [First launch on a new Mac](#first-launch-on-a-new-mac))
-3. Check the Events Log in the menubar for diagnostic details
+3. Check the Events Log in Settings → Advanced → **Diagnostics** for diagnostic details
 
 ---
 
@@ -338,7 +339,7 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 - [jq](https://jqlang.github.io/jq/) — only needed to run the hooks straight from the source tree (the built `.app` bundles its own copy). Install with one of:
   ```bash
   # Option A: Direct download (no package manager needed)
-  curl -L -o /usr/local/bin/jq https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-arm64 && chmod +x /usr/local/bin/jq
+  curl -L -o /usr/local/bin/jq https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-arm64 && chmod +x /usr/local/bin/jq
 
   # Option B: Homebrew (if you have it)
   brew install jq
