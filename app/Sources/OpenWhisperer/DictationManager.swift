@@ -20,6 +20,12 @@ class DictationManager: ObservableObject {
 
     @Published var lastTranscription: String = ""
     @Published var error: String?
+    /// Why the last dictation was not typed, or typed but not sent (`DeliveryRefusal`,
+    /// Kit), for the overlay. Cleared after `DeliveryRefusal.overlaySeconds`, by the next
+    /// delivery, and when the next recording starts, so the line never covers a live
+    /// recording or stands in for Hands-Free's "Listening…" for long.
+    @Published var deliveryRefusal: String?
+    private var deliveryRefusalClear: DispatchWorkItem?
     /// Mirrors recorder.state as a direct @Published so SwiftUI views reliably update.
     @Published var recorderState: AudioRecorder.State = .idle
     /// Current interaction mode
@@ -94,6 +100,7 @@ class DictationManager: ObservableObject {
     private var originPID: pid_t = 0
 
     private var recorderSink: AnyCancellable?
+    private var refusalClearSink: AnyCancellable?
     private var engineErrorSink: AnyCancellable?
     private var uploadWatchdog: DispatchWorkItem?
     /// True once the STT model finished loading this session (main-thread only).
@@ -138,6 +145,14 @@ class DictationManager: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] newState in
                 self?.recorderState = newState
+            }
+        // The refusal line clears when a recording starts. DispatchQueue.main, not RunLoop.main
+        // (see the note below): refuse() runs on the main queue while a menu is tracking, and a
+        // `.recording` held back until the menu closes would then clear a newer refusal.
+        refusalClearSink = recorder.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] newState in
+                if newState == .recording { self?.clearDeliveryRefusal() }
             }
 
         // Playback state is published in-process; the handler still gates itself on
@@ -470,6 +485,15 @@ class DictationManager: ObservableObject {
             os_log(.default, log: dictLog, "Frontmost not a regular app; using last regular PID %d", targetPID)
         }
         // else: keep the previous targetPID
+        //
+        // A remembered PID (either fallback) may belong to an app that has quit since: then
+        // there is no captured target (0), as when nothing was ever captured, so typing
+        // keeps its old behaviour instead of being refused as "the app has quit" — the
+        // user never dictated into that app.
+        if targetPID != 0, !Self.isAlive(targetPID) {
+            os_log(.default, log: dictLog, "Remembered PID %d has quit; no captured target", targetPID)
+            targetPID = 0
+        }
     }
 
     // MARK: - Mode Change Handling
@@ -954,7 +978,7 @@ class DictationManager: ObservableObject {
                 // Capped recording: keep it where the user can find it, type nowhere.
                 os_log(.default, log: dictLog, "Transcribed %d chars from a capped recording; kept in history, not typed", finalText.count)
                 lastTranscription = finalText
-                error = "Recording stopped after \(Int(RecordingCap.seconds / 60)) minutes — the transcript is in Record Voice & Text, not typed"
+                error = "Recording stopped after \(Int(RecordingCap.seconds / 60)) minutes: not typed."
                 return
             }
             os_log(.default, log: dictLog, "Transcribed: %{public}@, inserting into PID %d", finalText, pid)
@@ -1094,6 +1118,39 @@ class DictationManager: ObservableObject {
     private func insertText(_ text: String, intoPID pid: pid_t, forceSubmit: Bool = false, completion: @escaping () -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
 
+        // Never type into an app other than the target (Hakan's rule, 8 Dec 2026). Through
+        // 2.1.0 an App Focus app that was not running fell back to the captured app
+        // (`resolveAutoFocusPID() ?? pid`), and a captured app that had quit fell through
+        // AX to CGEvent typing — both put the text, and with Auto-Submit or hands-free the
+        // Enter, into whatever was in front. Each case is refused with a `DeliveryRefusal`:
+        // nothing typed, no Enter. The callers set `lastTranscription` before this.
+        //
+        // App Focus first: when set and running it overrides the captured PID.
+        let focusPID: pid_t
+        switch resolveAutoFocus() {
+        case .off:
+            focusPID = 0
+        case .running(let found):
+            focusPID = found
+        case .notRunning(let target):
+            os_log(.default, log: dictLog, "App Focus target not running (%{public}@): not typed, no Enter", String(describing: target))
+            refuse(.focusAppNotOpen(appName: Self.displayName(of: target)))
+            completion()
+            return
+        }
+
+        // The app the text goes to has quit (closed while the transcription ran). pid 0
+        // (nothing captured) keeps its old behaviour: there is no target to protect.
+        let targetPID = focusPID != 0 ? focusPID : pid
+        if targetPID != 0, !Self.isAlive(targetPID) {
+            os_log(.default, log: dictLog, "Target PID %d has quit: not typed, no Enter", targetPID)
+            refuse(.targetQuit)
+            completion()
+            return
+        }
+        let targetName = NSRunningApplication(processIdentifier: targetPID)?.localizedName ?? "The app"
+        clearDeliveryRefusal()
+
         // Record the voice-turn signal so the UserPromptSubmit hook can recognise
         // THIS dictation as the voice turn (content-correlation). Written BEFORE the
         // auto-submit Enter so the signal exists when the hook fires.
@@ -1102,9 +1159,6 @@ class DictationManager: ObservableObject {
         try? VoiceSignal.signalContents(hash: voiceHash, timestamp: voiceTS)
             .write(to: Paths.voiceTurn, atomically: true, encoding: .utf8)
 
-        // Resolve which app to focus: Auto-Focus target overrides captured PID
-        let focusPID = resolveAutoFocusPID() ?? pid
-        let targetPID = focusPID != 0 ? focusPID : pid
 
         // Arm the will-speak indicator only when the dictation landed in a
         // plausible CLI host — dictating into WhatsApp/Safari/Mail writes the
@@ -1120,7 +1174,7 @@ class DictationManager: ObservableObject {
 
         // Wrap completion: auto-submit (Enter) first, then return to origin app
         let autoSubmitEnabled = FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)
-        let wrappedCompletion: () -> Void = {
+        let wrappedCompletion: (Bool) -> Void = { [weak self] delivered in
             let returnBlock = {
                 if returnPID != 0, let originApp = NSRunningApplication(processIdentifier: returnPID) {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
@@ -1132,18 +1186,32 @@ class DictationManager: ObservableObject {
                 completion()
             }
 
+            guard delivered else {
+                // Refused inside doInsertText: nothing typed, so no Enter and no return.
+                completion()
+                return
+            }
             if autoSubmitEnabled || forceSubmit {
-                // Press Enter after text insertion, before returning
+                // Press Enter after text insertion, before returning. Enter is posted to the
+                // session, so it reaches whatever app is in front: press it only when that
+                // is the target (pid 0: nothing captured, old behaviour).
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    if let enterDown = CGEvent(keyboardEventSource: nil, virtualKey: 0x24, keyDown: true),
-                       let enterUp = CGEvent(keyboardEventSource: nil, virtualKey: 0x24, keyDown: false) {
-                        enterDown.post(tap: .cgSessionEventTap)
-                        enterUp.post(tap: .cgSessionEventTap)
-                        os_log(.default, log: dictLog, "Auto-submit: Enter pressed")
-                    }
-                    // Delay return to let Enter propagate
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                        returnBlock()
+                    Self.whenFrontmost(targetPID) { inFront in
+                        if inFront {
+                            if let enterDown = CGEvent(keyboardEventSource: nil, virtualKey: 0x24, keyDown: true),
+                               let enterUp = CGEvent(keyboardEventSource: nil, virtualKey: 0x24, keyDown: false) {
+                                enterDown.post(tap: .cgSessionEventTap)
+                                enterUp.post(tap: .cgSessionEventTap)
+                                os_log(.default, log: dictLog, "Auto-submit: Enter pressed")
+                            }
+                        } else {
+                            os_log(.default, log: dictLog, "Auto-submit: PID %d not in front, Enter not pressed", targetPID)
+                            self?.refuse(.notSubmitted(appName: targetName))
+                        }
+                        // Delay return to let Enter propagate
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                            returnBlock()
+                        }
                     }
                 }
             } else {
@@ -1160,12 +1228,12 @@ class DictationManager: ObservableObject {
             os_log(.default, log: dictLog, "Activating app: %{public}@ (PID %d)", app.localizedName ?? "?", targetPID)
             // Delay to let activation complete before inserting text
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                self?.doInsertText(text, pid: targetPID, completion: wrappedCompletion)
+                self?.doInsertText(text, pid: targetPID, targetName: targetName, completion: wrappedCompletion)
             }
             return
         }
 
-        doInsertText(text, pid: targetPID, completion: wrappedCompletion)
+        doInsertText(text, pid: targetPID, targetName: targetName, completion: wrappedCompletion)
     }
 
     /// Whether "with return" is enabled (return to origin app after auto-focus insertion).
@@ -1174,47 +1242,118 @@ class DictationManager: ObservableObject {
     }
 
     /// Performs the actual text insertion after the target app is focused.
-    private func doInsertText(_ text: String, pid: pid_t, completion: @escaping () -> Void) {
+    /// `completion(true)` once the text is in; `completion(false)` when it was refused
+    /// (then nothing was typed, and the caller must not press Enter).
+    private func doInsertText(_ text: String, pid: pid_t, targetName: String,
+                              completion: @escaping (Bool) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
 
-        // Tier 1: AXUIElement — works for native AppKit apps
+        // Tier 1: AXUIElement — works for native AppKit apps. Addresses the PID itself,
+        // so it never reaches another app.
         if pid != 0 && insertViaAccessibility(text, pid: pid) {
             os_log(.default, log: dictLog, "Inserted via AXUIElement for PID %d", pid)
-            completion()
+            completion(true)
             return
         }
 
-        os_log(.default, log: dictLog, "AX insert failed, falling back to CGEvent Unicode typing")
+        // Tier 2: CGEvent keyboardSetUnicodeString — types text without touching clipboard.
+        // These keystrokes go to whatever app is in front, so type them only when that is
+        // the target: an app still quitting (windows gone, process not yet exited) or one
+        // that never came forward would otherwise get the text. pid 0: old behaviour.
+        Self.whenFrontmost(pid) { [weak self] inFront in
+            guard let self else { return }
+            guard inFront else {
+                os_log(.default, log: dictLog, "AX insert failed and PID %d is not in front: not typed", pid)
+                self.removeVoiceTurn(ifHashOf: text)
+                self.refuse(Self.isAlive(pid) ? .notInFront(appName: targetName) : .targetQuit)
+                completion(false)
+                return
+            }
+            os_log(.default, log: dictLog, "AX insert failed, falling back to CGEvent Unicode typing")
+            self.typeViaUnicodeEvents(text) {
+                completion(true)
+            }
+        }
+    }
 
-        // Tier 2: CGEvent keyboardSetUnicodeString — types text without touching clipboard
-        typeViaUnicodeEvents(text) {
-            completion()
+    // MARK: - Delivery refusals
+
+    /// Show why a dictation was not typed (or not sent): the overlay's status line for
+    /// `DeliveryRefusal.overlaySeconds`, and `error` (Settings → Dictation, Diagnostics).
+    private func refuse(_ refusal: DeliveryRefusal) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        error = refusal.message
+        deliveryRefusal = refusal.message
+        deliveryRefusalClear?.cancel()
+        let clear = DispatchWorkItem { [weak self] in self?.deliveryRefusal = nil }
+        deliveryRefusalClear = clear
+        DispatchQueue.main.asyncAfter(deadline: .now() + DeliveryRefusal.overlaySeconds, execute: clear)
+    }
+
+    private func clearDeliveryRefusal() {
+        deliveryRefusalClear?.cancel()
+        deliveryRefusalClear = nil
+        if deliveryRefusal != nil { deliveryRefusal = nil }
+    }
+
+    /// Whether `pid` is a running app that has not been told to quit and finished.
+    private static func isAlive(_ pid: pid_t) -> Bool {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
+        return !app.isTerminated
+    }
+
+    /// Calls back on main with whether `pid` is the frontmost app, waiting up to 1 s (every
+    /// 50 ms) for an activation still under way: `activate()` is asynchronous and the
+    /// fixed 0.25 s before typing is not a promise. pid 0 (nothing captured) reports true,
+    /// keeping the old behaviour for that case.
+    private static func whenFrontmost(_ pid: pid_t, completion: @escaping (Bool) -> Void) {
+        guard pid != 0 else { completion(true); return }
+        func check(_ triesLeft: Int) {
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if front == pid, isAlive(pid) { completion(true); return }
+            guard triesLeft > 0, isAlive(pid) else { completion(false); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { check(triesLeft - 1) }
+        }
+        check(20)
+    }
+
+    /// Remove `voice_turn` when it still holds this text's hash: the text was never typed,
+    /// so no prompt can claim it, and the will-speak indicator would stay lit for nothing.
+    private func removeVoiceTurn(ifHashOf text: String) {
+        let hash = VoiceSignal.canonicalHash(text)
+        if let stored = try? String(contentsOf: Paths.voiceTurn, encoding: .utf8),
+           stored.contains(hash) {
+            try? FileManager.default.removeItem(at: Paths.voiceTurn)
+            refreshSpeakArmed()
         }
     }
 
     // MARK: - Auto-Focus Resolution
 
-    /// If Auto-Focus is enabled, find the PID of the configured app.
-    /// Returns nil if Auto-Focus is not enabled or app isn't running.
-    private func resolveAutoFocusPID() -> pid_t? {
-        guard let value = try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-              !value.isEmpty else { return nil }
-        let apps = NSWorkspace.shared.runningApplications
-        switch FocusTarget.parse(value) {
-        case .bundleID(let bid):
-            // Installed-app pick — match by bundle identifier (robust, locale-independent).
-            return apps.first(where: { $0.bundleIdentifier == bid })?.processIdentifier
+    /// Resolve the saved App Focus value against the running apps (`AutoFocusResolution`,
+    /// Kit, tested). `.notRunning` must be refused by the caller, never typed elsewhere.
+    private func resolveAutoFocus() -> AutoFocusResolution {
+        let stored = try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8)
+        let running = NSWorkspace.shared.runningApplications.map {
+            AutoFocusResolution.RunningApp(name: $0.localizedName, bundleID: $0.bundleIdentifier,
+                                           bundleName: $0.bundleURL?.deletingPathExtension().lastPathComponent,
+                                           pid: $0.processIdentifier)
+        }
+        return AutoFocusResolution.resolve(stored: stored, running: running)
+    }
+
+    /// The name to show for an App Focus target that is not running: the installed app's
+    /// display name for a bundle-id pick (falling back to the id), the saved name otherwise.
+    private static func displayName(of target: FocusTarget) -> String {
+        switch target {
         case .name(let name):
-            // Curated favorites + custom + legacy values store the display name.
-            if let app = apps.first(where: { $0.localizedName == name }) {
-                return app.processIdentifier
+            return name
+        case .bundleID(let bid):
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
+                let name = FileManager.default.displayName(atPath: url.path)
+                return name.hasSuffix(".app") ? String(name.dropLast(4)) : name
             }
-            // Bundle-name prefix (e.g. "Code" matches "Code - Insiders") (#17)
-            if let app = apps.first(where: { ($0.localizedName ?? "").hasPrefix(name) }) {
-                return app.processIdentifier
-            }
-            return nil
+            return bid
         }
     }
 
