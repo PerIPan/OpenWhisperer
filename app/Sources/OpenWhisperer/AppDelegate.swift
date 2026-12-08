@@ -35,8 +35,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ConfigManager.migrateCodexInlineHook()
         // Replace a connected Pi extension copied by an older app (Pi has no hook to update it).
         ConfigManager.refreshPiExtensionIfStale()
-        // Delete the orphaned overlay_lines pref (grip removed with menubar history).
-        ConfigManager.removeLegacyOverlayLines()
         // Move a legacy ~/Documents Whisper hub into Application Support before the
         // model is loaded, so an existing 1.5 GB cache isn't re-downloaded.
         ModelStorage.migrateWhisperHubIfNeeded()
