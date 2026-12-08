@@ -79,20 +79,20 @@ enum Paths {
     /// Optional STT glossary (comma/newline-separated terms; see VocabularyCorrector).
     static let sttVocabulary = appSupport.appendingPathComponent("stt_vocabulary")
 
-    /// TTS voice file (tts-hook.sh reads voice name from this)
+    /// TTS voice file (the app speaks in it; voice-shared.sh and Pi read it for the nudge)
     static let ttsVoice = appSupport.appendingPathComponent("tts_voice")
     /// Selected appearance (see `OWTheme`); absent means the default cream.
     static let uiTheme = appSupport.appendingPathComponent("ui_theme")
 
-    /// TTS spoken-summary style/length: terse | normal | rich. Read by
+    /// TTS spoken-summary style/length: terse | normal | rich | full. Read by
     /// voice-context.sh to shape the nudge; overridable per-project via OW_TTS_STYLE.
     static let ttsStyle = appSupport.appendingPathComponent("tts_style")
 
     /// Legacy name for `ttsStyle` (pre-rename). Migrated to `tts_style` on launch.
     static let legacyVoiceDetail = appSupport.appendingPathComponent("voice_detail")
 
-    /// When replies are spoken: `voice` (default — only dictated turns) | `text`
-    /// (only typed turns) | `always`. Read by voice-context.sh / codex-tts-hook.sh;
+    /// When replies are spoken: `voice` (default — only dictated turns) | `always` |
+    /// `needed` (the model decides). Read by voice-shared.sh (all hooks) and Pi's extension;
     /// overridable per-project via OW_TTS_RESPONSE.
     static let ttsResponseMode = appSupport.appendingPathComponent("tts_response_mode")
 
@@ -114,7 +114,7 @@ enum Paths {
     /// `resolve_flavor()` in voice-shared.sh; `OW_TTS_PERSONA` overrides it per project.
     static let ttsPersona = appSupport.appendingPathComponent("tts_persona")
 
-    /// TTS volume file (tts-hook.sh reads volume level from this)
+    /// TTS volume file (read only by the app's own player; speak.sh uses TTS_VOLUME)
     static let ttsVolume = appSupport.appendingPathComponent("tts_volume")
 
     // `tts_speed` (the Speed slider) is no longer read: Pocket TTS, the only engine since
@@ -131,7 +131,7 @@ enum Paths {
     /// (menu toggle off, or the overlay's X button). Absent = show on launch.
     static let overlayHidden = appSupport.appendingPathComponent("overlay_hidden")
 
-    /// Overlay analyzer style: led_bars | graph | curtain (see OverlayStyle.parse).
+    /// Overlay style: wave (default) | led_bars | graph | curtain (see OverlayStyle.parse).
     static let overlayStyle = appSupport.appendingPathComponent("overlay_style")
 
     /// Overlay window size ("WxH", e.g. "220x84"; see OverlaySize.parse).
@@ -139,7 +139,7 @@ enum Paths {
     /// Wave-overlay transcript-line count (0…3), the 1.6.0 resize-grip pref.
     static let overlayLines = appSupport.appendingPathComponent("overlay_lines")
 
-    /// Selected AI platform (claudeCode, codexCLI)
+    /// Most recently connected agent (claudeCode, codexCLI, pi, antigravity)
     static let selectedPlatform = appSupport.appendingPathComponent("selected_platform")
 
     /// Claude Code settings
