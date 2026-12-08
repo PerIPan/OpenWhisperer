@@ -15,6 +15,7 @@ failures += handsFreeOnDeviceFailures()
 failures += handsFreeResumeFailures()
 failures += voiceIDParityFailures()
 failures += piSpeakToolFailures()
+failures += speakScriptFailures()
 
 if failures.isEmpty {
     print("✅ HookTests: all checks passed")
