@@ -123,10 +123,6 @@ enum Paths {
     /// What `ConfigManager.migrateVoiceToPocket()` moved, for Diagnostics: "<old> → <new>".
     static let voiceMovedNote = appSupport.appendingPathComponent(".voice-moved-to-pocket")
 
-    /// Legacy (pre menubar-history): the overlay resize grip's persisted line count.
-    /// Kept only so `ConfigManager.removeLegacyOverlayLines()` can delete stale files.
-    static let legacyOverlayLines = appSupport.appendingPathComponent("overlay_lines")
-
     /// Overlay visibility flag — present when the user hid the floating overlay
     /// (menu toggle off, or the overlay's X button). Absent = show on launch.
     static let overlayHidden = appSupport.appendingPathComponent("overlay_hidden")

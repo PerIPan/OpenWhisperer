@@ -18,6 +18,7 @@ failures += piSpeakToolFailures()
 failures += sdkSelectFailures()
 failures += speakScriptFailures()
 failures += ttsServerTimeoutFailures()
+failures += overlayLinesFailures()
 
 if failures.isEmpty {
     print("✅ HookTests: all checks passed")
