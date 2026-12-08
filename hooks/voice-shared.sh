@@ -252,11 +252,13 @@ article() {
 
 
 # Reply language for the six-language voices: jane in Spanish, Italian, Portuguese, Dutch, German
-# and French. A Dutch voice reading English text is pointless, so when one of those voices is
-# active we tell the model to write the spoken summary in that language. The language rides
-# inside the voice id (`pocket:<lang>:jane`), so this is a plain code→name lookup.
+# and French. When one of those voices is active, its language is the *default* language of the
+# text passed to `speak`; the model may switch (see below). The language rides inside the voice
+# id (`pocket:<lang>:jane`), so this is a plain code→name lookup.
 #
-# Like the persona map, this lives ONLY here — no Swift parity pair — and HookTests is its guard.
+# This map steers the model, so it is the source of truth, but it has two mirrors: the group
+# names in TTSVoiceRegistry (Kit) and Pi's LANGUAGES map. HookTests holds all three equal
+# (voiceLanguageParityFailures, piNudgeParityFailures): change them together.
 # The English voices are unaffected; `en` gets no line since English is the default.
 # Owner, 3 Nov 2026 (Pocket TTS only): the map holds exactly the seven languages Pocket speaks. A
 # language Pocket has no model for gets no voice, so it gets no line either — not from an old

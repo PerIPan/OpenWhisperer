@@ -1,0 +1,104 @@
+import Foundation
+
+/// Where App Focus sends a dictation, decided from the saved `auto_focus_app` value and
+/// the apps that are running.
+///
+/// Through 2.1.0 the app resolved this to an optional PID and fell back to the app that
+/// was in front at key-down (`resolveAutoFocusPID() ?? pid`) whenever the chosen app was
+/// not running — so the text was typed into that other app, and with Auto-Submit (or
+/// hands-free, which always submits) Enter was pressed there too. `.notRunning` is now a
+/// result of its own, and the caller refuses: nothing is typed and no Enter is pressed.
+public enum AutoFocusResolution: Equatable {
+    /// App Focus is off (no value saved, or only whitespace): type into the captured app.
+    case off
+    /// The chosen app is running with this PID.
+    case running(pid: Int32)
+    /// App Focus names an app that is not running. Never fall back to another app.
+    case notRunning(FocusTarget)
+
+    /// One running app, as much of it as the match needs.
+    public struct RunningApp: Equatable {
+        public let name: String?
+        public let bundleID: String?
+        /// The app bundle's file name without ".app" ("Visual Studio Code" for VS Code,
+        /// whose display name is "Code").
+        public let bundleName: String?
+        public let pid: Int32
+
+        public init(name: String?, bundleID: String?, bundleName: String? = nil, pid: Int32) {
+            self.name = name
+            self.bundleID = bundleID
+            self.bundleName = bundleName
+            self.pid = pid
+        }
+    }
+
+    /// Resolve a saved `auto_focus_app` value against the running apps. A tagged bundle id
+    /// matches exactly. A bare name matches, in this order: a display name exactly, a
+    /// display name as a prefix ("Code" finds "Code - Insiders", #17) — both as in 2.1.0 —
+    /// then, ignoring case, a display name or the app bundle's file name ("ghostty" finds
+    /// Ghostty, "Visual Studio Code" finds Code). The last two are new: 2.1.0 fell back to
+    /// the app in front when a name matched nothing, so a Custom name typed loosely still
+    /// "worked" by accident; with that fallback gone it would block every dictation.
+    public static func resolve(stored: String?, running: [RunningApp]) -> AutoFocusResolution {
+        let value = (stored ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return .off }
+        let target = FocusTarget.parse(value)
+        switch target {
+        case .bundleID(let bid):
+            if let app = running.first(where: { $0.bundleID == bid }) {
+                return .running(pid: app.pid)
+            }
+        case .name(let name):
+            if let app = running.first(where: { $0.name == name }) {
+                return .running(pid: app.pid)
+            }
+            if let app = running.first(where: { ($0.name ?? "").hasPrefix(name) }) {
+                return .running(pid: app.pid)
+            }
+            if let app = running.first(where: {
+                $0.name?.caseInsensitiveCompare(name) == .orderedSame
+                    || $0.bundleName?.caseInsensitiveCompare(name) == .orderedSame
+            }) {
+                return .running(pid: app.pid)
+            }
+        }
+        return .notRunning(target)
+    }
+}
+
+/// Why a dictation was not typed, or typed but not sent. One source for the wording,
+/// shown in the overlay's status line and in Settings → Dictation.
+///
+/// The lines say only what happened. They do not point at a place where the text is
+/// kept: Record Voice & Text is still a placeholder window in 2.1.0.
+public enum DeliveryRefusal: Equatable {
+    /// App Focus names an app that is not running.
+    case focusAppNotOpen(appName: String)
+    /// The app the dictation started in quit before the text was ready.
+    case targetQuit
+    /// The target never came to the front, and the only way left to type was keystrokes
+    /// to the front app. Nothing typed.
+    case notInFront(appName: String)
+    /// The text went into the target (Accessibility), but it never came to the front,
+    /// so Return was not pressed: it would have gone to another app.
+    case notSubmitted(appName: String)
+    /// A bare trigger word ("send" with Auto-Submit): nothing to type, and the target never
+    /// came to the front, so Return was not pressed either.
+    case enterNotPressed(appName: String)
+
+    public var message: String {
+        switch self {
+        case .focusAppNotOpen(let name): return "Not typed: \(name) is not open (App Focus)."
+        case .targetQuit: return "Not typed: the app you dictated into has quit."
+        case .notInFront(let name): return "Not typed: \(name) did not come to the front."
+        case .notSubmitted(let name): return "Typed, not sent: \(name) did not come to the front."
+        case .enterNotPressed(let name): return "Not sent: \(name) did not come to the front."
+        }
+    }
+
+    /// Seconds the overlay keeps the line before it clears by itself. A new recording or
+    /// a dictation that is delivered clears it sooner. Long enough to read; short enough
+    /// that it never stands in for Hands-Free's "Listening…" for long.
+    public static let overlaySeconds: Double = 8
+}

@@ -362,6 +362,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             dm.$sttFailed.sink { _ in recompute() }.store(in: &statusCancellables)
             dm.$sttStatus.sink { _ in recompute() }.store(in: &statusCancellables)
             dm.$handsFreeBlock.sink { _ in recompute() }.store(in: &statusCancellables)
+            dm.$deliveryRefusal.sink { _ in recompute() }.store(in: &statusCancellables)
             // Feed the Wave-style transcript rows (the 1.6.0 pane). Memory-bounded.
             dm.$lastTranscription
                 .dropFirst()
@@ -381,7 +382,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     /// Priority: STT failure (dictation-blocking) > hands-free off (no on-device speech
-    /// model) > STT still loading > setup failure > ready.
+    /// model) > last dictation not typed (App Focus app not open) > STT still loading >
+    /// setup failure > ready.
     private func recomputeStatus() {
         if let dm = dictationManager {
             if dm.sttFailed {
@@ -391,6 +393,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             }
             if let block = dm.handsFreeBlock {
                 statusText = block.overlayText
+                statusIsError = true
+                return
+            }
+            if let refusal = dm.deliveryRefusal {
+                statusText = refusal
                 statusIsError = true
                 return
             }

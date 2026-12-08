@@ -14,7 +14,10 @@ DMG_NAME="OpenWhisperer-$VERSION"
 
 echo "=== Building Open Whisperer ==="
 
-# Step 1: Build Swift binary
+# Step 1: Build Swift binary. On a Mac with only the Command Line Tools, their default SDK (27+)
+# can't build the app: pick an older one when needed (see sdk-select.sh). SDKROOT, if set, wins.
+. "$SCRIPT_DIR/sdk-select.sh"
+ow_use_buildable_sdk || exit 1
 echo "Compiling Swift..."
 cd "$SCRIPT_DIR"
 swift build -c release 2>&1
@@ -65,21 +68,31 @@ chmod +x "$APP_BUNDLE/Contents/Resources/hooks/voice-shared.sh"
 chmod +x "$APP_BUNDLE/Contents/Resources/hooks/agy-previnvocation.sh"
 chmod +x "$APP_BUNDLE/Contents/Resources/scripts/speak.sh"
 
-# Step 4: Bundle jq binary (detect architecture) — the hooks use jq for JSON
+# Step 4: Bundle jq — the hooks use it for JSON. Always jqlang's own release binary, pinned by
+# sha256: it is self-contained. Through 2.1.0 this copied `which jq`, which on a build Mac with
+# Homebrew is Homebrew's jq, linked to /opt/homebrew's libjq and libonig: it does not start on a
+# Mac without Homebrew (macOS 14 has no /usr/bin/jq), so the hooks read no prompt and no reply
+# was spoken there. The download is cached in .build so a rebuild needs no network.
 ARCH=$(uname -m)
 echo "Bundling jq..."
-JQ_PATH=$(which jq 2>/dev/null || echo "")
-if [ -z "$JQ_PATH" ]; then
-    if [ "$ARCH" = "arm64" ]; then
-        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-arm64"
-    else
-        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64"
-    fi
-    echo "Downloading jq for $ARCH..."
-    curl -LsS "$JQ_URL" -o "$APP_BUNDLE/Contents/Resources/jq"
+JQ_VERSION="1.8.2"
+if [ "$ARCH" = "arm64" ]; then
+    JQ_ASSET="jq-macos-arm64"; JQ_SHA256="2d75340ba57a4b4b4c8708a21c2dc8e958a48aaa8bba13b27f77f6e4c0eca07e"
 else
-    cp "$JQ_PATH" "$APP_BUNDLE/Contents/Resources/jq"
+    JQ_ASSET="jq-macos-amd64"; JQ_SHA256="e94b266e3c26690550006abe63152b782280f4e14374accdf04cbde844f00bc0"
 fi
+JQ_CACHE="$SCRIPT_DIR/.build/jq-$JQ_VERSION-$JQ_ASSET"
+if [ ! -f "$JQ_CACHE" ] || [ "$(shasum -a 256 "$JQ_CACHE" | cut -d' ' -f1)" != "$JQ_SHA256" ]; then
+    echo "Downloading jq $JQ_VERSION ($JQ_ASSET)..."
+    curl -fLsS "https://github.com/jqlang/jq/releases/download/jq-$JQ_VERSION/$JQ_ASSET" -o "$JQ_CACHE.part"
+    mv "$JQ_CACHE.part" "$JQ_CACHE"
+fi
+if [ "$(shasum -a 256 "$JQ_CACHE" | cut -d' ' -f1)" != "$JQ_SHA256" ]; then
+    echo "ERROR: jq $JQ_VERSION ($JQ_ASSET) does not match its pinned sha256; not bundling it." >&2
+    rm -f "$JQ_CACHE"
+    exit 1
+fi
+cp "$JQ_CACHE" "$APP_BUNDLE/Contents/Resources/jq"
 chmod +x "$APP_BUNDLE/Contents/Resources/jq"
 
 # Step 5: Bundle Pocket TTS — the default English voice engine since 2.0.9 (see PocketTTS in the
