@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Open Whisperer is a macOS **menubar app** (Swift/SwiftUI, Apple Silicon, macOS 14+) that adds full voice mode to **Claude Code**, **Codex CLI**, and **Pi**: dictation in (speech→text, typed into the focused app) and spoken replies out (text→speech). Everything runs locally — no cloud APIs.
 
-> **README scope.** `README.md` is the user-facing document: what the app does, how to install it, the configuration reference, and the release notes. It was rewritten for the Swift architecture and is accurate — the only Python mentions left are historical prose saying the Python server, virtualenv and `setup.sh` are *gone*. (An earlier version of this note warned the README still documented that stack; it no longer does.) The README's `[VOICE:]` tag mechanism is vestigial — see "Voice-turn handshake" in AGENTS.md for what actually runs.
+> **README scope.** `README.md` is the user-facing document: what the app does, how to install it, the configuration reference, and the release notes. It was rewritten for the Swift architecture and is accurate — the only Python mentions left are historical prose saying the Python server, virtualenv and `setup.sh` are *gone*. (An earlier version of this note warned the README still documented that stack; it no longer does.) The README mentions the old `[VOICE:]` tag only to say it is gone (a 1.5.0 release note, and "no … `[VOICE:]` tag is required"); leave those lines. What actually runs is in "Voice-turn handshake" in AGENTS.md.
 
 For commands, testing, changes workflow, commit message rules, architecture details, and developer conventions:
 See @AGENTS.md

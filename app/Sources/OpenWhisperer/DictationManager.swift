@@ -1001,9 +1001,9 @@ class DictationManager: ObservableObject {
 
     // MARK: - Will-speak indicator
 
-    /// Matches the 900 s voice_turn TTL in voice-context.sh / codex-tts-hook.sh. This is the
-    /// window in which a dictated prompt can still be *claimed*, so it must not be shortened
-    /// independently of the hooks.
+    /// Matches the 900 s voice_turn TTL (FRESHNESS in voice-shared.sh, FRESHNESS_S in Pi's
+    /// extension). This is the window in which a dictated prompt can still be *claimed*, so
+    /// it must not be shortened independently of the hooks.
     private static let voiceTurnTTL: TimeInterval = 900
 
     /// How long the will-speak indicator stays lit on a signal nobody has claimed —
