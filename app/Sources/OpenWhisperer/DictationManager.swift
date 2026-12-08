@@ -1151,21 +1151,30 @@ class DictationManager: ObservableObject {
         let targetName = NSRunningApplication(processIdentifier: targetPID)?.localizedName ?? "The app"
         clearDeliveryRefusal()
 
-        // Record the voice-turn signal so the UserPromptSubmit hook can recognise
-        // THIS dictation as the voice turn (content-correlation). Written BEFORE the
-        // auto-submit Enter so the signal exists when the hook fires.
-        let voiceHash = VoiceSignal.canonicalHash(text)
-        let voiceTS = Int(Date().timeIntervalSince1970)
-        try? VoiceSignal.signalContents(hash: voiceHash, timestamp: voiceTS)
-            .write(to: Paths.voiceTurn, atomically: true, encoding: .utf8)
+        // A bare trigger word ("send" with Auto-Submit) leaves an empty text: nothing to type
+        // and no voice_turn, only the Enter (`DictationDelivery`, Kit). Through 2.1.0 the
+        // accessibility write of "" deleted a selection, and the hash of "" lit the
+        // will-speak indicator for a prompt that can never match it.
+        let delivery = DictationDelivery.plan(
+            text: text,
+            submit: forceSubmit || FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path))
 
+        if delivery.writesVoiceTurn {
+            // Record the voice-turn signal so the UserPromptSubmit hook can recognise
+            // THIS dictation as the voice turn (content-correlation). Written BEFORE the
+            // auto-submit Enter so the signal exists when the hook fires.
+            let voiceHash = VoiceSignal.canonicalHash(text)
+            let voiceTS = Int(Date().timeIntervalSince1970)
+            try? VoiceSignal.signalContents(hash: voiceHash, timestamp: voiceTS)
+                .write(to: Paths.voiceTurn, atomically: true, encoding: .utf8)
 
-        // Arm the will-speak indicator only when the dictation landed in a
-        // plausible CLI host — dictating into WhatsApp/Safari/Mail writes the
-        // signal too (the handshake can't know where you'll submit), but nothing
-        // there will ever claim it, so the icon would sit lit for the full TTL.
-        lastDictationTargetIsCLIHost = Self.isCLIHost(pid: targetPID)
-        refreshSpeakArmed()
+            // Arm the will-speak indicator only when the dictation landed in a
+            // plausible CLI host — dictating into WhatsApp/Safari/Mail writes the
+            // signal too (the handshake can't know where you'll submit), but nothing
+            // there will ever claim it, so the icon would sit lit for the full TTL.
+            lastDictationTargetIsCLIHost = Self.isCLIHost(pid: targetPID)
+            refreshSpeakArmed()
+        }
 
         // Capture current frontmost app as origin (for "with return")
         let currentFront = NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0
@@ -1173,7 +1182,6 @@ class DictationManager: ObservableObject {
         let returnPID = shouldReturn ? currentFront : 0
 
         // Wrap completion: auto-submit (Enter) first, then return to origin app
-        let autoSubmitEnabled = FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)
         let wrappedCompletion: (Bool) -> Void = { [weak self] delivered in
             let returnBlock = {
                 if returnPID != 0, let originApp = NSRunningApplication(processIdentifier: returnPID) {
@@ -1191,7 +1199,7 @@ class DictationManager: ObservableObject {
                 completion()
                 return
             }
-            if autoSubmitEnabled || forceSubmit {
+            if delivery.pressesEnter {
                 // Press Enter after text insertion, before returning. Enter is posted to the
                 // session, so it reaches whatever app is in front: press it only when that
                 // is the target (pid 0: nothing captured, old behaviour).
@@ -1219,6 +1227,17 @@ class DictationManager: ObservableObject {
             }
         }
 
+        // Nothing to type: still bring the target forward, then straight to the Enter, which
+        // `wrappedCompletion` presses only when the target is in front.
+        let deliver: () -> Void = { [weak self] in
+            if delivery.typesText {
+                self?.doInsertText(text, pid: targetPID, targetName: targetName, completion: wrappedCompletion)
+            } else {
+                os_log(.default, log: dictLog, "Empty text after the trigger word: nothing typed")
+                wrappedCompletion(true)
+            }
+        }
+
         // Check if target app is already frontmost
         let alreadyFocused = currentFront == targetPID
 
@@ -1227,13 +1246,11 @@ class DictationManager: ObservableObject {
             app.activate()
             os_log(.default, log: dictLog, "Activating app: %{public}@ (PID %d)", app.localizedName ?? "?", targetPID)
             // Delay to let activation complete before inserting text
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                self?.doInsertText(text, pid: targetPID, targetName: targetName, completion: wrappedCompletion)
-            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: deliver)
             return
         }
 
-        doInsertText(text, pid: targetPID, targetName: targetName, completion: wrappedCompletion)
+        deliver()
     }
 
     /// Whether "with return" is enabled (return to origin app after auto-focus insertion).
@@ -1359,6 +1376,9 @@ class DictationManager: ObservableObject {
 
     // MARK: - AXUIElement Text Insertion
 
+    /// Seconds the focused-element read may block the main thread (set on the app element).
+    private static let focusedElementReadTimeout: Float = 2.0
+
     /// Attempts to insert `text` at the cursor position in the app with the given PID.
     /// Must be called on the main thread.
     /// Returns true on success.
@@ -1374,6 +1394,13 @@ class DictationManager: ObservableObject {
         }
 
         let appElement = AXUIElementCreateApplication(pid)
+        // Bound the first call only. Every AX call here runs on the main thread, and an app
+        // that hangs (beach ball) held it for the system default, about 6 s, before this
+        // read failed. The timeout is set on the app element alone, and macOS applies it to
+        // that object only, so the focused element's write and read-back keep the default:
+        // a write that times out but lands later counts as failed, and the CGEvent fallback
+        // would then type the text a second time (#49).
+        AXUIElementSetMessagingTimeout(appElement, Self.focusedElementReadTimeout)
 
         // Get the focused UI element within that specific app.
         var focusedValue: AnyObject?
