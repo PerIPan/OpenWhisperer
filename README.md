@@ -28,14 +28,15 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ### 2.1.1
 
-- **Dictation goes only to the app it is meant for.** When the App Focus app is not open, or the app you dictated into quits or does not come to the front, nothing is typed and Return is never pressed in another app. The overlay and Settings → Dictation say why ("Not typed: Ghostty is not open (App Focus).").
+- **Dictation goes only to the app it is meant for, or nowhere.** When the App Focus app is not open, or the app you dictated into quits or does not come to the front, nothing is typed into another app and Return is never pressed there. Settings → Dictation, and the overlay in its Wave style, say why ("Not typed: Ghostty is not open (App Focus).").
 - **App Focus names typed by hand match more apps:** case is ignored, and the app's file name works too ("Visual Studio Code" finds Code).
-- **A frozen app no longer freezes Open Whisperer:** the wait for it is capped at 2 seconds.
+- **A frozen app holds Open Whisperer for at most 2 seconds,** not about 6, when it is asked for its text field.
 - **Saying only "send" no longer deletes selected text.** With Auto-Submit, Return is still pressed.
 - **Long spoken replies from `/v1/audio/speech` are no longer cut off after 10 seconds.**
 - **The overlay keeps its number of transcript lines** after a restart.
-- **Pi's speak tool reports a failure** when something other than Open Whisperer answers on its port, instead of "Speaking.". Run `/reload` in Pi, or restart it, to load it.
+- **Pi's speak tool reports a failure** when the server on its port answers with an error, or does not answer, instead of "Speaking.". Run `/reload` in Pi, or restart it, to load it.
 - **`scripts/speak.sh` says why nothing was spoken,** and exits with an error.
+- **The bundled jq runs on every Mac.** Through 2.1.0 the DMG could carry a jq that needed Homebrew; on a Mac without Homebrew and without its own jq (macOS 14), no reply was spoken.
 - **Building from source works with only the Command Line Tools** and the macOS 27 SDK: `build-dmg.sh` picks an SDK that builds.
 
 ### 2.1.0
@@ -351,7 +352,8 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 - [jq](https://jqlang.github.io/jq/) — only needed to run the hooks straight from the source tree (the built `.app` bundles its own copy). Install with one of:
   ```bash
   # Option A: Direct download (no package manager needed)
-  curl -L -o /usr/local/bin/jq https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-arm64 && chmod +x /usr/local/bin/jq
+  # (into ~/.local/bin, which needs no admin rights; put it on your PATH if it isn't)
+  mkdir -p ~/.local/bin && curl -fL -o ~/.local/bin/jq https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-arm64 && chmod +x ~/.local/bin/jq
 
   # Option B: Homebrew (if you have it)
   brew install jq

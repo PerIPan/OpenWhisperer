@@ -42,6 +42,9 @@ func ttsServerTimeoutFailures() -> [String] {
     if let receive = functionBody(named: "receive", in: code) {
         if let parsed = receive.range(of: "Self.parse("),
            let routed = receive.range(of: "route(", range: parsed.upperBound..<receive.endIndex) {
+            if !receive[parsed.upperBound..<routed.lowerBound].contains("Self.answerTimeout") {
+                failures.append("TTSHTTPServer.receive() must bound the answer with Self.answerTimeout once the request parses: a client that never reads would hold the connection until quit")
+            }
             if !receive[parsed.upperBound..<routed.lowerBound].contains("deadline.cancel()") {
                 failures.append("TTSHTTPServer.receive() must call deadline.cancel() once the request parses, before route(): otherwise a slow /v1/audio/speech answer is cut at 10 s")
             }

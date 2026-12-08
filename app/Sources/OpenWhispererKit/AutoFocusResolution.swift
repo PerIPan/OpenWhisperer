@@ -83,6 +83,9 @@ public enum DeliveryRefusal: Equatable {
     /// The text went into the target (Accessibility), but it never came to the front,
     /// so Return was not pressed: it would have gone to another app.
     case notSubmitted(appName: String)
+    /// A bare trigger word ("send" with Auto-Submit): nothing to type, and the target never
+    /// came to the front, so Return was not pressed either.
+    case enterNotPressed(appName: String)
 
     public var message: String {
         switch self {
@@ -90,6 +93,7 @@ public enum DeliveryRefusal: Equatable {
         case .targetQuit: return "Not typed: the app you dictated into has quit."
         case .notInFront(let name): return "Not typed: \(name) did not come to the front."
         case .notSubmitted(let name): return "Typed, not sent: \(name) did not come to the front."
+        case .enterNotPressed(let name): return "Not sent: \(name) did not come to the front."
         }
     }
 

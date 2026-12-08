@@ -1214,7 +1214,9 @@ class DictationManager: ObservableObject {
                             }
                         } else {
                             os_log(.default, log: dictLog, "Auto-submit: PID %d not in front, Enter not pressed", targetPID)
-                            self?.refuse(.notSubmitted(appName: targetName))
+                            // A bare "send" typed nothing: say "Not sent", not "Typed, not sent".
+                            self?.refuse(delivery.typesText ? .notSubmitted(appName: targetName)
+                                                            : .enterNotPressed(appName: targetName))
                         }
                         // Delay return to let Enter propagate
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {

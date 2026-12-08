@@ -58,6 +58,7 @@ func autoFocusResolutionFailures() -> [String] {
         (.targetQuit, "Not typed: the app you dictated into has quit."),
         (.notInFront(appName: "iTerm2"), "Not typed: iTerm2 did not come to the front."),
         (.notSubmitted(appName: "Mail"), "Typed, not sent: Mail did not come to the front."),
+        (.enterNotPressed(appName: "Terminal"), "Not sent: Terminal did not come to the front."),
     ]
     for (refusal, expected) in lines where refusal.message != expected {
         failures.append("DeliveryRefusal.\(refusal): got \(refusal.message.debugDescription); expected \(expected.debugDescription)")

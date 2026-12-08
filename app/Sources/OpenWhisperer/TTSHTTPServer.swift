@@ -76,6 +76,8 @@ final class TTSHTTPServer {
     /// which can download a stock voice first (up to 60 s) and is held to Pocket's own run
     /// limit. Through 2.1.0 this timer cut such a reply at 10 s, and curl got an empty reply.
     private static let requestTimeout: TimeInterval = 10
+    /// Upper bound on answering a parsed request (see `receive`).
+    private static let answerTimeout: TimeInterval = 300
 
     private func accept(_ conn: NWConnection) {
         conn.start(queue: queue)
@@ -100,6 +102,11 @@ final class TTSHTTPServer {
             }
             if let req = Self.parse(buf) {
                 deadline.cancel()  // the request is in; its answer may take longer than 10 s
+                // …but not forever: a client that never reads a long WAV would otherwise hold the
+                // connection and the audio until the app quits (the send never completes).
+                // `answerTimeout` covers a stock-voice download (60 s) plus synthesis with room.
+                // Cancelling a connection that already finished is a no-op.
+                self.queue.asyncAfter(deadline: .now() + Self.answerTimeout) { [weak answered = conn] in answered?.cancel() }
                 self.route(conn, req)
             } else if isComplete || error != nil {
                 self.respond(conn, "400 Bad Request", Data())

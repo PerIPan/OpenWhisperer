@@ -20,6 +20,7 @@ failures += sdkSelectFailures()
 failures += speakScriptFailures()
 failures += ttsServerTimeoutFailures()
 failures += overlayLinesFailures()
+failures += jqBundleFailures()
 
 if failures.isEmpty {
     print("✅ HookTests: all checks passed")
