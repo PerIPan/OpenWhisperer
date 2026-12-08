@@ -19,6 +19,8 @@ swift run HookTests                  # bash-hook integration tests (stubbed curl
 swift run OpenWhisperer --serve-tts  # headless TTS server on :8000 (no GUI) for curl/CI; TTS_PORT overrides
 ```
 
+**Command Line Tools only, macOS 27 SDK (their update of 15 Nov 2026):** from SDK 27, SwiftUI's `@State` is a macro whose plugin (SwiftUIMacros) only full Xcode ships, so `swift build` of the app fails with "plugin for module 'SwiftUIMacros' not found". Prefix it (and `swift run OpenWhisperer`) with an SDK below 27: `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk swift build`. The two test targets build either way. `build-dmg.sh` picks that SDK by itself (`app/sdk-select.sh`): only on the Command Line Tools, only when the plugin is missing, never over an `SDKROOT` you set; with no SDK below 27 installed it stops and says why.
+
 Manual TTS smoke checks (server must be running, GUI or `--serve-tts`):
 
 ```bash

@@ -14,7 +14,10 @@ DMG_NAME="OpenWhisperer-$VERSION"
 
 echo "=== Building Open Whisperer ==="
 
-# Step 1: Build Swift binary
+# Step 1: Build Swift binary. On a Mac with only the Command Line Tools, their default SDK (27+)
+# can't build the app: pick an older one when needed (see sdk-select.sh). SDKROOT, if set, wins.
+. "$SCRIPT_DIR/sdk-select.sh"
+ow_use_buildable_sdk || exit 1
 echo "Compiling Swift..."
 cd "$SCRIPT_DIR"
 swift build -c release 2>&1
@@ -71,9 +74,9 @@ echo "Bundling jq..."
 JQ_PATH=$(which jq 2>/dev/null || echo "")
 if [ -z "$JQ_PATH" ]; then
     if [ "$ARCH" = "arm64" ]; then
-        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-arm64"
+        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-arm64"
     else
-        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-macos-amd64"
+        JQ_URL="https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-macos-amd64"
     fi
     echo "Downloading jq for $ARCH..."
     curl -LsS "$JQ_URL" -o "$APP_BUNDLE/Contents/Resources/jq"
