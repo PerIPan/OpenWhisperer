@@ -70,20 +70,24 @@ final class TTSHTTPServer {
     /// How long a connection may sit without completing a request before it is dropped.
     /// `while :; do nc localhost 8000 & done` otherwise holds NWConnections and file
     /// descriptors open indefinitely. Hook requests complete in milliseconds.
+    ///
+    /// It covers only the arrival of the request, never the answer: `receive` cancels it once
+    /// the request parses. `/v1/audio/speech` answers after the whole text is synthesized,
+    /// which can download a stock voice first (up to 60 s) and is held to Pocket's own run
+    /// limit. Through 2.1.0 this timer cut such a reply at 10 s, and curl got an empty reply.
     private static let requestTimeout: TimeInterval = 10
 
     private func accept(_ conn: NWConnection) {
         conn.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + Self.requestTimeout) { [weak conn] in
-            // No-op once the request has been answered — `respond` cancels the connection,
-            // and cancelling an already-cancelled NWConnection is harmless.
-            conn?.cancel()
-        }
-        receive(conn, buffer: Data())
+        // Runs on `queue`, as every receive callback does: once `receive` has cancelled it,
+        // it can no longer fire.
+        let deadline = DispatchWorkItem { [weak conn] in conn?.cancel() }
+        queue.asyncAfter(deadline: .now() + Self.requestTimeout, execute: deadline)
+        receive(conn, buffer: Data(), deadline: deadline)
     }
 
     /// Accumulate bytes until the full request (headers + Content-Length body) is present.
-    private func receive(_ conn: NWConnection, buffer: Data) {
+    private func receive(_ conn: NWConnection, buffer: Data, deadline: DispatchWorkItem) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             var buf = buffer
@@ -95,11 +99,12 @@ final class TTSHTTPServer {
                 return
             }
             if let req = Self.parse(buf) {
+                deadline.cancel()  // the request is in; its answer may take longer than 10 s
                 self.route(conn, req)
             } else if isComplete || error != nil {
                 self.respond(conn, "400 Bad Request", Data())
             } else {
-                self.receive(conn, buffer: buf)
+                self.receive(conn, buffer: buf, deadline: deadline)
             }
         }
     }
