@@ -311,7 +311,7 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 
 **No audio after response:**
 1. Check the TTS server is running: `curl http://localhost:8000/v1/models`
-2. Test TTS directly: `echo "hello" | ./scripts/speak.sh`
+2. Test TTS directly: `echo "hello" | ./scripts/speak.sh`. When nothing is spoken, it prints the reason (no server answering, or the server's error) and exits 1
 3. Check the hook path in `settings.json` is correct and absolute
 4. Remember only **dictated** turns are spoken — typed prompts stay silent by design
 
