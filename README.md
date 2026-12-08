@@ -252,6 +252,8 @@ Both features live in **Settings → Dictation → App Focus** and require **Acc
 
 Enable **Auto-Focus** to automatically bring a specific app to the front when you finish speaking. The app picker is searchable: type a name to filter across **every app installed on your Mac** (Word, WhatsApp, Slack, …), plus a curated **Favorites** section of dev/terminal apps (VS Code, Cursor, Windsurf, Zed, Xcode, Sublime Text, Nova, Fleet, Claude, Terminal, iTerm2, Warp, Alacritty, Ghostty), plus a **Custom…** entry to type any app name. Uses native `NSRunningApplication.activate()` — no System Events permission needed.
 
+The text goes only to the chosen app, never to another one. When that app is not open, nothing is typed and Return is never pressed, Hands-Free included. The same holds without Auto-Focus when the app you dictated into quits, or does not come to the front, before the text is ready. When the text is already in but the app is not in front, Return is not pressed. Settings → Dictation, and the overlay in its Wave style, show why (for example "Not typed: Ghostty is not open (App Focus).").
+
 #### Auto-Submit
 
 Enable **Auto-Submit** to automatically submit after every transcription — no trigger word needed. The transcribed text is typed and Enter is pressed.

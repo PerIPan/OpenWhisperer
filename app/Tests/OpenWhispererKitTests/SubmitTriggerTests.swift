@@ -13,6 +13,7 @@ struct KitTestRunner {
         failures += sentenceSplitterFailures()
         failures += appFilterFailures()
         failures += focusTargetFailures()
+        failures += autoFocusResolutionFailures()
         failures += mcpServerFailures()
         failures += ttsVolumeFailures()
         failures += ttsVoiceRegistryFailures()
