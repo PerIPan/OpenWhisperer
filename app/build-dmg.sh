@@ -12,6 +12,13 @@ APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$SCRIPT_DIR/Resources/Info.plist")
 DMG_NAME="OpenWhisperer-$VERSION"
 
+# OW_NOTARIZE signs for release and uploads to Apple; OW_SIGN_ONLY=1 signs the same way and
+# stops there, to try the release signature before the upload. Both need a real identity.
+if [ -n "$OW_NOTARIZE$OW_SIGN_ONLY" ] && [ "${OW_SIGN_IDENTITY:--}" = "-" ]; then
+    echo "Error: OW_NOTARIZE and OW_SIGN_ONLY need OW_SIGN_IDENTITY=\"Developer ID Application: …\"" >&2
+    exit 1
+fi
+
 echo "=== Building Open Whisperer ==="
 
 # Step 1: Build Swift binary. On a Mac with only the Command Line Tools, their default SDK (27+)
@@ -51,8 +58,10 @@ done
 # Copy Info.plist, icon, and fonts
 cp "$SCRIPT_DIR/Resources/Info.plist" "$APP_BUNDLE/Contents/"
 cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/"
-cp "$SCRIPT_DIR/Resources/Outfit-VariableFont_wght.ttf" "$APP_BUNDLE/Contents/Resources/" 2>/dev/null || true
-cp "$SCRIPT_DIR/Resources/Fraunces.ttf" "$APP_BUNDLE/Contents/Resources/" 2>/dev/null || true
+cp "$SCRIPT_DIR/Resources/Outfit-VariableFont_wght.ttf" "$APP_BUNDLE/Contents/Resources/"
+cp "$SCRIPT_DIR/Resources/Fraunces.ttf" "$APP_BUNDLE/Contents/Resources/"
+# The licence texts THIRD_PARTY_NOTICES.md points to.
+cp -R "$SCRIPT_DIR/Resources/licenses" "$APP_BUNDLE/Contents/Resources/"
 
 # Step 3: Bundle the voice hooks (Claude/Codex + Antigravity), their shared logic, speak.sh,
 # and the Pi extension
@@ -163,7 +172,7 @@ cp "$PROJECT_DIR/THIRD_PARTY_NOTICES.md" "$APP_BUNDLE/Contents/Resources/THIRD_P
 SIGN_IDENTITY="${OW_SIGN_IDENTITY:--}"
 echo "Code signing with identity: $SIGN_IDENTITY"
 
-if [ -n "$OW_NOTARIZE" ] && [ "$SIGN_IDENTITY" != "-" ]; then
+if [ -n "$OW_NOTARIZE$OW_SIGN_ONLY" ]; then
     # Release path: hardened runtime + entitlements + secure timestamp.
     # Sign the bundled jq (nested Mach-O) first — notarization rejects unsigned
     # or un-hardened nested code — then the outer bundle.
@@ -213,7 +222,7 @@ rm -rf "$DMG_TMP"
 # then build with: OW_SIGN_IDENTITY="Developer ID Application: …" \
 #                  OW_NOTARIZE=1 OW_NOTARIZE_PROFILE="<profile>" ./build-dmg.sh
 # Untested locally (no Developer ID account here); verify on the release machine.
-if [ -n "$OW_NOTARIZE" ]; then
+if [ -n "$OW_NOTARIZE" ] && [ -z "$OW_SIGN_ONLY" ]; then
     PROFILE="${OW_NOTARIZE_PROFILE:?OW_NOTARIZE set but OW_NOTARIZE_PROFILE is empty}"
     echo "Notarizing $DMG_OUTPUT (profile: $PROFILE)..."
     xcrun notarytool submit "$DMG_OUTPUT" --keychain-profile "$PROFILE" --wait
