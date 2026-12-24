@@ -12,7 +12,7 @@ jobs:
       run:
         working-directory: app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # Package.swift declares swift-tools-version 6.2 (chosen for FluidAudio's opt-out trait;
       # FluidAudio is gone since 2026-11-03). SwiftPM hard-fails if the selected toolchain is
@@ -26,7 +26,7 @@ jobs:
           swift --version
 
       - name: Cache SwiftPM
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             app/.build
