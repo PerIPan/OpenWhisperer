@@ -2,7 +2,7 @@ import Foundation
 import Combine
 import OpenWhispererKit
 
-/// Session-only transcription history feeding the menubar dropdown. Wraps the pure
+/// Session-only transcription history behind the menubar's "Recent Dictations". Wraps the pure
 /// `TranscriptHistoryBuffer`; nothing is written to disk. All mutations land on the
 /// main queue (the sink receives on main; `clear()` is called from the menu).
 final class TranscriptionHistory: ObservableObject {

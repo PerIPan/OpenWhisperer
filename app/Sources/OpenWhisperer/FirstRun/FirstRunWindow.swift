@@ -52,6 +52,7 @@ final class FirstRunWindow: NSObject, NSWindowDelegate {
             w.styleMask = [.titled, .closable]
             w.isReleasedWhenClosed = false
             w.delegate = owner
+            ThemeManager.style(w)
             w.center()
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

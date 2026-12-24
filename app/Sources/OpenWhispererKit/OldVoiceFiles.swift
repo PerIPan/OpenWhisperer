@@ -57,7 +57,8 @@ public enum OldVoiceFiles {
     /// another app that uses FluidAudio, as "Remove old voice files" says.
     public static func deleteModelsMessage(lines: [String], freed: String, removedEngines: [String]) -> String {
         var text = "Frees \(freed):\n\n" + lines.joined(separator: "\n")
-            + "\n\nWhisper and Pocket TTS download again the next time you dictate or a reply is spoken."
+            + "\n\nThe selected voice downloads again right away, or when the server starts if it is stopped."
+            + " Whisper downloads again the next time Open Whisperer starts."
         if let last = removedEngines.last {
             let names = removedEngines.count == 1 ? last : removedEngines.dropLast().joined(separator: ", ") + " and " + last
             text += " \(names) files are removed for good and never downloaded again."

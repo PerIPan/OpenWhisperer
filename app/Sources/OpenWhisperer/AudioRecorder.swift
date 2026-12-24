@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import CoreAudio
 import Combine
 import os.log
 import OpenWhispererKit
@@ -22,8 +23,8 @@ class AudioRecorder: ObservableObject {
     /// Normalized (0…1) per-band energy of the latest input buffer's channel-0 samples,
     /// for the overlay's segmented spectrum display — see `SpectrumBands`.
     @Published private(set) var spectrumBands: [Float] = []
-    @Published var micPermission: Bool = false
-    /// Set when the audio engine fails to configure or start, so the UI can surface it (T2.3).
+    @Published var micPermission = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    /// Why the microphone could not be opened, so the UI can surface it (T2.3). Nil once it opens.
     @Published var engineError: String?
     /// True when audio level is below silence threshold (hands-free mode)
     @Published var isSilent: Bool = true
@@ -34,6 +35,18 @@ class AudioRecorder: ObservableObject {
 
     /// Called with raw audio buffers for keyword detection (any thread).
     var onRawAudioBuffer: ((AVAudioPCMBuffer) -> Void)?
+
+    enum InputChange {
+        /// Another microphone was opened, or the same one again. The recording goes on.
+        case replaced
+        /// The microphone is gone and none could be opened. A recording stays `.recording`, with
+        /// what it holds, for the owner to finish; `.listening` becomes `.idle`.
+        case lost
+        /// The input changed while none was open: there may be a microphone now.
+        case available
+    }
+    /// Called on the main thread.
+    var onInputChange: ((InputChange) -> Void)?
 
     /// Ambient noise floor (calibrated on hands-free activation)
     private(set) var ambientNoiseFloor: Float = 0.01
@@ -60,6 +73,12 @@ class AudioRecorder: ObservableObject {
     }
 
     private var engine: AVAudioEngine?
+    private var engineObserver: NSObjectProtocol?
+    /// The input `engine` was opened on.
+    private var openInput: (device: AudioDeviceID, format: AVAudioFormat)?
+    private var recovery = MicrophoneRecovery()
+    /// The next try to open the microphone again after the input changed.
+    private var recoveryTry: DispatchWorkItem?
     private var pcmBuffers: [AVAudioPCMBuffer] = []
     private let bufferLock = NSLock()
     /// Protected by bufferLock — accessed from audio tap thread and main thread.
@@ -80,22 +99,26 @@ class AudioRecorder: ObservableObject {
     init(skipPermissionCheck: Bool = false) {
         if !skipPermissionCheck {
             checkPermission()
+            watchInput()
         }
     }
 
     // MARK: - Permissions
 
     func checkPermission() {
-        switch AVCaptureDevice.authorizationStatus(for: .audio) {
-        case .authorized:
-            DispatchQueue.main.async { self.micPermission = true }
-        case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
-                DispatchQueue.main.async { self?.micPermission = granted }
-            }
-        default:
-            DispatchQueue.main.async { self.micPermission = false }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else {
+            DispatchQueue.main.async { self.refreshPermission() }
+            return
         }
+        AVCaptureDevice.requestAccess(for: .audio) { [weak self] granted in
+            DispatchQueue.main.async { self?.micPermission = granted }
+        }
+    }
+
+    /// Read the permission again. Never asks for it.
+    func refreshPermission() {
+        let granted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        if granted != micPermission { micPermission = granted }
     }
 
     func openMicSettings() {
@@ -106,21 +129,22 @@ class AudioRecorder: ObservableObject {
 
     // MARK: - Listening (hands-free keyword stage, mic open but no STT buffering)
 
-    /// Start the audio engine for keyword detection only (no PCM buffering).
-    func startListening() {
+    /// Start the audio engine for keyword detection only (no PCM buffering). False when the
+    /// microphone is not open.
+    func startListening() -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard micPermission, state == .idle || state == .listening else { return }
+        guard state == .idle || state == .listening else { return false }
         bufferingForSTT = false
-        if engine == nil {
-            setupEngine()
-        }
+        guard openMicrophone() else { return false }
         state = .listening
+        return true
     }
 
-    /// Transition from listening to active STT recording (start buffering PCM).
-    func startBuffering() {
+    /// Transition from listening to active STT recording (start buffering PCM). False when the
+    /// microphone is not open.
+    func startBuffering() -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard state == .listening || state == .idle else { return }
+        guard state == .listening || state == .idle, openMicrophone() else { return false }
         bufferingForSTT = true
         silenceFired = false
         silenceStart = nil
@@ -128,6 +152,7 @@ class AudioRecorder: ObservableObject {
         pcmBuffers = []
         bufferLock.unlock()
         state = .recording
+        return true
     }
 
     /// Flush current PCM buffers as normalized Float32 (16 kHz mono) and continue
@@ -146,13 +171,16 @@ class AudioRecorder: ObservableObject {
         return Self.mergeToFloat(from: snapshot)
     }
 
-    /// Return to listening state after transcription completes (hands-free).
-    func resumeListening() {
+    /// Return to listening state after transcription completes (hands-free). Opens the
+    /// microphone when it is closed; false when that fails.
+    func resumeListening() -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
         bufferingForSTT = false
         silenceFired = false
         silenceStart = nil
+        guard openMicrophone() else { return false }
         state = .listening
+        return true
     }
 
     // MARK: - Ambient Noise Calibration
@@ -187,34 +215,58 @@ class AudioRecorder: ObservableObject {
 
     // MARK: - Recording (must be called from main thread)
 
-    func startRecording() {
+    /// False when the microphone is not open.
+    func startRecording() -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard micPermission, state == .idle else { return }
+        guard state == .idle else { return false }
+        bufferLock.lock()
+        pcmBuffers = []
+        bufferLock.unlock()
         bufferingForSTT = true
+        guard openMicrophone() else { return false }
         state = .recording
-        setupEngine()
+        return true
     }
 
-    /// Sets up the AVAudioEngine with input tap. Reused by startRecording and startListening.
-    private func setupEngine() {
-        guard engine == nil else { return }
+    /// Opens the microphone unless it is open or about to be opened again (`recoveryTry`). On
+    /// failure `engineError` says why, and the recorder is idle.
+    private func openMicrophone() -> Bool {
+        guard micPermission else { return false }
+        guard engine == nil, recoveryTry == nil else { return true }
+        if let problem = openEngine() {
+            cleanup()
+            engineError = problem
+            return false
+        }
+        if engineError != nil { engineError = nil }  // clear any stale failure from a previous attempt (review)
+        return true
+    }
 
+    /// Opens an engine with a tap on the current input. Returns what is wrong, or nil. Leaves
+    /// what was recorded alone.
+    private func openEngine() -> String? {
         let engine = AVAudioEngine()
-        self.engine = engine
-
         let inputNode = engine.inputNode
-        let hwFormat = inputNode.outputFormat(forBus: 0)
+
+        // installTap raises an Objective-C exception, which Swift cannot catch, when there is no
+        // input or when the tap's sample rate is not the input's.
+        let input = inputNode.inputFormat(forBus: 0)
+        guard MicrophoneInput.isConnected(channels: input.channelCount, sampleRate: input.sampleRate) else {
+            os_log(.default, log: audioLog, "No input device")
+            return MicrophoneInput.notConnected
+        }
+        let output = inputNode.outputFormat(forBus: 0)
+        let hwFormat = output.sampleRate == input.sampleRate ? output
+            : AVAudioFormat(standardFormatWithSampleRate: input.sampleRate, channels: input.channelCount) ?? input
 
         guard let conv = AVAudioConverter(from: hwFormat, to: targetFormat) else {
             os_log(.error, log: audioLog, "AVAudioConverter init failed (hwFormat=%{public}@)", "\(hwFormat)")
-            self.engine = nil
-            engineError = "Could not configure microphone input — unsupported audio format"
-            state = .idle
-            return
+            return "Could not configure microphone input — unsupported audio format"
         }
+        self.engine = engine
+        openInput = (Self.defaultInputDevice(), input)
         bufferLock.lock()
         converter = conv
-        pcmBuffers = []
         bufferLock.unlock()
 
         let bufferSize: AVAudioFrameCount = 512
@@ -248,21 +300,131 @@ class AudioRecorder: ObservableObject {
 
             // Only buffer PCM when actively recording for STT
             guard self.bufferingForSTT else { return }
-            if let converted = self.convert(buffer: buffer) {
+            if let converted = self.convert(buffer: buffer, with: conv) {
                 self.bufferLock.lock()
                 self.pcmBuffers.append(converted)
                 self.bufferLock.unlock()
             }
         }
 
+        // The engine must not be released inside this handler (AVAudioEngine.h), hence the hop.
+        engineObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
+        ) { [weak self, weak engine] _ in
+            DispatchQueue.main.async {
+                guard let self, let engine, engine === self.engine else { return }
+                self.engineChanged(engine)
+            }
+        }
+
         do {
             try engine.start()
-            engineError = nil  // clear any stale failure from a previous attempt (review)
+            return nil
         } catch {
             os_log(.error, log: audioLog, "AVAudioEngine start failed: %{public}@", error.localizedDescription)
-            engineError = "Microphone failed to start — check input device and Microphone permission"
-            cleanup()
+            closeEngine()
+            return "Microphone failed to start — check input device and Microphone permission"
         }
+    }
+
+    /// Closes the microphone. Leaves `state` and what was recorded alone.
+    private func closeEngine() {
+        if let engineObserver { NotificationCenter.default.removeObserver(engineObserver) }
+        engineObserver = nil
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        engine = nil
+        openInput = nil
+        bufferLock.lock()
+        converter = nil
+        rawRMS = 0
+        bufferLock.unlock()
+        // Clear the analyzer frame too: a leftover non-zero frame keeps the spectrum canvas
+        // *unpaused* — its TimelineView only pauses on all-zero bands — redrawing a frozen bar
+        // at 30 fps until the next dictation.
+        audioLevel = 0
+        levelHistory = Array(repeating: 0, count: 50)
+        spectrumBands = []
+    }
+
+    // MARK: - Input Changes
+
+    private static let defaultInputAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultInputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+
+    /// `kAudioObjectUnknown` when no microphone is connected.
+    private static func defaultInputDevice() -> AudioDeviceID {
+        var address = defaultInputAddress
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+        return device
+    }
+
+    /// Watch for what an engine does not report: another default input, and waking up.
+    private func watchInput() {
+        var address = Self.defaultInputAddress
+        let status = AudioObjectAddPropertyListenerBlock(
+            AudioObjectID(kAudioObjectSystemObject), &address, .main) { [weak self] _, _ in
+            guard let self else { return }
+            if let openInput = self.openInput, openInput.device == Self.defaultInputDevice() { return }
+            self.inputChanged()
+        }
+        if status != noErr {
+            os_log(.error, log: audioLog, "Cannot watch the default input device (%d)", status)
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.inputChanged() }
+    }
+
+    /// The engine stops by itself when the input's channel count or sample rate changes. One that
+    /// runs on with the same input reports something else, and opening it again for that would
+    /// cut every recording.
+    private func engineChanged(_ engine: AVAudioEngine) {
+        if engine.isRunning, engine.inputNode.inputFormat(forBus: 0) == openInput?.format { return }
+        inputChanged()
+    }
+
+    /// The input changed or the Mac woke up: the open engine has stopped, or still belongs to the
+    /// old microphone.
+    private func inputChanged() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard recoveryTry == nil else { return }
+        if engine == nil { onInputChange?(.available) } else { reopenMicrophone(after: nil) }
+    }
+
+    /// Open the current input in place of the old one, keeping what was recorded. `problem` is
+    /// what the last try failed on.
+    private func reopenMicrophone(after problem: String?) {
+        guard let wait = recovery.nextTry(at: ProcessInfo.processInfo.systemUptime) else {
+            closeEngine()
+            let problem = problem ?? "The microphone keeps changing."
+            os_log(.error, log: audioLog, "Microphone lost: %{public}@", problem)
+            engineError = problem
+            if state == .listening { state = .idle }
+            onInputChange?(.lost)
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.recoveryTry = nil
+            self.closeEngine()
+            if let problem = self.openEngine() {
+                self.reopenMicrophone(after: problem)
+            } else {
+                os_log(.default, log: audioLog, "Microphone opened again after a change")
+                self.silenceStart = nil
+                self.onInputChange?(.replaced)
+            }
+        }
+        recoveryTry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    private func cancelRecovery() {
+        recoveryTry?.cancel()
+        recoveryTry = nil
     }
 
     /// Stop recording and set state to uploading. Must be called from main thread.
@@ -271,17 +433,8 @@ class AudioRecorder: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         guard state == .recording else { return }
         state = .uploading
-
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
-        bufferLock.lock()
-        converter = nil
-        bufferLock.unlock()
-
-        audioLevel = 0
-        levelHistory = Array(repeating: 0, count: 50)
-        spectrumBands = []
+        cancelRecovery()
+        closeEngine()
     }
 
     /// Merge accumulated PCM buffers into normalized Float32 samples (16 kHz mono).
@@ -303,21 +456,11 @@ class AudioRecorder: ObservableObject {
 
     private func cleanup() {
         dispatchPrecondition(condition: .onQueue(.main))
-        engine?.inputNode.removeTap(onBus: 0)
-        engine?.stop()
-        engine = nil
+        cancelRecovery()
+        closeEngine()
         bufferLock.lock()
-        converter = nil
         pcmBuffers = []
         bufferLock.unlock()
-        // Clear the analyzer frame too. `stopRecording()` does this, but `cleanup()` is the
-        // path taken by `stopEngine()` (leaving hands-free) and by an engine-start failure,
-        // and a leftover non-zero frame keeps the spectrum canvas *unpaused* — its
-        // TimelineView only pauses on all-zero bands — redrawing a frozen bar at 30 fps
-        // until the next dictation.
-        audioLevel = 0
-        levelHistory = Array(repeating: 0, count: 50)
-        spectrumBands = []
         state = .idle
     }
 
@@ -397,11 +540,13 @@ class AudioRecorder: ObservableObject {
         return SpectrumBands.bands(samples: samples, sampleRate: Float(buffer.format.sampleRate), gainDb: 20) // raw mic runs well below synthesized playback loudness
     }
 
-    private func convert(buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+    /// `conv` is the converter of the tap that delivered `buffer`. A late buffer from a closed
+    /// microphone has another format than the current one, and is dropped.
+    private func convert(buffer: AVAudioPCMBuffer, with conv: AVAudioConverter) -> AVAudioPCMBuffer? {
         bufferLock.lock()
-        let conv = converter
+        let isCurrent = converter === conv
         bufferLock.unlock()
-        guard let conv else { return nil }
+        guard isCurrent else { return nil }
         // Guard against partial buffers from Bluetooth route changes (#2)
         guard buffer.frameLength >= 16 else { return nil }
         let ratio = targetSampleRate / buffer.format.sampleRate

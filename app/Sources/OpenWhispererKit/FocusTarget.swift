@@ -24,6 +24,17 @@ public enum FocusTarget: Equatable {
         return .name(stored)
     }
 
+    /// What to store for the chosen target, or nil while there is none (Custom… without a name):
+    /// the file must then go. Keeping it left dictation going to the previous target while Settings
+    /// showed Custom.
+    public static func stored(_ chosen: String) -> String? {
+        let value = chosen.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value.isEmpty ? nil : value
+    }
+
+    /// Shown beside the empty Custom… field.
+    public static let customNameHint = "Enter an app name. Until then, dictation goes to the app in front."
+
     /// The string to persist for an installed-app pick.
     public static func tag(bundleID: String) -> String {
         bundleIDPrefix + bundleID

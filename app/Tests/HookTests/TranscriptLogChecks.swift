@@ -1,0 +1,99 @@
+import Foundation
+
+/// Dictated and heard text never goes to the system log or to the debug log.
+///
+/// Through 2.1.1 every dictation was logged with `%{public}@`, so any administrator of the Mac
+/// could read it, and a sysdiagnose carried it along. Hands-Free wrote all it heard to
+/// `paste_debug.log`, which Copy Diagnostics quotes. Log the character count instead. The app
+/// target is not unit-testable here, so its source is checked, comments stripped.
+func transcriptLogFailures() -> [String] {
+    // What the check itself must catch and let through.
+    let caught = [
+        #"os_log(.default, log: dictLog, "Transcribed: %{public}@, inserting into PID %d", finalText, pid)"#,
+        #"os_log(.default, log: dictLog, "HF transcribed: %{public}@", cleaned)"#,
+        #"os_log(.default, log: dictLog, "Transcribed: %{private}@", transcript.text)"#,
+        #"NSLog("heard \(text) (\(text.count) chars)")"#,
+        "os_log(.default, log: dictLog,\n       \"Kept: %{public}@\",\n       lastTranscription)",
+        #"logger.info("typed \(trimmed.prefix(20))")"#,
+        #"kwLog("Heard: \"\(text)\"")"#,
+        #"DebugLog.log("typing \(chunks[index])")"#,
+    ]
+    let passed = [
+        #"os_log(.default, log: dictLog, "Transcribed %d chars, inserting into PID %d", finalText.count, pid)"#,
+        #"NSLog("not spoken (\(text.count) chars)")"#,
+        #"NSLog("the text (text) is not logged")"#,
+        #"insertText(text, intoPID: pid)"#,
+        #"kwLog("Stopped, \(lastProcessedText.count) characters heard")"#,
+    ]
+    var failures: [String] = []
+    for line in caught where transcriptLogCalls(in: line).isEmpty {
+        failures.append("transcriptLogCalls missed: \(line)")
+    }
+    for line in passed where !transcriptLogCalls(in: line).isEmpty {
+        failures.append("transcriptLogCalls wrongly caught: \(line)")
+    }
+
+    let sources = Hook.repoRoot.appendingPathComponent("app/Sources")
+    var read = 0
+    let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
+    while let url = files?.nextObject() as? URL {
+        guard url.pathExtension == "swift", let source = try? String(contentsOf: url, encoding: .utf8) else { continue }
+        read += 1
+        for call in transcriptLogCalls(in: swiftCodeOnly(source)) {
+            failures.append("\(url.lastPathComponent) logs dictated or spoken text; log its character count: \(call)")
+        }
+    }
+    if read < 50 { failures.append("transcriptLogFailures read only \(read) files under \(sources.path)") }
+    return failures
+}
+
+/// The log calls in `code` that are handed a text, not just its length.
+func transcriptLogCalls(in code: String) -> [String] {
+    let logCall = #"\b(os_log|NSLog|kwLog|print|debugPrint|dump)\s*\(|\.(log|trace|debug|info|notice|warning|error|critical|fault)\("#
+    let text = #"\b(text|finalText|cleaned|trimmed|corrected|defillered|transcript|transcription|lastTranscription"#
+        + #"|utterance|sentences?|phrase|prompt|heard|spoken|pieces|samples|chunks?|lastProcessedText)\b"#
+        + #"(?!\s*\.(text\.)?(utf16\.)?(count|isEmpty|missing)\b)"#
+    var calls: [String] = []
+    var from = code.startIndex
+    while let call = code.range(of: logCall, options: .regularExpression, range: from..<code.endIndex) {
+        var index = call.upperBound
+        let arguments = swiftExpression(in: code, from: &index)
+        if arguments.range(of: text, options: .regularExpression) != nil {
+            calls.append(String(code[call.lowerBound..<index]))
+        }
+        from = call.upperBound
+    }
+    return calls
+}
+
+/// The code from `index` to the closing parenthesis of the call it is in: without the words of
+/// string literals, but with what is interpolated into them. `index` ends after the parenthesis.
+private func swiftExpression(in code: String, from index: inout String.Index) -> String {
+    var expression = ""
+    var depth = 1
+    var inString = false
+    while index < code.endIndex {
+        let character = code[index]
+        index = code.index(after: index)
+        if inString {
+            if character == "\"" {
+                inString = false
+            } else if character == "\\", index < code.endIndex {
+                let escaped = code[index]
+                index = code.index(after: index)
+                if escaped == "(" { expression += " " + swiftExpression(in: code, from: &index) + " " }
+            }
+            continue
+        }
+        switch character {
+        case "\"": inString = true
+        case "(": depth += 1
+        case ")":
+            depth -= 1
+            if depth == 0 { return expression }
+        default: break
+        }
+        expression.append(character)
+    }
+    return expression
+}

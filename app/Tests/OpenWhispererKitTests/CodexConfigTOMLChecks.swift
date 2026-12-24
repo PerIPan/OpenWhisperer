@@ -106,11 +106,22 @@ func codexConfigTOMLFailures() -> [String] {
     let spaced = "[[ hooks.UserPromptSubmit ]]\n\n[[ hooks.UserPromptSubmit.hooks ]]\ntype = \"command\"\ncommand = \"\(ourPath)\"\n"
     expect(CodexConfigTOML.strippingOwnHooks(from: spaced) == "", "stripHandlesSpacedHeaders", CodexConfigTOML.strippingOwnHooks(from: spaced).debugDescription)
 
+    // A comment after our table belongs to what follows it.
+    let commentAfter = inline + "\n\n# my own note\n[features]\nhooks = true\n"
+    expect(CodexConfigTOML.strippingOwnHooks(from: commentAfter) == "# my own note\n[features]\nhooks = true\n", "stripKeepsFollowingComment",
+           CodexConfigTOML.strippingOwnHooks(from: commentAfter).debugDescription)
+
+    // A group that never held our hook is the user's, even an empty one.
+    let emptyGroup = "[[hooks.UserPromptSubmit]]\n\n[features]\nhooks = true\n"
+    expect(CodexConfigTOML.strippingOwnHooks(from: emptyGroup) == emptyGroup, "stripKeepsForeignEmptyGroup")
+
     // Legacy `notify = [...]` pointing at our old Stop-style hook goes; a foreign notify stays.
     let legacy = "notify = [\"/Applications/OpenWhisperer.app/Contents/Resources/hooks/codex-tts-hook.sh\"]\nnotify_on_error = true\n"
     expect(CodexConfigTOML.strippingOwnHooks(from: legacy) == "notify_on_error = true\n", "stripsLegacyNotify", CodexConfigTOML.strippingOwnHooks(from: legacy).debugDescription)
     let foreignNotify = "notify = [\"/usr/local/bin/ding\"]\n"
     expect(CodexConfigTOML.strippingOwnHooks(from: foreignNotify) == foreignNotify, "keepsForeignNotify")
+    let foreignNamingUs = "notify = [\"/usr/local/bin/ding\", \"--title\", \"OpenWhisperer\"]\n"
+    expect(CodexConfigTOML.strippingOwnHooks(from: foreignNamingUs) == foreignNamingUs, "keepsForeignNotifyNamingUs")
     expect(!CodexConfigTOML.hasOwnInlineHook(legacy), "legacyNotifyIsNotAnInlineHook")
 
     // settingOwnMCPServerURL — a changed TTS port must reach Codex. Before this, Connect only
@@ -119,7 +130,7 @@ func codexConfigTOMLFailures() -> [String] {
     do {
         let url = "http://localhost:8123/mcp"
         // Missing table → appended, separated by a blank line.
-        let added = CodexConfigTOML.settingOwnMCPServerURL(url, in: "model = \"o3\"\n")
+        let added = CodexConfigTOML.settingOwnMCPServerURL(url, in: "model = \"o3\"\n") ?? "refused"
         if !added.contains("[mcp_servers.OpenWhisperer]\nurl = \"\(url)\"") {
             failures.append("settingOwnMCPServerURL(missing): table not appended: \(added.debugDescription)")
         }
@@ -136,7 +147,7 @@ func codexConfigTOMLFailures() -> [String] {
             [mcp_servers.other]
             url = "http://localhost:9000/mcp"
             """
-        let updated = CodexConfigTOML.settingOwnMCPServerURL(url, in: existing)
+        let updated = CodexConfigTOML.settingOwnMCPServerURL(url, in: existing) ?? "refused"
         let want = existing.replacingOccurrences(of: "url = \"http://localhost:8000/mcp\"", with: "url = \"\(url)\"")
         if updated != want { failures.append("settingOwnMCPServerURL(existing): got \(updated.debugDescription)") }
         if !updated.contains("url = \"http://localhost:9000/mcp\"") { failures.append("settingOwnMCPServerURL: touched a foreign table's url") }
@@ -148,7 +159,7 @@ func codexConfigTOMLFailures() -> [String] {
 
         // Table present without a url line (hand-edited) → url inserted under the header.
         let bare = "[mcp_servers.OpenWhisperer]\nstartup_timeout_sec = 20\n"
-        let fixed = CodexConfigTOML.settingOwnMCPServerURL(url, in: bare)
+        let fixed = CodexConfigTOML.settingOwnMCPServerURL(url, in: bare) ?? "refused"
         if fixed != "[mcp_servers.OpenWhisperer]\nurl = \"\(url)\"\nstartup_timeout_sec = 20\n" {
             failures.append("settingOwnMCPServerURL(no url line): got \(fixed.debugDescription)")
         }
@@ -156,7 +167,7 @@ func codexConfigTOMLFailures() -> [String] {
         // Trailing comment holding a "]" (review): the header must still be recognised, or a
         // duplicate table — invalid TOML, Codex refuses the whole file — gets appended.
         let commented = "[mcp_servers.OpenWhisperer] # speak [tts]\nurl = \"http://localhost:8000/mcp\"\n"
-        let cm = CodexConfigTOML.settingOwnMCPServerURL(url, in: commented)
+        let cm = CodexConfigTOML.settingOwnMCPServerURL(url, in: commented) ?? "refused"
         if cm.components(separatedBy: "[mcp_servers.OpenWhisperer]").count != 2 {
             failures.append("settingOwnMCPServerURL(header with trailing comment): duplicate table appended: \(cm.debugDescription)")
         }
@@ -164,17 +175,60 @@ func codexConfigTOMLFailures() -> [String] {
             failures.append("settingOwnMCPServerURL(header with trailing comment): url not updated or comment lost: \(cm.debugDescription)")
         }
 
-        // hasOwnMCPServerTable: a real header counts; a commented-out one does not.
-        if !CodexConfigTOML.hasOwnMCPServerTable(existing) { failures.append("hasOwnMCPServerTable: missed a real table") }
-        if !CodexConfigTOML.hasOwnMCPServerTable("[ mcp_servers.OpenWhisperer ]  # x\n") { failures.append("hasOwnMCPServerTable: missed a spaced/commented header") }
-        if CodexConfigTOML.hasOwnMCPServerTable("# [mcp_servers.OpenWhisperer]\n# url = \"http://localhost:8000/mcp\"\n") {
-            failures.append("hasOwnMCPServerTable: a commented-out table counted as connected — a port change would re-enable it")
+        // speakServer: a real header counts, in any spelling TOML allows; a commented-out one does
+        // not (a port change would re-enable a server the user had switched off).
+        let old = "http://localhost:8000/mcp"
+        let forms: [(String, CodexConfigTOML.SpeakServer)] = [
+            (existing, .table(url: old)),
+            ("[ mcp_servers.OpenWhisperer ]  # x\n", .table(url: nil)),
+            ("[mcp_servers.\"OpenWhisperer\"]\nurl = '\(old)' # mine\n", .table(url: old)),
+            ("['mcp_servers'.'OpenWhisperer']\n\"url\"=\"\(old)\"\n", .table(url: old)),
+            ("# [mcp_servers.OpenWhisperer]\n# url = \"\(old)\"\n", .absent),
+            ("[mcp_servers.OpenWhispererX]\n", .absent),
+            ("[projects.\"/Users/x/[a].b\"]\ntrust_level = \"trusted\"\n", .absent),
+            ("[mcp_servers]\nOpenWhisperer = { url = \"\(old)\" }\n", .otherForm(lines: "OpenWhisperer = { url = \"\(old)\" }")),
+            ("[mcp_servers]\nother.url = \"x\"\nOpenWhisperer.url = \"\(old)\"\n", .otherForm(lines: "OpenWhisperer.url = \"\(old)\"")),
+            ("mcp_servers.OpenWhisperer.url = \"\(old)\"\n[features]\n", .otherForm(lines: "mcp_servers.OpenWhisperer.url = \"\(old)\"")),
+            ("mcp_servers = { other = { url = \"x\" } }\n", .otherForm(lines: "mcp_servers = { other = { url = \"x\" } }")),
+        ]
+        for (toml, want) in forms where CodexConfigTOML.speakServer(in: toml) != want {
+            failures.append("speakServer(\(toml.debugDescription)): got \(CodexConfigTOML.speakServer(in: toml)), expected \(want)")
         }
-        if CodexConfigTOML.hasOwnMCPServerTable("[mcp_servers.OpenWhispererX]\n") { failures.append("hasOwnMCPServerTable: prefix match") }
+
+        // A second definition beside any other form makes the whole file invalid: refused, unless
+        // the address is already right.
+        for (toml, form) in forms {
+            guard case .otherForm = form else { continue }
+            if let written = CodexConfigTOML.settingOwnMCPServerURL(url, in: toml) {
+                failures.append("settingOwnMCPServerURL(other form): wrote \(written.debugDescription)")
+            }
+            if CodexConfigTOML.removingOwnMCPServer(from: toml) != nil { failures.append("removingOwnMCPServer(other form): not refused") }
+        }
+        let inlineRight = "[mcp_servers]\nOpenWhisperer = { url = \"\(url)\" }\n"
+        if CodexConfigTOML.settingOwnMCPServerURL(url, in: inlineRight) != inlineRight {
+            failures.append("settingOwnMCPServerURL(inline, already right): not left alone")
+        }
+        // A quoted name is the same table: no duplicate, and a comment after the address stays.
+        let quoted = "[mcp_servers.\"OpenWhisperer\"]\nurl = '\(old)' # mine\n"
+        if CodexConfigTOML.settingOwnMCPServerURL(url, in: quoted) != "[mcp_servers.\"OpenWhisperer\"]\nurl = '\(url)' # mine\n" {
+            failures.append("settingOwnMCPServerURL(quoted name): got \(CodexConfigTOML.settingOwnMCPServerURL(url, in: quoted).debugDescription)")
+        }
+
+        // Disconnect: our table and its subtables go, everything else stays byte for byte.
+        let full = "model = \"o3\"\n\n[mcp_servers.OpenWhisperer]\nurl = \"\(old)\"\n\n[mcp_servers.OpenWhisperer.tools.speak]\napproval_mode = \"approve\"\n\n# my other server\n[mcp_servers.other]\nurl = \"x\"\n"
+        let gone = CodexConfigTOML.removingOwnMCPServer(from: full)
+        if gone != "model = \"o3\"\n\n# my other server\n[mcp_servers.other]\nurl = \"x\"\n" {
+            failures.append("removingOwnMCPServer: got \(gone.debugDescription)")
+        }
+        if CodexConfigTOML.removingOwnMCPServer(from: gone ?? "") != gone { failures.append("removingOwnMCPServer: not idempotent") }
+        let noBlankLine = "model = \"o3\"\n[mcp_servers.OpenWhisperer]\nurl = \"\(old)\"\n"
+        if CodexConfigTOML.removingOwnMCPServer(from: noBlankLine) != "model = \"o3\"\n" {
+            failures.append("removingOwnMCPServer(last, no blank line before): got \(CodexConfigTOML.removingOwnMCPServer(from: noBlankLine).debugDescription)")
+        }
 
         // `url_extra = ...` is a different key and must not be rewritten.
         let lookalike = "[mcp_servers.OpenWhisperer]\nurl_extra = 1\nurl = \"http://localhost:8000/mcp\"\n"
-        let la = CodexConfigTOML.settingOwnMCPServerURL(url, in: lookalike)
+        let la = CodexConfigTOML.settingOwnMCPServerURL(url, in: lookalike) ?? "refused"
         if !la.contains("url_extra = 1") || !la.contains("url = \"\(url)\"") {
             failures.append("settingOwnMCPServerURL(lookalike key): got \(la.debugDescription)")
         }

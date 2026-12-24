@@ -44,5 +44,37 @@ func diagLogTrimFailures() -> [String] {
     expect(DiagLogTrim.trimmed(Data(repeating: 0x61, count: 10), maxBytes: 0) == nil,
            "zeroBudget", "acted on a zero budget")
 
+    // What hands-free heard never reaches the report; every other line does.
+    let log = "[t] CGEvent typing done\n[t] [Keyword] Heard: \"our secret plan\"\n[t] [Keyword] Stopped\n"
+    expect(DiagLogTrim.withoutHeardText(log) == "[t] CGEvent typing done\n[t] [Keyword] Stopped\n",
+           "withoutHeardText", DiagLogTrim.withoutHeardText(log).debugDescription)
+
+    return failures + cappedLogFailures()
+}
+
+/// Checks for `CappedLog`, on a real file: the cap holds for every line written, and what
+/// Hands-Free heard is deleted from the file itself, once.
+private func cappedLogFailures() -> [String] {
+    var failures: [String] = []
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("owlog-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let log = CappedLog(url: folder.appendingPathComponent("paste_debug.log"), maxBytes: 2_000)
+    func text() -> String { (try? String(contentsOf: log.url, encoding: .utf8)) ?? "" }
+
+    log.removeHeardText()
+    if FileManager.default.fileExists(atPath: log.url.path) {
+        failures.append("CappedLog: removing heard text made a file where there was none")
+    }
+    for number in 1...500 { log.append("line \(number)") }
+    let lines = text().split(separator: "\n")
+    if text().utf8.count > 2_000 + 10 { failures.append("CappedLog: \(text().utf8.count) bytes, over the cap of 2,000") }
+    if lines.last != "line 500" { failures.append("CappedLog: the newest line is missing, the last is \(lines.last ?? "")") }
+    if lines.contains(where: { !$0.hasPrefix("line ") }) { failures.append("CappedLog: the cap cut a line in two") }
+
+    try? "[t] [Keyword] Stopped\n[t] [Keyword] Heard: \"our secret plan\"\n".write(to: log.url, atomically: true, encoding: .utf8)
+    log.removeHeardText()
+    log.append("after")
+    if text() != "[t] [Keyword] Stopped\nafter\n" { failures.append("CappedLog.removeHeardText left \(text().debugDescription)") }
     return failures
 }

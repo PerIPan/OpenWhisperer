@@ -1,3 +1,4 @@
+import Foundation
 import OpenWhispererKit
 
 /// Checks for `STTModelChoice` — the two-checkpoint mapping behind "Translate to English".
@@ -101,6 +102,44 @@ func sttModelChoiceFailures() -> [String] {
             STTModelChoice.fast.approximateDownloadDescription: got \
             "\(STTModelChoice.fast.approximateDownloadDescription)"; expected "about 1.5 GB"
             """)
+    }
+
+    // Where the audio encoder runs. Wrong on an M6, it fills the disk; wrong on an M1 to M3 with
+    // macOS 27, dictation runs on the CPU.
+    let units: [(chip: String, macOS: Int, fast: Bool, translating: Bool)] = [
+        ("Apple M6", 26, true, true), ("Apple M6", 27, true, true), ("Apple M6 Pro", 27, true, true),
+        ("Apple M6 Max", 28, true, true),
+        ("Apple M1", 26, false, false), ("Apple M1", 27, true, false), ("Apple M1 Ultra", 27, true, false),
+        ("Apple M2 Pro", 27, true, false), ("Apple M3", 28, true, false), ("Apple M3 Max", 15, false, false),
+        ("Apple M4", 27, false, false), ("Apple M5 Pro", 27, false, false),
+        ("Apple M10", 27, false, false), ("Apple M16", 27, false, false),
+        ("Apple processor", 27, false, false), ("", 27, false, false),
+    ]
+    for unit in units {
+        for (choice, want) in [(STTModelChoice.fast, unit.fast), (.translating, unit.translating)]
+        where choice.encoderNeedsGPU(chip: unit.chip, macOS: unit.macOS) != want {
+            failures.append("STTModelChoice.\(choice).encoderNeedsGPU(\(unit.chip.debugDescription), macOS \(unit.macOS)): expected \(want)")
+        }
+    }
+
+    // A half-finished download is not a download.
+    let folder = FileManager.default.temporaryDirectory
+        .appendingPathComponent("ow-model-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    func add(_ file: String) {
+        let url = folder.appendingPathComponent(file)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: url.path, contents: Data([1]))
+    }
+    for file in ["config.json", "AudioEncoder.mlmodelc/coremldata.bin", "AudioEncoder.mlmodelc/weights/weight.bin"] {
+        add(file)
+        if STTModelChoice.isDownloaded(in: folder) {
+            failures.append("STTModelChoice.isDownloaded: true with nothing after \(file)")
+        }
+    }
+    add("TextDecoder.mlmodelc/weights/weight.bin")
+    if !STTModelChoice.isDownloaded(in: folder) {
+        failures.append("STTModelChoice.isDownloaded: false with both weight files there")
     }
 
     return failures

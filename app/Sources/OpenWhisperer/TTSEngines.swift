@@ -22,26 +22,39 @@ final class TTSEngines: Sendable {
     private let pocket = PocketSpeaker()
     private let legacyIDs = LoggedOnce()
 
-    /// Start fetching (or checking) the model the *selected* voice speaks on, in the background:
-    /// it must never hold `ServerManager` in `.starting`. Until it is ready, lines are not spoken.
+    /// Start fetching (or checking) the model the *selected* voice speaks on, and the voice's own
+    /// file, in the background: it must never hold `ServerManager` in `.starting`. Until it is ready, lines are not spoken.
     /// A six-language voice's model is fetched only when that voice is chosen or first asked for.
     func prepare(voice id: String? = nil) {
         let voice = TTSVoiceRouter.voice(for: id ?? Self.selectedVoice())
         let pocket = self.pocket
         Task.detached(priority: .utility) {
+            async let file: Void = pocket.prepareFile(of: voice)
             do {
                 try await pocket.prepare(voice.model)
             } catch {
                 NSLog("TTSEngines: Pocket TTS \(voice.model.name) model not ready; its lines are not spoken until it is: \(error)")
             }
+            await file
         }
     }
 
-    /// Settings' "Try Again" for the selected voice's model: the waits after failures are forgotten.
+    /// Settings' "Try Again" for the selected voice: the waits after failures are forgotten.
     func retry() {
         let voice = TTSVoiceRouter.voice(for: Self.selectedVoice())
         let pocket = self.pocket
-        Task.detached(priority: .utility) { await pocket.retry(voice.model) }
+        Task.detached(priority: .utility) { await pocket.retry(voice) }
+    }
+
+    /// A preview was clicked: a voice file whose download failed is tried again now, not in up to
+    /// 30 minutes.
+    func retryFile(voice id: String) async {
+        await pocket.retryFile(of: TTSVoiceRouter.voice(for: id))
+    }
+
+    /// The downloaded files are about to be deleted (`PocketSpeaker.forgetFiles`).
+    func forgetFiles() async {
+        await pocket.forgetFiles()
     }
 
     /// Every model's state, at once, from any thread; `onChange` hears each change.
@@ -49,20 +62,22 @@ final class TTSEngines: Sendable {
 
     /// Why a reply of `text` in voice `id` can't be spoken now, in words for the model that asked
     /// (`PocketReadiness`): a language Pocket has no model for, or the model it would be said in
-    /// not ready (downloading, failed, resting, no program). Nil when it can be. Decided on the
+    /// not ready (downloading, failed, resting, no program), or a voice file that could not be
+    /// fetched. Nil when it can be. Decided on the
     /// whole text the way each sentence is (`TTSVoiceRouter.speaker`), from a snapshot — the
     /// `speak` handler calls it on the HTTP queue and must answer at once.
     func notSpokenReason(voice id: String, text: String) -> String? {
         guard let voice = wholeTextSpeaker(for: id, text: text) else { return PocketReadiness.noLanguageMessage }
-        return PocketReadiness.notSpokenMessage(for: voice.model, state: pocket.status.state(of: voice.model), now: Date())
+        return PocketReadiness.notSpokenMessage(for: voice, model: status.state(of: voice.model),
+                                                file: status.fileState(of: voice), now: Date())
     }
 
-    /// Start fetching the model a reply of `text` in voice `id` needs, unless it is ready, already
+    /// Start fetching what a reply of `text` in voice `id` needs, unless it is ready, already
     /// on its way or waiting after a failure. Called when a reply was not spoken for want of it.
     func fetchIfIdle(voice id: String, text: String) {
         guard let voice = wholeTextSpeaker(for: id, text: text) else { return }
         let pocket = self.pocket
-        Task { await pocket.fetchIfIdle(voice.model) }
+        Task { await pocket.fetchIfIdle(voice) }
     }
 
     private func wholeTextSpeaker(for id: String, text: String) -> PocketVoice? {

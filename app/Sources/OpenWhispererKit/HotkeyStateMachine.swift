@@ -1,7 +1,8 @@
 import Foundation
 
 /// The decision core of `HotkeyManager`: turns "is the trigger key held?" observations and
-/// other-key presses into hotkey events. Pure, so the stuck-recording paths are unit-tested.
+/// presses of other keys and mouse buttons into hotkey events. Pure, so the stuck-recording
+/// paths are unit-tested.
 ///
 /// **Why it exists (issue #26, "hold-to-talk occasionally sticks in recording").** Hold-to-talk
 /// starts recording on key *down*. The old manager also suppressed the release callback whenever
@@ -18,11 +19,16 @@ public struct HotkeyStateMachine: Sendable, Equatable {
     public enum Event: Sendable, Equatable {
         /// The trigger key went down. Hold-to-talk starts recording here.
         case down
-        /// The trigger key was released with no other key pressed during the hold.
+        /// The trigger key was released with nothing else pressed during the hold.
         case up
-        /// Another key went down while the trigger was held: the press belonged to a shortcut
-        /// (Ctrl+C), not to dictation. Reported once per hold; the release that follows reports
-        /// nothing, so the toggle modes never fire on it.
+        /// The trigger key was released after the mouse was used later in the hold than
+        /// `mouseShortcutWindow`. Hold-to-talk finishes its dictation as on `up`; for the toggle
+        /// modes the hold was no tap.
+        case upAfterMouse
+        /// Another key went down while the trigger was held, or the mouse was used right after
+        /// the press: it belonged to a shortcut (Ctrl+C, Ctrl+click), not to dictation.
+        /// Reported once per hold; the release that follows reports nothing, so the toggle modes
+        /// never fire on it.
         case combo
     }
 
@@ -31,18 +37,32 @@ public struct HotkeyStateMachine: Sendable, Equatable {
     /// genuinely missed release is recovered within about half a second.
     public static let pollMissesForRelease = 2
 
+    /// How long after the press, in seconds, a click or a scroll still makes a shortcut. Later
+    /// the user is dictating and points at something: cancelling then would lose every word.
+    public static let mouseShortcutWindow = 1.0
+
+    /// Scroll events closer together than this, in seconds, are one movement.
+    public static let scrollPause = 0.3
+
     public private(set) var isDown = false
     public private(set) var wasCombo = false
     private var pollMisses = 0
+    private var mouseUsed = false
+    private var pressedAt = -Double.infinity
+    private var lastScroll = -Double.infinity
+    private var scrollBegan = -Double.infinity
 
     public init() {}
 
-    /// A modifier-change event reported whether the trigger key is now held.
-    public mutating func keyState(held: Bool) -> Event? {
+    /// A modifier-change event reported whether the trigger key is now held. Every `time` is in
+    /// seconds, on one clock.
+    public mutating func keyState(held: Bool, at time: Double) -> Event? {
         if held && !isDown {
             isDown = true
             wasCombo = false
             pollMisses = 0
+            mouseUsed = false
+            pressedAt = time
             return .down
         }
         if !held && isDown {
@@ -56,6 +76,25 @@ public struct HotkeyStateMachine: Sendable, Equatable {
         guard isDown, !wasCombo else { return nil }
         wasCombo = true
         return .combo
+    }
+
+    /// A mouse button went down.
+    public mutating func mouseDown(at time: Double) -> Event? {
+        guard isDown, !wasCombo, time >= pressedAt else { return nil }
+        if time - pressedAt <= Self.mouseShortcutWindow { return otherKeyDown() }
+        mouseUsed = true
+        return nil
+    }
+
+    /// Something was scrolled. A trackpad goes on scrolling by itself after a flick
+    /// (`isMomentum`) and reports fingers that only rest on it (no distance), and a wheel can
+    /// still be turning from before the press: none is meant for the trigger key, and each would
+    /// cancel a real dictation.
+    public mutating func scrolled(deltaX: Double, deltaY: Double, isMomentum: Bool, at time: Double) -> Event? {
+        guard !isMomentum, deltaX != 0 || deltaY != 0 else { return nil }
+        if time - lastScroll > Self.scrollPause { scrollBegan = time }
+        lastScroll = time
+        return scrollBegan >= pressedAt ? mouseDown(at: time) : nil
     }
 
     /// The live modifier state, read while the key is believed held. Only ever *releases*: a
@@ -77,11 +116,12 @@ public struct HotkeyStateMachine: Sendable, Equatable {
         isDown = false
         wasCombo = false
         pollMisses = 0
+        mouseUsed = false
     }
 
     private mutating func release() -> Event? {
-        let combo = wasCombo
+        let event: Event? = wasCombo ? nil : mouseUsed ? .upAfterMouse : .up
         reset()
-        return combo ? nil : .up
+        return event
     }
 }

@@ -66,18 +66,20 @@ class DictationManager: ObservableObject {
     /// Last whole percent shown for the first-run model download (dedups UI updates).
     private var lastReportedDownloadPct = -1
     /// True while the next/current turn's reply is expected to be spoken — i.e. a fresh,
-    /// unclaimed `voice_turn` signal is on disk. Drives the will-speak indicator in the
+    /// unclaimed dictation is in `voice_turns`. Drives the will-speak indicator in the
     /// menu bar icon and the status pill. Pre-submit only: once the hook claims the signal
     /// nothing tracks the turn, so the icon goes dark when the reply is still coming.
     @Published var speakArmed = false
     private var speakArmedTimer: Timer?
-    /// True when the last dictation landed in a plausible CLI host (terminal/IDE)
-    /// — an app where a hooked Claude Code / Codex prompt could actually claim the
-    /// voice_turn signal. Gates the will-speak indicator; false means a bare voice_turn
-    /// never lights the icon.
-    private var lastDictationTargetIsCLIHost = false
+    private static let voiceTurns = VoiceTurns(folder: Paths.voiceTurns)
+    /// The dictations that landed in a plausible CLI host (terminal/IDE) — an app where a
+    /// hooked Claude Code / Codex prompt could actually claim them — by hash. Only these
+    /// light the will-speak indicator.
+    private var cliDictations: Set<String> = []
 
-    private var isTyping = false  // prevent concurrent typeText
+    private var isTyping = false {  // prevent concurrent typeText
+        didSet { if !isTyping { startHandsFree(waitingFor: .dictation) } }
+    }
 
     /// Minimum sample count to bother transcribing (~0.1s at 16kHz mono).
     private static let minSampleCount = 1600
@@ -85,10 +87,16 @@ class DictationManager: ObservableObject {
     private var recordingCap: DispatchWorkItem?
     /// Set when the cap stopped the recording: the transcript is kept, never typed.
     private var cappedRecording = false
+    /// Set when the microphone went away during the recording: its end is missing.
+    private var recordingCutShort = false
 
     /// The PID of the app that was frontmost when the user pressed the hotkey.
     /// Captured on the main thread at press-time, before any focus shifts.
     private var targetPID: pid_t = 0
+    /// The app that was the target when the recording started. Every press of the trigger key
+    /// sets `targetPID` again, a shortcut in another app included, so a recording that no key
+    /// press ends goes here.
+    private var recordingTarget: pid_t = 0
     /// The last "real" (regular, Dock-bearing) app the user activated. Used as the
     /// target when dictation is triggered while ANY menubar-owned UI is frontmost —
     /// our own popover or another menubar utility/agent (all .accessory) — so text
@@ -102,10 +110,13 @@ class DictationManager: ObservableObject {
     private var recorderSink: AnyCancellable?
     private var refusalClearSink: AnyCancellable?
     private var engineErrorSink: AnyCancellable?
+    private var recorderIdleSink: AnyCancellable?
+    private var micPermissionSink: AnyCancellable?
+    /// Why the microphone could not be opened last time (`AudioRecorder.engineError`).
+    private var microphoneProblem: String?
     private var uploadWatchdog: DispatchWorkItem?
-    /// True once the STT model finished loading this session (main-thread only).
-    /// Sizes the transcription watchdog: a cold model's first dictation pays the
-    /// load inside the transcribe task, so it gets a longer leash.
+    /// True once the STT model finished loading this session (main-thread only):
+    /// a recording that starts has nothing left to pre-warm.
     private var sttWarm = false
     /// The checkpoint the published flags describe — the one loaded, or the one currently
     /// being loaded. Set when a load *starts*, not only when it succeeds: a failed or
@@ -114,13 +125,15 @@ class DictationManager: ObservableObject {
     /// "Translate" on and no model resident.
     ///
     /// `sttWarm` is only ever set true alongside a *successful* load or transcription of
-    /// this checkpoint, so the watchdog can still tell "loading X" from "X is warm".
+    /// this checkpoint, so "loading X" can still be told from "X is warm".
     private var flagsChoice: STTModelChoice = SpeechTranscriber.activeChoice
     /// Bumped whenever a model load is requested. Each load's completion handler carries the
     /// value it started with and writes nothing if it no longer matches — otherwise a load
     /// the user has already superseded (by flipping Translate again) stamps `sttModelReady`
     /// for a checkpoint that is no longer the one being loaded.
     private var sttLoadGeneration = 0
+    /// Whether the current dictation waited longer than `TranscriptionBudget.longWait` for the model.
+    private var modelWasSlow = false
     /// The in-flight transcription. Cancelled on mode switch / timeout; a cancelled
     /// task's result is dropped via the `Task.isCancelled` guard so it can never type
     /// into the wrong app (the T1.2/T1.4 invariant). Note: cancelling does NOT interrupt
@@ -128,6 +141,12 @@ class DictationManager: ObservableObject {
     private var activeTranscribeTask: Task<Void, Never>?
     /// True while a barge-in recording is active — prevents handleTTSStateChange from resetting to keyword mode
     private var bargedIn = false
+    /// What hands-free waits for while it is the mode but cannot listen yet: a dictation made
+    /// before the switch, or a microphone that is allowed and connected.
+    private enum HandsFreeWait { case dictation, microphone }
+    private var handsFreeWait: HandsFreeWait?
+    /// The microphone was replaced: the noise level is still the old one's.
+    private var handsFreeNeedsCalibration = false
     /// Mirrors `TTSPlaybackState.shared.isPlaying` for barge-in / mic muting. Was a 0.5 s
     /// `tts_playing.lock` poll started only by `activateHandsFree()` until 2026-09-06 —
     /// which left `ttsPlaying` permanently false in the default hold-to-talk mode, so the
@@ -179,10 +198,16 @@ class DictationManager: ObservableObject {
 
         // Surface audio-engine failures to the UI instead of failing silently (T2.3)
         engineErrorSink = recorder.$engineError
-            .receive(on: RunLoop.main)
-            .sink { [weak self] err in
-                if let err { self?.error = err }
-            }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] problem in self?.showMicrophoneProblem(problem) }
+        recorder.onInputChange = { [weak self] change in self?.handleInputChange(change) }
+
+        recorderIdleSink = recorder.$state
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] state in if state == .idle { self?.startHandsFree(waitingFor: .dictation) } }
+        micPermissionSink = recorder.$micPermission
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] granted in if granted { self?.startHandsFree(waitingFor: .microphone) } }
 
         // Wire keyword detector
         keywordDetector.onKeywordDetected = { [weak self] keyword in
@@ -260,7 +285,7 @@ class DictationManager: ObservableObject {
         // hardcoded figure would be wrong for one of them.
         let size = SpeechTranscriber.activeChoice.approximateDownloadDescription
         sttStatus = SpeechTranscriber.isModelCached
-            ? "Preparing the speech model… first launch compiles it for the Neural Engine. Dictation will be ready when it finishes."
+            ? "Preparing the speech model… the first launch takes longer. Dictation will be ready when it finishes."
             : "Downloading the speech model… one-time, \(size). This can take a few minutes."
         let want = SpeechTranscriber.activeChoice
         // Claim the target before the load starts, so a failure or a mid-load reversal is
@@ -279,10 +304,10 @@ class DictationManager: ObservableObject {
                 Task { @MainActor in
                     guard let self, !self.sttModelReady, !self.sttFailed else { return }
                     if pct >= 100 {
-                        self.sttStatus = "Download done — compiling for the Neural Engine…"
+                        self.sttStatus = self.loadStatus("Download done. Preparing the speech model…")
                     } else if pct != self.lastReportedDownloadPct {
                         self.lastReportedDownloadPct = pct
-                        self.sttStatus = "Downloading the speech model… \(pct)% of \(size) (one-time)."
+                        self.sttStatus = self.loadStatus("Downloading the speech model… \(pct)% of \(size) (one-time).")
                     }
                 }
             }
@@ -371,11 +396,13 @@ class DictationManager: ObservableObject {
         prepareSTT()
     }
 
-    /// A short, actionable message for a model-load failure.
-    /// Transcribe via Whisper, which self-prepares on first use, and mark the
-    /// model warm on success so the watchdog can tighten.
-    private func transcribeSTT(samples: [Float], language: String?, translate: Bool) async throws -> String {
-        let text = try await whisper.transcribe(samples: samples, language: language, translate: translate)
+    /// Transcribe via Whisper, which self-prepares on first use (then `modelReady`), and mark
+    /// the model warm on success.
+    private func transcribeSTT(samples: [Float], language: String?, translate: Bool,
+                               modelReady: @escaping @Sendable () async -> Void) async throws -> Transcript {
+        let transcript = try await whisper.transcribe(
+            samples: samples, language: language, translate: translate, modelReady: modelReady)
+        let text = transcript.text
         // Fillers first: removing "um" restores word adjacency for the
         // corrector's split-absorption window ("code, um, x" -> "Codex").
         //
@@ -387,43 +414,112 @@ class DictationManager: ObservableObject {
         let defillered = (language == "en") ? DisfluencyFilter.apply(text) : text
         let glossary = VocabularyCorrector.parseGlossary(
             try? String(contentsOf: Paths.sttVocabulary, encoding: .utf8))
-        let corrected = VocabularyCorrector.apply(defillered, glossary: glossary)
         // Record which checkpoint is warm, not merely that one is: a transcription proves
-        // the model it actually ran on is loaded. Without the choice, `transcriptionTimeout(sampleCount:)`
-        // would keep returning the cold 180 s budget after every swap — safe, but it would
-        // never tighten again.
+        // the model it actually ran on is loaded.
         let used = STTModelChoice.forTranslate(translate)
-        await MainActor.run {
+        // On main for the dictionary check too: `NSSpellChecker` belongs to AppKit.
+        return await MainActor.run {
             // Only claim warmth if nothing has changed under us. A transcription still in
             // flight when the user flips Translate would otherwise stamp "warm" for a model
-            // the actor has already released, and `transcriptionTimeout(sampleCount:)` would then grant
-            // the *next*, genuinely cold, dictation the 35 s budget and cancel it.
-            guard used == SpeechTranscriber.activeChoice, self.sttModelReady else { return }
-            self.sttWarm = true
-            self.flagsChoice = used
+            // the actor has already released.
+            if used == SpeechTranscriber.activeChoice, self.sttModelReady {
+                self.sttWarm = true
+                self.flagsChoice = used
+            }
+            let corrected = VocabularyCorrector.apply(
+                defillered, glossary: glossary, isRealWord: { Self.isRealWord($0, language: language) })
+            return Transcript(text: corrected, missing: transcript.missing)
         }
-        return corrected
     }
 
-    /// Watchdog budget for one transcription: a fixed base (35 s warm, 180 s when the model
-    /// must load inside the task) plus one second per second of audio — see
-    /// `TranscriptionBudget` for why a flat budget lost long translated dictations.
-    private func transcriptionTimeout(sampleCount: Int) -> TimeInterval {
-        // `sttWarm` alone is not enough: it stays true across a "Translate to English"
-        // flip, but the newly-selected checkpoint has not been loaded. Granting that
-        // cold load the warm base would cancel the first translated dictation every time.
-        TranscriptionBudget.seconds(
-            warm: sttWarm && flagsChoice == SpeechTranscriber.activeChoice,
-            sampleCount: sampleCount)
+    /// Whether macOS knows the word in the dictation language (on auto-detect, in one of the
+    /// user's) or in English, whose words turn up in any dictation about code.
+    private static func isRealWord(_ word: String, language: String?) -> Bool {
+        let checker = NSSpellChecker.shared
+        let spoken = language.map { code in
+            checker.availableLanguages.filter { $0 == code || $0.hasPrefix(code + "_") }
+        } ?? checker.userPreferredLanguages
+        return (spoken + ["en"]).contains { dictionary in
+            checker.checkSpelling(of: word, startingAt: 0, language: dictionary, wrap: false,
+                                  inSpellDocumentWithTag: 0, wordCount: nil).location == NSNotFound
+        }
+    }
+
+    /// The loading status, with a word about a finished recording that waits for the model.
+    private func loadStatus(_ status: String) -> String {
+        let kept = "Your dictation is kept. "
+        let waits = recorder.state == .uploading && !sttModelReady && !status.hasPrefix(kept)
+        return waits ? kept + status : status
+    }
+
+    /// Transcribe a finished recording; `finished` or `timedOut` is called on main, neither
+    /// after a cancel. The watchdog starts once the speech model is loaded: a first download
+    /// takes longer than any budget, and these samples are the only copy of what was said.
+    private func startTranscription(_ samples: [Float], timedOut: @escaping () -> Void,
+                                    finished: @escaping (Result<Transcript, Error>) -> Void) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let language = readLanguage()
+        let translate = readTranslate()
+        uploadWatchdog?.cancel()
+        uploadWatchdog = nil
+        modelWasSlow = false
+        if !sttFailed, let status = sttStatus { sttStatus = loadStatus(status) }
+        let asked = ProcessInfo.processInfo.systemUptime
+
+        activeTranscribeTask = Task { [weak self] in
+            guard let self else { return }
+            let result: Result<Transcript, Error>
+            do {
+                result = .success(try await self.transcribeSTT(
+                    samples: samples, language: language, translate: translate,
+                    modelReady: {
+                        await MainActor.run {
+                            guard !Task.isCancelled else { return }
+                            self.modelWasSlow =
+                                ProcessInfo.processInfo.systemUptime - asked > TranscriptionBudget.longWait
+                            self.armUploadWatchdog(sampleCount: samples.count, timedOut: timedOut)
+                        }
+                    }))
+            } catch {
+                result = .failure(error)
+            }
+            await MainActor.run {
+                // Dropped by a mode switch or the watchdog: it must not type into the wrong app.
+                if Task.isCancelled { return }
+                self.activeTranscribeTask = nil
+                self.uploadWatchdog?.cancel()
+                self.uploadWatchdog = nil
+                finished(result)
+            }
+        }
+    }
+
+    private func armUploadWatchdog(sampleCount: Int, timedOut: @escaping () -> Void) {
+        let budget = TranscriptionBudget.seconds(sampleCount: sampleCount)
+        let watchdog = DispatchWorkItem { [weak self] in
+            guard let self, self.recorder.state == .uploading else { return }
+            os_log(.default, log: dictLog, "Watchdog: transcription exceeded %.0fs, forcing reset", budget)
+            self.activeTranscribeTask?.cancel()
+            self.activeTranscribeTask = nil
+            self.isTyping = false  // Clear isTyping so dictation isn't bricked (C-1)
+            timedOut()
+            self.error = "Transcription timed out"
+        }
+        uploadWatchdog = watchdog
+        DispatchQueue.main.asyncAfter(deadline: .now() + budget, execute: watchdog)
     }
 
     /// Kick the model load as recording starts, so a cold first dictation overlaps
-    /// the load with the user speaking instead of paying it all inside the
-    /// watchdogged transcribe task.
+    /// the load with the user speaking instead of paying it all afterwards.
     private func prewarmSTTIfNeeded() {
         let want = SpeechTranscriber.activeChoice
         guard !sttWarm || flagsChoice != want else { return }
-        sttStatus = "Loading the speech model… the first dictation can take a minute or two."
+        // A download already says how far it is; one that failed starts again here.
+        if sttStatus == nil || sttFailed {
+            sttFailed = false
+            lastReportedDownloadPct = -1
+            sttStatus = "Loading the speech model… the first dictation can take a minute or two."
+        }
         // Pre-warm is the second writer of the ready/warm/failed flags. It must share
         // `prepareSTT`'s generation, or a pre-warm that joined the load for a checkpoint the
         // user has since switched away from stamps "ready" (or a Retry banner) over a newer
@@ -455,6 +551,7 @@ class DictationManager: ObservableObject {
         }
     }
 
+    /// A short, actionable message for a model-load failure.
     private static func sttFailureMessage(for error: Error) -> String {
         let text = error.localizedDescription.lowercased()
         if text.contains("timed out") || text.contains("download") || text.contains("network")
@@ -514,6 +611,13 @@ class DictationManager: ObservableObject {
         // Set up new mode
         switch newMode {
         case .handsFree:
+            // A dictation under way ends here and is typed as its own mode types it; hands-free
+            // would press Return after it. `activateHandsFree` waits for that.
+            if recorder.state == .recording {
+                playClick()
+                targetPID = recordingTarget
+                finishAndTranscribe()
+            }
             activateHandsFree()
         case .pressToTalk, .holdToTalk:
             // Ensure recorder is idle if switching away from hands-free
@@ -550,7 +654,7 @@ class DictationManager: ObservableObject {
             playClick()
             prewarmSTTIfNeeded()
             // captureTargetApp() already called by HotkeyManager.onKeyDown (L-4)
-            recorder.startRecording()
+            guard recorder.startRecording() else { return }
             armRecordingCap()
         case .recording:
             playClick()
@@ -571,12 +675,13 @@ class DictationManager: ObservableObject {
         playClick()
         prewarmSTTIfNeeded()
         captureTargetApp()
-        recorder.startRecording()
+        guard recorder.startRecording() else { return }
         armRecordingCap()
     }
 
-    /// Called when another key goes down during the hold (Ctrl+C with Ctrl as the trigger):
-    /// the press was a shortcut, so the recording it started is discarded, not transcribed.
+    /// Called when another key goes down during the hold, or the mouse is used right after the
+    /// press (Ctrl+C, Ctrl+click with Ctrl as the trigger): the press was a shortcut, so the
+    /// recording it started is discarded, not transcribed.
     func holdToTalkCancel() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
@@ -586,11 +691,11 @@ class DictationManager: ObservableObject {
         recorder.stopRecording()
         _ = recorder.exportPCMFloat()   // drain, so the next recording starts empty
         recorder.reset()
-        os_log(.default, log: dictLog, "Hold-to-talk: key combo during hold, recording discarded")
+        os_log(.default, log: dictLog, "Hold-to-talk: the press was a shortcut, recording discarded")
     }
 
     /// Stop a hold/press recording that reaches `RecordingCap` — a forgotten press-to-talk, or
-    /// a release nothing saw. It is transcribed and kept in the history (Record Voice & Text),
+    /// a release nothing saw. It is transcribed and kept in the menubar's Recent Dictations,
     /// but **never typed**: by definition nobody is watching, `targetPID` may by now be whatever
     /// app the trigger key was last pressed in (every press re-captures it), and Auto-Submit
     /// would press Enter after ten minutes of room audio. Review caught the first cut doing
@@ -598,6 +703,8 @@ class DictationManager: ObservableObject {
     private func armRecordingCap() {
         recordingCap?.cancel()
         cappedRecording = false
+        recordingCutShort = false
+        recordingTarget = targetPID
         let cap = DispatchWorkItem { [weak self] in
             guard let self, self.recorder.state == .recording, self.interactionMode != .handsFree else { return }
             os_log(.default, log: dictLog, "Recording reached the %.0fs cap: stopping; transcript kept, not typed", RecordingCap.seconds)
@@ -622,6 +729,8 @@ class DictationManager: ObservableObject {
 
     private func activateHandsFree() {
         dispatchPrecondition(condition: .onQueue(.main))
+        handsFreeWait = nil
+        keywordDetector.requestPermission()
         // On-device only: never open the microphone for a detector that could not run
         // without Apple's servers. (Permission still unknown → start() checks once it lands.)
         if let block = keywordDetector.onDeviceBlock() {
@@ -631,13 +740,32 @@ class DictationManager: ObservableObject {
         }
         handsFreeBlock = nil
         keywordDetector.resetFailures()
-        isCalibrating = true
         recorder.silenceDetectionEnabled = true
 
+        // A dictation made before the switch is typed first.
+        guard recorder.state != .uploading, !isTyping else {
+            handsFreeWait = .dictation
+            return
+        }
         // Start mic for calibration
-        recorder.startListening()
+        guard recorder.startListening() else {
+            waitForMicrophone()
+            return
+        }
+        calibrateHandsFree()
+    }
 
-        // Calibrate ambient noise
+    /// `reason` may be over: start hands-free if that is what it waits for.
+    private func startHandsFree(waitingFor reason: HandsFreeWait) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard handsFreeWait == reason, interactionMode == .handsFree, recorder.state == .idle, !isTyping else { return }
+        activateHandsFree()
+    }
+
+    /// Measure the room's noise, then listen for the keywords.
+    private func calibrateHandsFree() {
+        handsFreeNeedsCalibration = false
+        isCalibrating = true
         recorder.calibrateAmbient { [weak self] in
             guard let self else { return }
             self.isCalibrating = false
@@ -665,6 +793,11 @@ class DictationManager: ObservableObject {
             recorder.stopEngine()
         }
         isCalibrating = false
+        bargedIn = false
+        handsFreeWait = nil
+        handsFreeNeedsCalibration = false
+        // Only hands-free keeps this line up; the other modes try again at the next press.
+        if deliveryRefusal == microphoneProblem { clearDeliveryRefusal() }
         os_log(.default, log: dictLog, "Hands-free deactivated")
     }
 
@@ -694,9 +827,56 @@ class DictationManager: ObservableObject {
     /// transcription is being typed, and that typing's completion must not reopen the mic.
     private func resumeHandsFreeListening() {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard interactionMode == .handsFree, handsFreeBlock == nil else { return }
-        recorder.resumeListening()
-        listenForKeywords()
+        guard interactionMode == .handsFree, handsFreeBlock == nil, handsFreeWait == nil else { return }
+        guard recorder.resumeListening() else {
+            waitForMicrophone()
+            return
+        }
+        // Not while a reply plays: it would count as the room's noise.
+        if handsFreeNeedsCalibration, !ttsPlaying {
+            calibrateHandsFree()
+        } else {
+            listenForKeywords()
+        }
+    }
+
+    /// The microphone could not be opened: not allowed, or `AudioRecorder.engineError` says why.
+    private func waitForMicrophone() {
+        bargedIn = false
+        handsFreeWait = .microphone
+        keywordDetector.stop()
+        os_log(.default, log: dictLog, "Hands-free waits for a microphone")
+    }
+
+    /// The microphone changed, went away or came back (`AudioRecorder.onInputChange`).
+    private func handleInputChange(_ change: AudioRecorder.InputChange) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        switch change {
+        case .available:
+            startHandsFree(waitingFor: .microphone)
+        case .replaced:
+            guard interactionMode == .handsFree else { return }
+            handsFreeNeedsCalibration = true
+            if recorder.state == .listening {
+                // The session was fed the old microphone's format.
+                keywordDetector.stop()
+                resumeHandsFreeListening()
+            }
+        case .lost:
+            if recorder.state == .recording {
+                recordingCutShort = true
+                playClick()
+                if interactionMode == .handsFree {
+                    bargedIn = false
+                    handsFreeFlushAndTranscribe()
+                } else {
+                    targetPID = recordingTarget
+                    finishAndTranscribe()
+                }
+            } else if interactionMode == .handsFree, recorder.state == .idle {
+                waitForMicrophone()
+            }
+        }
     }
 
     /// Start keyword detection (a no-op while it already runs), and make sure a session that
@@ -704,7 +884,7 @@ class DictationManager: ObservableObject {
     /// of `keywordDetector.start()`, with the same guard as `resumeHandsFreeListening()`.
     private func listenForKeywords() {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard interactionMode == .handsFree, handsFreeBlock == nil else { return }
+        guard interactionMode == .handsFree, handsFreeBlock == nil, handsFreeWait == nil else { return }
         keywordDetector.start()
         scheduleFreshKeywordSession()
     }
@@ -739,13 +919,20 @@ class DictationManager: ObservableObject {
         guard interactionMode == .handsFree else { return }
         guard recorder.state == .listening else { return }
         os_log(.default, log: dictLog, "Keyword 'initiate' detected, starting STT recording")
+        startHandsFreeRecording()
+    }
+
+    /// Record for hands-free, after "initiate" or "hold on".
+    private func startHandsFreeRecording() {
         // Stop keyword detector — it no longer auto-restarts on initiate (#5).
         // It will be restarted after the STT cycle completes (resumeListening path).
         keywordDetector.stop()
         playClick()
         prewarmSTTIfNeeded()
         captureTargetApp()
-        recorder.startBuffering()
+        recordingTarget = targetPID
+        recordingCutShort = false
+        if !recorder.startBuffering() { waitForMicrophone() }
     }
 
     /// 3s silence detected — flush buffer and transcribe.
@@ -761,73 +948,51 @@ class DictationManager: ObservableObject {
 
     /// Flush current audio buffer and transcribe (hands-free — engine stays running).
     private func handsFreeFlushAndTranscribe() {
-        let language = readLanguage()
-        let translate = readTranslate()
-        let pid = targetPID
+        let pid = recordingTarget
 
         guard let samples = recorder.flushAndContinueFloat() else {
             resumeHandsFreeListening()
             return
         }
 
-        // Skip very short recordings (~0.1s at 16kHz)
-        if samples.count < Self.minSampleCount {
+        // Nothing said, or a very short recording (~0.1s at 16kHz): listen on, without a word.
+        guard samples.count >= Self.minSampleCount, SpeechGate.hasSpeech(samples) else {
+            os_log(.default, log: dictLog, "Hands-free: no speech in %d samples", samples.count)
             resumeHandsFreeListening()
             return
         }
 
         os_log(.default, log: dictLog, "Hands-free samples: %d", samples.count)
 
-        uploadWatchdog?.cancel()
-        let watchdog = DispatchWorkItem { [weak self] in
-            guard let self, self.recorder.state == .uploading else { return }
-            os_log(.default, log: dictLog, "Watchdog: hands-free transcription timed out")
-            self.bargedIn = false
-            self.activeTranscribeTask?.cancel()
-            self.activeTranscribeTask = nil
-            self.isTyping = false
-            self.resumeHandsFreeListening()
-            self.error = "Transcription timed out"
-        }
-        uploadWatchdog = watchdog
-        DispatchQueue.main.asyncAfter(deadline: .now() + transcriptionTimeout(sampleCount: samples.count), execute: watchdog)
-
-        activeTranscribeTask = Task { [weak self] in
-            guard let self else { return }
-            let result: Result<String, Error>
-            do {
-                let text = try await self.transcribeSTT(samples: samples, language: language, translate: translate)
-                result = .success(text)
-            } catch {
-                result = .failure(error)
-            }
-            if Task.isCancelled { return }  // dropped by mode switch / watchdog (T1.4)
-            await MainActor.run { [weak self] in
-                self?.handleHandsFreeResult(result, pid: pid)
-            }
-        }
+        startTranscription(samples, timedOut: { [weak self] in
+            self?.bargedIn = false
+            self?.resumeHandsFreeListening()
+        }, finished: { [weak self] result in
+            self?.handleHandsFreeResult(result, pid: pid)
+        })
     }
 
     /// Main-thread completion for a hands-free transcription. Strips the trailing submit
-    /// phrase (as the server used to), types the text, and always presses Enter
-    /// (hands-free auto-submits). Resumes listening only if still hands-free (T1.4).
-    private func handleHandsFreeResult(_ result: Result<String, Error>, pid: pid_t) {
-        activeTranscribeTask = nil
-        uploadWatchdog?.cancel()
-        uploadWatchdog = nil
-
+    /// phrase (as the server used to), types the text, and presses Enter (hands-free
+    /// auto-submits) unless `heldEnter` says why not. Resumes listening only if still
+    /// hands-free (T1.4).
+    private func handleHandsFreeResult(_ result: Result<Transcript, Error>, pid: pid_t) {
         switch result {
-        case .success(let text):
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let (cleaned, _) = SubmitTrigger.process(trimmed)
-            if !cleaned.isEmpty {
-                os_log(.default, log: dictLog, "HF transcribed: %{public}@", cleaned)
-                lastTranscription = cleaned
+        case .success(let transcript):
+            let held = heldEnter(transcript)
+            let trimmed = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = held == .endMissing ? trimmed : SubmitTrigger.process(trimmed).cleaned
+            if transcript.missing == .middle {
+                keepUntyped(trimmed)
+            } else if !text.isEmpty {
+                os_log(.default, log: dictLog, "HF transcribed %d chars", text.count)
+                lastTranscription = text
                 error = nil
                 isTyping = true
-                insertText(cleaned, intoPID: pid, forceSubmit: true) { [weak self] in
+                insertText(text, intoPID: pid, forceSubmit: true, holdEnter: held != nil) { [weak self] in
                     guard let self else { return }
                     self.isTyping = false
+                    if let held, self.deliveryRefusal == nil { self.refuse(held) }
                     self.resumeHandsFreeListening()
                 }
                 return
@@ -837,8 +1002,24 @@ class DictationManager: ObservableObject {
             error = err.localizedDescription
         }
 
-        // Empty result or failure — resume listening only if still hands-free (T1.4)
+        // Empty result, a part missing or failure — resume listening only if still hands-free (T1.4)
         resumeHandsFreeListening()
+    }
+
+    /// Why Enter must not follow this text, although it would otherwise: its end is missing (not
+    /// transcribed, or the microphone stopped), or the wait for the speech model was so long that
+    /// nobody is watching any more.
+    private func heldEnter(_ transcript: Transcript) -> DeliveryRefusal? {
+        if transcript.missing == .end { return .endMissing }
+        if recordingCutShort { return .microphoneStopped }
+        return modelWasSlow ? .modelWasSlow : nil
+    }
+
+    /// A text with a hole in it is kept, never typed.
+    private func keepUntyped(_ text: String) {
+        os_log(.default, log: dictLog, "A part of the dictation failed: %d chars kept, not typed", text.count)
+        if !text.isEmpty { lastTranscription = text }
+        refuse(.partMissing, kept: !text.isEmpty)
     }
 
     // MARK: - Barge-in
@@ -851,13 +1032,8 @@ class DictationManager: ObservableObject {
         guard recorder.state == .listening || recorder.state == .idle else { return }
         os_log(.default, log: dictLog, "Barge-in: 'hold on' detected, killing TTS")
         bargedIn = true
-        // Stop keyword detector before recording — matches handleInitiateKeyword pattern
-        keywordDetector.stop()
         killTTS()
-        playClick()
-        prewarmSTTIfNeeded()
-        captureTargetApp()
-        recorder.startBuffering()
+        startHandsFreeRecording()
     }
 
     private func handleTTSStateChange(playing: Bool) {
@@ -909,11 +1085,8 @@ class DictationManager: ObservableObject {
         cappedRecording = false
         recorder.stopRecording()  // → .uploading; engine stopped, buffers complete
 
-        let language = readLanguage()
-        let translate = readTranslate()
         let pid = targetPID  // capture on main thread right now
 
-        // Export before arming the watchdog: its budget depends on how much audio there is.
         guard let samples = recorder.exportPCMFloat() else {
             recorder.reset()
             return
@@ -925,68 +1098,58 @@ class DictationManager: ObservableObject {
             return
         }
 
-        // Cancel any previous watchdog before creating a new one (C-5)
-        uploadWatchdog?.cancel()
-        let budget = transcriptionTimeout(sampleCount: samples.count)
-        let watchdog = DispatchWorkItem { [weak self] in
-            guard let self, self.recorder.state == .uploading else { return }
-            os_log(.default, log: dictLog, "Watchdog: transcription exceeded %.0fs, forcing reset", budget)
-            self.activeTranscribeTask?.cancel()
-            self.activeTranscribeTask = nil
-            self.isTyping = false  // Clear isTyping so dictation isn't bricked (C-1)
-            self.recorder.reset()
-            self.error = "Transcription timed out"
+        guard SpeechGate.hasSpeech(samples) else {
+            os_log(.default, log: dictLog, "PTT: no speech in %d samples", samples.count)
+            recorder.reset()
+            refuse(.nothingHeard)
+            return
         }
-        uploadWatchdog = watchdog
-        DispatchQueue.main.asyncAfter(deadline: .now() + budget, execute: watchdog)
 
         os_log(.default, log: dictLog, "PTT samples: %d, transcribing", samples.count)
 
-        activeTranscribeTask = Task { [weak self] in
-            guard let self else { return }
-            let result: Result<String, Error>
-            do {
-                let text = try await self.transcribeSTT(samples: samples, language: language, translate: translate)
-                result = .success(text)
-            } catch {
-                result = .failure(error)
-            }
-            if Task.isCancelled { return }  // dropped by mode switch / watchdog (T1.2)
-            await MainActor.run { [weak self] in
-                self?.handlePushToTalkResult(result, pid: pid, typeIt: !capped)
-            }
-        }
+        startTranscription(samples, timedOut: { [weak self] in
+            self?.recorder.reset()
+        }, finished: { [weak self] result in
+            self?.handlePushToTalkResult(result, pid: pid, typeIt: !capped)
+        })
     }
 
     /// Main-thread completion for a push-to-talk transcription. When the auto-submit
     /// flag is set, strip the trailing trigger phrase (as the server used to) and let
     /// `insertText` press Enter — it already does so whenever the flag exists, so there
     /// is exactly one Enter and no double-submit.
-    private func handlePushToTalkResult(_ result: Result<String, Error>, pid: pid_t, typeIt: Bool = true) {
-        activeTranscribeTask = nil
-        uploadWatchdog?.cancel()
-        uploadWatchdog = nil
+    private func handlePushToTalkResult(_ result: Result<Transcript, Error>, pid: pid_t, typeIt: Bool = true) {
         recorder.reset()
 
         switch result {
-        case .success(let text):
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return }
+        case .success(let transcript):
+            let trimmed = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty || transcript.missing != .nothing else {
+                refuse(.nothingHeard)
+                return
+            }
             let autoSubmit = FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)
-            let finalText = autoSubmit ? SubmitTrigger.process(trimmed).cleaned : trimmed
+            let held = transcript.missing == .end || recordingCutShort || autoSubmit ? heldEnter(transcript) : nil
+            let finalText = autoSubmit && held != .endMissing ? SubmitTrigger.process(trimmed).cleaned : trimmed
             guard typeIt else {
                 // Capped recording: keep it where the user can find it, type nowhere.
                 os_log(.default, log: dictLog, "Transcribed %d chars from a capped recording; kept in history, not typed", finalText.count)
                 lastTranscription = finalText
-                error = "Recording stopped after \(Int(RecordingCap.seconds / 60)) minutes: not typed."
+                error = "Recording stopped after \(Int(RecordingCap.seconds / 60)) minutes: not typed. \(DeliveryRefusal.whereKept)"
                 return
             }
-            os_log(.default, log: dictLog, "Transcribed: %{public}@, inserting into PID %d", finalText, pid)
+            guard transcript.missing != .middle else {
+                keepUntyped(finalText)
+                return
+            }
+            os_log(.default, log: dictLog, "Transcribed %d chars, inserting into PID %d", finalText.count, pid)
             lastTranscription = finalText
             error = nil
             isTyping = true
-            insertText(finalText, intoPID: pid) { [weak self] in
-                self?.isTyping = false
+            insertText(finalText, intoPID: pid, holdEnter: held != nil) { [weak self] in
+                guard let self else { return }
+                self.isTyping = false
+                if let held, self.deliveryRefusal == nil { self.refuse(held) }
             }
         case .failure(let err):
             os_log(.default, log: dictLog, "Transcription failed: %{public}@", err.localizedDescription)
@@ -1001,17 +1164,12 @@ class DictationManager: ObservableObject {
 
     // MARK: - Will-speak indicator
 
-    /// Matches the 900 s voice_turn TTL (FRESHNESS in voice-shared.sh, FRESHNESS_S in Pi's
-    /// extension). This is the window in which a dictated prompt can still be *claimed*, so
-    /// it must not be shortened independently of the hooks.
-    private static let voiceTurnTTL: TimeInterval = 900
-
-    /// How long the will-speak indicator stays lit on a signal nobody has claimed —
-    /// deliberately far shorter than `voiceTurnTTL`. The hook must still match a dictation
-    /// submitted minutes later, but the *icon* has no reason to wait that long: dictating and
-    /// then not submitting (or editing the prompt first) used to pin the speaker for the full
+    /// How long, in seconds, the will-speak indicator stays lit on a dictation nobody has
+    /// claimed — deliberately far shorter than `VoiceTurns.lifetime`. The hook must still match a
+    /// dictation submitted minutes later, but the *icon* has no reason to wait that long: dictating
+    /// and then not submitting (or editing the prompt first) used to pin the speaker for the full
     /// 15 minutes, which reads as a stuck indicator rather than an armed one.
-    private static let speakArmedTTL: TimeInterval = 90
+    private static let speakArmedTTL = 90
 
     /// Apps where a hooked CLI prompt could plausibly live — the curated auto-focus
     /// list (terminals + editors) plus common extra terminals. Lowercased names.
@@ -1024,24 +1182,16 @@ class DictationManager: ObservableObject {
     private static func isCLIHost(pid: pid_t) -> Bool {
         guard pid != 0, let app = NSRunningApplication(processIdentifier: pid),
               let name = app.localizedName?.lowercased() else { return false }
-        if cliHostNames.contains(name) { return true }
-        // A user-configured auto-focus target is a deliberate CLI destination
-        // even when it isn't on the curated list.
-        if let focus = (try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8))?
-            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-           !focus.isEmpty, name == focus {
-            return true
-        }
-        return false
+        return cliHostNames.contains(name)
     }
 
     /// Recompute `speakArmed` from the on-disk signals and keep a 1 s poll running
     /// while it's on (the hooks consume the files out-of-process, so the app has to
-    /// watch for the transition). Cheap: two stat/read calls per tick, only while armed.
-    func refreshSpeakArmed() {
+    /// watch for the transition). Cheap: one small read per waiting dictation, only while armed.
+    private func refreshSpeakArmed() {
         dispatchPrecondition(condition: .onQueue(.main))
-        Self.sweepExpiredVoiceTurn()
-        let armed = Self.computeSpeakArmed(voiceTurnEligible: lastDictationTargetIsCLIHost)
+        let armed = Self.voiceTurns.isWaiting(anyOf: cliDictations, within: Self.speakArmedTTL)
+        if !armed { cliDictations.removeAll() }
         if speakArmed != armed { speakArmed = armed }
         if armed, speakArmedTimer == nil {
             let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -1057,46 +1207,13 @@ class DictationManager: ObservableObject {
         }
     }
 
-    /// Delete a `voice_turn` that can no longer be claimed by anyone.
-    ///
-    /// The hooks sweep a stale signal too, but only when they happen to run — dictate into an
-    /// app that never submits to an agent and the file otherwise sits on disk indefinitely
-    /// (observed: a signal still present 1911 s after it was written).
-    ///
-    /// Uses the full `voiceTurnTTL`, **not** the shorter `speakArmedTTL`: the indicator gives
-    /// up early, but a dictation the user submits several minutes later must still match, so
-    /// deleting on the indicator's schedule would silence legitimately dictated turns.
-    /// A signal with no parseable timestamp is left alone — the hooks treat that as
-    /// never-expiring and can still claim it by hash.
-    private static func sweepExpiredVoiceTurn() {
-        guard let contents = try? String(contentsOf: Paths.voiceTurn, encoding: .utf8) else { return }
-        let lines = contents.split(separator: "\n")
-        guard lines.count >= 2, let ts = TimeInterval(lines[1]) else { return }
-        guard Date().timeIntervalSince1970 - ts > voiceTurnTTL else { return }
-        try? FileManager.default.removeItem(at: Paths.voiceTurn)
-    }
-
-    private static func computeSpeakArmed(voiceTurnEligible: Bool) -> Bool {
-        let now = Date()
-        // Pre-submit: a fresh unclaimed voice_turn — except in "text" Response mode,
-        // where a dictated turn is exactly the one that will NOT be spoken, and only
-        // when the dictation landed in a CLI host (voiceTurnEligible) — otherwise the
-        // signal can never be claimed and the icon would pin for the full TTL.
-        let mode = (try? String(contentsOf: Paths.ttsResponseMode, encoding: .utf8))?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "voice"
-        if voiceTurnEligible, mode != "text",
-           let contents = try? String(contentsOf: Paths.voiceTurn, encoding: .utf8) {
-            let lines = contents.split(separator: "\n")
-            if lines.count >= 2, let ts = TimeInterval(lines[1]),
-               now.timeIntervalSince1970 - ts <= speakArmedTTL {
-                return true
-            }
-        }
-        // There is no post-submit half any more. This used to also scan `speak_pending/`
-        // markers, but nothing has written them since the Stop hook was replaced by the
-        // model's own mid-turn `speak` call — so the branch was dead from the day the
-        // indicator was written, and its comment claimed a mechanism that did not exist.
-        return false
+    /// Delete the dictations that can no longer be claimed by anyone. The hooks refuse them too,
+    /// but only a submitted prompt's own: a dictation into another app would stay on disk.
+    /// On main, where they are written, so a file is never seen half written.
+    static func sweepVoiceTurns() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        voiceTurns.sweep()
+        VoiceTurns.sweep(Paths.voiceTurn)
     }
 
     /// Barge-in: stop any currently playing TTS when recording starts. Playback is in-process
@@ -1115,36 +1232,28 @@ class DictationManager: ObservableObject {
 
     /// Inserts `text` into the application identified by `pid`.
     /// Must be called on the main thread. `completion` is called on the main thread.
-    private func insertText(_ text: String, intoPID pid: pid_t, forceSubmit: Bool = false, completion: @escaping () -> Void) {
+    /// `holdEnter` types the text but never presses Enter (`heldEnter`).
+    private func insertText(_ text: String, intoPID pid: pid_t, forceSubmit: Bool = false,
+                            holdEnter: Bool = false, completion: @escaping () -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
+        let text = TypedText.clean(text)
 
         // Never type into an app other than the target (Hakan's rule, 8 Dec 2026). Through
         // 2.1.0 an App Focus app that was not running fell back to the captured app
         // (`resolveAutoFocusPID() ?? pid`), and a captured app that had quit fell through
         // AX to CGEvent typing — both put the text, and with Auto-Submit or hands-free the
-        // Enter, into whatever was in front. Each case is refused with a `DeliveryRefusal`:
-        // nothing typed, no Enter. The callers set `lastTranscription` before this.
-        //
-        // App Focus first: when set and running it overrides the captured PID.
-        let focusPID: pid_t
-        switch resolveAutoFocus() {
-        case .off:
-            focusPID = 0
-        case .running(let found):
-            focusPID = found
-        case .notRunning(let target):
-            os_log(.default, log: dictLog, "App Focus target not running (%{public}@): not typed, no Enter", String(describing: target))
-            refuse(.focusAppNotOpen(appName: Self.displayName(of: target)))
-            completion()
-            return
-        }
-
-        // The app the text goes to has quit (closed while the transcription ran). pid 0
-        // (nothing captured) keeps its old behaviour: there is no target to protect.
-        let targetPID = focusPID != 0 ? focusPID : pid
-        if targetPID != 0, !Self.isAlive(targetPID) {
-            os_log(.default, log: dictLog, "Target PID %d has quit: not typed, no Enter", targetPID)
-            refuse(.targetQuit)
+        // Enter, into whatever was in front. `DeliveryRoute` (Kit, tested) decides; a refusal
+        // types nothing and presses no Enter. The callers set `lastTranscription` before this.
+        let focus = resolveAutoFocus()
+        var focusPID: pid_t = 0
+        if case .running(let found) = focus { focusPID = found }
+        let targetPID: pid_t
+        switch DeliveryRoute.decide(focus: focus, captured: pid, isAlive: Self.isAlive, appName: Self.displayName) {
+        case .deliver(let target):
+            targetPID = target
+        case .refuse(let refusal):
+            os_log(.default, log: dictLog, "Not typed, no Enter: %{public}@", refusal.message)
+            refuse(refusal, kept: !text.isEmpty)
             completion()
             return
         }
@@ -1157,23 +1266,27 @@ class DictationManager: ObservableObject {
         // will-speak indicator for a prompt that can never match it.
         let delivery = DictationDelivery.plan(
             text: text,
-            submit: forceSubmit || FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path))
+            submit: !holdEnter
+                && (forceSubmit || FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)))
 
         if delivery.writesVoiceTurn {
-            // Record the voice-turn signal so the UserPromptSubmit hook can recognise
-            // THIS dictation as the voice turn (content-correlation). Written BEFORE the
-            // auto-submit Enter so the signal exists when the hook fires.
-            let voiceHash = VoiceSignal.canonicalHash(text)
-            let voiceTS = Int(Date().timeIntervalSince1970)
-            try? VoiceSignal.signalContents(hash: voiceHash, timestamp: voiceTS)
-                .write(to: Paths.voiceTurn, atomically: true, encoding: .utf8)
-
-            // Arm the will-speak indicator only when the dictation landed in a
-            // plausible CLI host — dictating into WhatsApp/Safari/Mail writes the
-            // signal too (the handshake can't know where you'll submit), but nothing
-            // there will ever claim it, so the icon would sit lit for the full TTL.
-            lastDictationTargetIsCLIHost = Self.isCLIHost(pid: targetPID)
-            refreshSpeakArmed()
+            // Record the dictation so the UserPromptSubmit hook can recognise its prompt as
+            // a voice turn (content-correlation). Written BEFORE the auto-submit Enter so
+            // the signal exists when the hook fires.
+            do {
+                let hash = try Self.voiceTurns.record(text)
+                DispatchQueue.main.asyncAfter(deadline: .now() + Double(VoiceTurns.lifetime + 1)) {
+                    Self.sweepVoiceTurns()
+                }
+                // Arm the will-speak indicator only when the dictation landed in a plausible
+                // CLI host — dictating into WhatsApp/Safari/Mail writes the signal too (the
+                // handshake can't know where you'll submit), but nothing there will ever claim
+                // it. An App Focus app is one by the user's own choice, listed or not.
+                if focusPID != 0 || Self.isCLIHost(pid: targetPID) { cliDictations.insert(hash) }
+                refreshSpeakArmed()
+            } catch {
+                NSLog("DictationManager: the dictation was not recorded, its reply will not be spoken: \(error.localizedDescription)")
+            }
         }
 
         // Capture current frontmost app as origin (for "with return")
@@ -1200,23 +1313,18 @@ class DictationManager: ObservableObject {
                 return
             }
             if delivery.pressesEnter {
-                // Press Enter after text insertion, before returning. Enter is posted to the
-                // session, so it reaches whatever app is in front: press it only when that
-                // is the target (pid 0: nothing captured, old behaviour).
+                // Press Enter after text insertion, before returning.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                    Self.whenFrontmost(targetPID) { inFront in
-                        if inFront {
-                            if let enterDown = CGEvent(keyboardEventSource: nil, virtualKey: 0x24, keyDown: true),
-                               let enterUp = CGEvent(keyboardEventSource: nil, virtualKey: 0x24, keyDown: false) {
-                                enterDown.post(tap: .cgSessionEventTap)
-                                enterUp.post(tap: .cgSessionEventTap)
-                                os_log(.default, log: dictLog, "Auto-submit: Enter pressed")
-                            }
-                        } else {
+                    Self.whenFrontmost(targetPID) {
+                        switch Self.postKey(0x24, to: targetPID) {
+                        case .posted:
+                            os_log(.default, log: dictLog, "Auto-submit: Enter pressed")
+                        case .notInFront:
                             os_log(.default, log: dictLog, "Auto-submit: PID %d not in front, Enter not pressed", targetPID)
-                            // A bare "send" typed nothing: say "Not sent", not "Typed, not sent".
-                            self?.refuse(delivery.typesText ? .notSubmitted(appName: targetName)
-                                                            : .enterNotPressed(appName: targetName))
+                            self?.refuse(DeliveryRoute.refusal(of: .enter(afterText: delivery.typesText), appName: targetName,
+                                                               targetAlive: Self.isAlive(targetPID)))
+                        case .failed:
+                            os_log(.error, log: dictLog, "Auto-submit: Enter event could not be made")
                         }
                         // Delay return to let Enter propagate
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -1261,8 +1369,8 @@ class DictationManager: ObservableObject {
     }
 
     /// Performs the actual text insertion after the target app is focused.
-    /// `completion(true)` once the text is in; `completion(false)` when it was refused
-    /// (then nothing was typed, and the caller must not press Enter).
+    /// `completion(true)` once the text is in; `completion(false)` when it was not typed, or not
+    /// all of it (then the caller must not press Enter).
     private func doInsertText(_ text: String, pid: pid_t, targetName: String,
                               completion: @escaping (Bool) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
@@ -1276,21 +1384,24 @@ class DictationManager: ObservableObject {
         }
 
         // Tier 2: CGEvent keyboardSetUnicodeString — types text without touching clipboard.
-        // These keystrokes go to whatever app is in front, so type them only when that is
-        // the target: an app still quitting (windows gone, process not yet exited) or one
-        // that never came forward would otherwise get the text. pid 0: old behaviour.
-        Self.whenFrontmost(pid) { [weak self] inFront in
+        // The target may still be coming forward; `postKey` checks it again for each piece.
+        Self.whenFrontmost(pid) { [weak self] in
             guard let self else { return }
-            guard inFront else {
-                os_log(.default, log: dictLog, "AX insert failed and PID %d is not in front: not typed", pid)
-                self.removeVoiceTurn(ifHashOf: text)
-                self.refuse(Self.isAlive(pid) ? .notInFront(appName: targetName) : .targetQuit)
-                completion(false)
-                return
-            }
             os_log(.default, log: dictLog, "AX insert failed, falling back to CGEvent Unicode typing")
-            self.typeViaUnicodeEvents(text) {
-                completion(true)
+            self.typeViaUnicodeEvents(text, to: pid) { result in
+                switch result {
+                case .typed:
+                    completion(true)
+                    return
+                case .stopped(let keys):
+                    self.refuse(DeliveryRoute.refusal(of: keys, appName: targetName, targetAlive: Self.isAlive(pid)))
+                case .failed:
+                    self.showProblem("Typing failed — grant Accessibility permission in System Settings")
+                }
+                // Not in the prompt as it was dictated, so no prompt can claim it.
+                Self.voiceTurns.remove(text)
+                self.refreshSpeakArmed()
+                completion(false)
             }
         }
     }
@@ -1299,12 +1410,21 @@ class DictationManager: ObservableObject {
 
     /// Show why a dictation was not typed (or not sent): the overlay's status line for
     /// `DeliveryRefusal.overlaySeconds`, and `error` (Settings → Dictation, Diagnostics).
-    private func refuse(_ refusal: DeliveryRefusal) {
+    /// `kept`: whether its text is in Recent Dictations.
+    private func refuse(_ refusal: DeliveryRefusal, kept: Bool = true) {
+        showProblem(refusal.status(kept: kept))
+    }
+
+    private func showProblem(_ message: String) {
         dispatchPrecondition(condition: .onQueue(.main))
-        error = refusal.message
-        deliveryRefusal = refusal.message
+        error = message
+        deliveryRefusal = message
         deliveryRefusalClear?.cancel()
-        let clear = DispatchWorkItem { [weak self] in self?.deliveryRefusal = nil }
+        let clear = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // Hands-free without a microphone goes on saying so: no key press would bring it up.
+            self.deliveryRefusal = self.interactionMode == .handsFree ? self.microphoneProblem : nil
+        }
         deliveryRefusalClear = clear
         DispatchQueue.main.asyncAfter(deadline: .now() + DeliveryRefusal.overlaySeconds, execute: clear)
     }
@@ -1315,36 +1435,60 @@ class DictationManager: ObservableObject {
         if deliveryRefusal != nil { deliveryRefusal = nil }
     }
 
+    /// The microphone could not be opened, or (nil) it is open again.
+    private func showMicrophoneProblem(_ problem: String?) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let before = microphoneProblem
+        microphoneProblem = problem
+        if let problem {
+            // In hands-free, what happened to the last dictation is read first.
+            let showsOther = deliveryRefusal != nil && deliveryRefusal != before
+            if interactionMode != .handsFree || !showsOther { showProblem(problem) }
+        } else if let before {
+            if error == before { error = nil }
+            if deliveryRefusal == before { clearDeliveryRefusal() }
+        }
+    }
+
     /// Whether `pid` is a running app that has not been told to quit and finished.
     private static func isAlive(_ pid: pid_t) -> Bool {
         guard let app = NSRunningApplication(processIdentifier: pid) else { return false }
         return !app.isTerminated
     }
 
-    /// Calls back on main with whether `pid` is the frontmost app, waiting up to 1 s (every
-    /// 50 ms) for an activation still under way: `activate()` is asynchronous and the
-    /// fixed 0.25 s before typing is not a promise. pid 0 (nothing captured) reports true,
-    /// keeping the old behaviour for that case.
-    private static func whenFrontmost(_ pid: pid_t, completion: @escaping (Bool) -> Void) {
-        guard pid != 0 else { completion(true); return }
+    /// Whether a key event posted now reaches `pid` (`DeliveryRoute.keysReach`).
+    private static func keysReach(_ pid: pid_t) -> Bool {
+        DeliveryRoute.keysReach(pid, front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                isAlive: isAlive)
+    }
+
+    /// Calls back on main once `pid` is in front, after 1 s at most (looking every 50 ms), or as
+    /// soon as it has quit: `activate()` is asynchronous and the fixed 0.25 s before typing is
+    /// not a promise. It only waits: whether the keys may be typed is up to `postKey`.
+    private static func whenFrontmost(_ pid: pid_t, completion: @escaping () -> Void) {
         func check(_ triesLeft: Int) {
-            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-            if front == pid, isAlive(pid) { completion(true); return }
-            guard triesLeft > 0, isAlive(pid) else { completion(false); return }
+            if keysReach(pid) || triesLeft == 0 || !isAlive(pid) { completion(); return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { check(triesLeft - 1) }
         }
         check(20)
     }
 
-    /// Remove `voice_turn` when it still holds this text's hash: the text was never typed,
-    /// so no prompt can claim it, and the will-speak indicator would stay lit for nothing.
-    private func removeVoiceTurn(ifHashOf text: String) {
-        let hash = VoiceSignal.canonicalHash(text)
-        if let stored = try? String(contentsOf: Paths.voiceTurn, encoding: .utf8),
-           stored.contains(hash) {
-            try? FileManager.default.removeItem(at: Paths.voiceTurn)
-            refreshSpeakArmed()
+    private enum KeyPost { case posted, notInFront, failed }
+    private enum TypingResult { case typed, stopped(at: DeliveryRoute.Keys), failed }
+
+    /// Press one key, or type `text` with it. The only place that posts key events: they go to
+    /// whatever app is in front, so each one is posted only while that is the target.
+    private static func postKey(_ key: CGKeyCode, text: [UInt16] = [], to pid: pid_t) -> KeyPost {
+        guard keysReach(pid) else { return .notInFront }
+        guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { return .failed }
+        if !text.isEmpty {
+            down.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
+            up.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
         }
+        down.post(tap: .cgSessionEventTap)
+        up.post(tap: .cgSessionEventTap)
+        return .posted
     }
 
     // MARK: - Auto-Focus Resolution
@@ -1550,90 +1694,33 @@ class DictationManager: ObservableObject {
     // MARK: - CGEvent Unicode Typing
 
     /// Types `text` by posting CGEvent keystrokes with `keyboardSetUnicodeString`.
-    /// No clipboard involvement — each chunk is sent as a key-down/key-up pair.
-    /// macOS limit is ~20 UTF-16 code units per event; we use chunks of 16 for safety.
-    private func typeViaUnicodeEvents(_ text: String, completion: @escaping () -> Void) {
-        let utf16 = Array(text.utf16)
-        let chunkSize = 16
-        let chunks = stride(from: 0, to: utf16.count, by: chunkSize).map {
-            Array(utf16[$0..<min($0 + chunkSize, utf16.count)])
-        }
+    /// No clipboard involvement — each piece (`TypedText.chunks`) is a key-down/key-up pair.
+    private func typeViaUnicodeEvents(_ text: String, to pid: pid_t,
+                                      completion: @escaping (TypingResult) -> Void) {
+        let chunks = TypedText.chunks(text)
 
         func typeChunk(at index: Int) {
             guard index < chunks.count else {
-                diagLog("CGEvent Unicode typing done (\(utf16.count) UTF-16 units)")
-                completion()
+                DebugLog.log("CGEvent Unicode typing done (\(text.utf16.count) UTF-16 units)")
+                completion(.typed)
                 return
             }
-
-            var chunk = chunks[index]
-            guard
-                let keyDown = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true),
-                let keyUp = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false)
-            else {
-                self.error = "Typing failed — grant Accessibility permission in System Settings"
-                diagLog("CGEvent creation failed at chunk \(index)")
-                completion()
-                return
-            }
-
-            keyDown.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
-            keyUp.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
-
-            keyDown.post(tap: .cgSessionEventTap)
-            keyUp.post(tap: .cgSessionEventTap)
-
-            // Small delay between chunks to let the target app process input (#22)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.003) {
-                typeChunk(at: index + 1)
+            switch Self.postKey(0, text: chunks[index], to: pid) {
+            case .posted:
+                // Small delay between chunks to let the target app process input (#22)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.003) {
+                    typeChunk(at: index + 1)
+                }
+            case .notInFront:
+                DebugLog.log("CGEvent Unicode typing stopped at chunk \(index) of \(chunks.count): PID \(pid) is not in front")
+                completion(.stopped(at: index == 0 ? .firstText : .moreText))
+            case .failed:
+                DebugLog.log("CGEvent creation failed at chunk \(index)")
+                completion(.failed)
             }
         }
 
         typeChunk(at: 0)
-    }
-
-    // MARK: - Diagnostic Log
-
-    private static let diagQueue = DispatchQueue(label: "com.openwhisperer.diaglog", qos: .utility)
-    /// Formatter lives on diagQueue — only accessed there to avoid thread-safety issues (M-8)
-    private static let diagFormatter = ISO8601DateFormatter()
-
-    /// Largest `paste_debug.log` we keep before halving it. It appends a couple of lines per
-    /// dictation and was never rotated, so it grew for the life of the install (210 KB
-    /// observed — roughly 3000 dictations, so this fires rarely).
-    private static let diagLogMaxBytes = 256 * 1024
-
-    /// Apply the cap. Which bytes survive is decided by the unit-tested `DiagLogTrim`; this
-    /// only does the I/O. Called on `diagQueue` before each append, so it is serialized with
-    /// *our* writes — note `KeywordDetector.kwLog` appends to the same file from the main
-    /// thread on its own handle, so the atomic replace can drop one of its in-flight lines.
-    /// Acceptable: both writers are diagnostics-only, and the pre-existing interleaving
-    /// hazard between them is unchanged by this.
-    private static func trimDiagLogIfNeeded(at url: URL) {
-        guard let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int,
-              size > diagLogMaxBytes,
-              let data = try? Data(contentsOf: url),
-              let trimmed = DiagLogTrim.trimmed(data, maxBytes: diagLogMaxBytes) else { return }
-        try? trimmed.write(to: url, options: .atomic)
-    }
-
-    private func diagLog(_ msg: String) {
-        let date = Date()
-        Self.diagQueue.async {
-            let timestamp = Self.diagFormatter.string(from: date)
-            guard let data = "[\(timestamp)] \(msg)\n".data(using: .utf8) else { return }
-            let diagPath = Paths.appSupport.appendingPathComponent("paste_debug.log")
-            if FileManager.default.fileExists(atPath: diagPath.path) {
-                Self.trimDiagLogIfNeeded(at: diagPath)
-                if let fh = try? FileHandle(forWritingTo: diagPath) {
-                    fh.seekToEndOfFile()
-                    fh.write(data)
-                    try? fh.close()
-                }
-            } else {
-                try? data.write(to: diagPath)
-            }
-        }
     }
 
     // MARK: - Language

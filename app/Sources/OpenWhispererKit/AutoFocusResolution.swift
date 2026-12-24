@@ -70,8 +70,8 @@ public enum AutoFocusResolution: Equatable {
 /// Why a dictation was not typed, or typed but not sent. One source for the wording,
 /// shown in the overlay's status line and in Settings → Dictation.
 ///
-/// The lines say only what happened. They do not point at a place where the text is
-/// kept: Record Voice & Text is still a placeholder window in 2.1.0.
+/// A dictation that did not (all) reach the app can be found in the menubar's Recent
+/// Dictations, and `status(kept:)` says so.
 public enum DeliveryRefusal: Equatable {
     /// App Focus names an app that is not running.
     case focusAppNotOpen(appName: String)
@@ -86,6 +86,20 @@ public enum DeliveryRefusal: Equatable {
     /// A bare trigger word ("send" with Auto-Submit): nothing to type, and the target never
     /// came to the front, so Return was not pressed either.
     case enterNotPressed(appName: String)
+    /// The target left the front while the text was being typed. The rest was not typed, and
+    /// Return was not pressed.
+    case partlyTyped(appName: String)
+    /// The recording held no speech, or the speech model found none.
+    case nothingHeard
+    /// A part before the end could not be transcribed. Nothing typed: the hole would not show.
+    case partMissing
+    /// Only the last part could not be transcribed. Typed, but never sent unfinished.
+    case endMissing
+    /// The speech model took longer than `TranscriptionBudget.longWait` to get ready.
+    case modelWasSlow
+    /// The microphone went away and none could be opened: the recording ends there. Typed,
+    /// but never sent unfinished.
+    case microphoneStopped
 
     public var message: String {
         switch self {
@@ -94,6 +108,26 @@ public enum DeliveryRefusal: Equatable {
         case .notInFront(let name): return "Not typed: \(name) did not come to the front."
         case .notSubmitted(let name): return "Typed, not sent: \(name) did not come to the front."
         case .enterNotPressed(let name): return "Not sent: \(name) did not come to the front."
+        case .partlyTyped(let name): return "Typed only in part: \(name) is no longer in front."
+        case .nothingHeard: return "Nothing heard."
+        case .partMissing: return "Not typed: a part of the dictation could not be transcribed."
+        case .endMissing: return "Typed, not sent: the last part could not be transcribed."
+        case .modelWasSlow: return "Not sent: the speech model took several minutes to get ready."
+        case .microphoneStopped: return "Typed, not sent: the microphone stopped during the recording."
+        }
+    }
+
+    /// Where a dictation that was not typed can be found.
+    public static let whereKept = "It is in Recent Dictations, in the menu bar."
+
+    /// The line to show: `message`, and where the text is when it did not all reach the app.
+    /// `kept` is false when there was no text to keep (a bare "send", nothing transcribed).
+    public func status(kept: Bool = true) -> String {
+        switch self {
+        case .focusAppNotOpen, .targetQuit, .notInFront, .partlyTyped, .partMissing:
+            return kept ? message + " " + Self.whereKept : message
+        case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped:
+            return message
         }
     }
 

@@ -29,6 +29,17 @@ actor TTSPlaybackController {
     /// is permanent, so being late costs nothing.
     private static let drainGrace: TimeInterval = 10
 
+    /// Stops the engine once nothing has played for `idleDelay`: while it runs, macOS keeps the
+    /// output device open and the Mac does not go to sleep on its own.
+    private var idleStop: Task<Void, Never>?
+    private static let idleDelay: TimeInterval = 2
+
+    /// Goes on with the reply after the audio output changed. The new device may not be ready at
+    /// once (Bluetooth), so it is tried for 5 s.
+    private var restart: Task<Void, Never>?
+    private static let restartDelay: TimeInterval = 0.25
+    private static let restartTries = 20
+
     /// Bumped on barge-in to invalidate the entire queue and any active playback.
     private var generation = 0
     /// Bumped on starting any item to identify the currently active item's task/callbacks.
@@ -65,7 +76,8 @@ actor TTSPlaybackController {
     /// with the *bumped* generation so it passes the staleness guard and plays anyway, and the
     /// second then queues behind it. Both previews play in sequence instead of the second
     /// replacing the first. Callers that mean "replace whatever is playing" must use this.
-    func replaceNow(text: String, voice: String) {
+    func replaceNow(text: String, voice: String) async {
+        await tts.retryFile(voice: voice)
         bargeIn()
         play(text: text, voice: voice)
     }
@@ -73,6 +85,7 @@ actor TTSPlaybackController {
     private func startNext() {
         guard !playQueue.isEmpty else {
             removeLock()
+            stopEngineWhenIdle()
             return
         }
         let item = playQueue.removeFirst()
@@ -95,12 +108,13 @@ actor TTSPlaybackController {
         }
         let volume = Self.readVolume()
 
-        engine.onDrained = { [weak self] in
-            Task { await self?.handleDrain(itemGen: itemGen, parentGen: parentGen) }
+        engine.onClipEnded = { [weak self] id in
+            Task { await self?.clipEnded(id) }
         }
-        engine.onPlaybackError = { [weak self] in
-            Task { await self?.handlePlaybackError(itemGen: itemGen, parentGen: parentGen) }
+        engine.onOutputChanged = { [weak self] in
+            Task { await self?.outputChanged() }
         }
+        idleStop?.cancel()
 
         playTask = Task {
             var scheduledFrames = 0
@@ -112,6 +126,9 @@ actor TTSPlaybackController {
 
             if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { return }
             self.writeLock()
+            // Runs while the first sentence is synthesized, so the device is open before its
+            // first sound and nothing waits for it.
+            Task { if itemGen == self.activeItemGen, self.currentItem != nil { self.engine.wake() } }
 
             var skipped = 0
             for sentence in sentences {
@@ -143,10 +160,27 @@ actor TTSPlaybackController {
         currentItem = nil
         playTask?.cancel()
         playTask = nil
+        stopNow()
+    }
+
+    /// Stop the engine and everything waiting on it.
+    private func stopNow() {
         drainWatchdog?.cancel()
         drainWatchdog = nil
+        restart?.cancel()
+        restart = nil
         engine.stop()
         removeLock()
+    }
+
+    private func stopEngineWhenIdle() {
+        idleStop?.cancel()
+        idleStop = Task {
+            try? await Task.sleep(nanoseconds: UInt64(Self.idleDelay * 1_000_000_000))
+            guard !Task.isCancelled, currentItem == nil, engine.isIdle else { return }
+            restart?.cancel()
+            engine.stop()
+        }
     }
 
     // MARK: - Completion coordination
@@ -159,11 +193,12 @@ actor TTSPlaybackController {
         startNext()
   }
 
-    /// The audio queue drained. Finish only if synthesis is also done — otherwise more sentences
-    /// are still on the way and will re-fill the queue.
-    private func handleDrain(itemGen: Int, parentGen: Int) {
-        guard parentGen == generation && itemGen == activeItemGen && synthDone else { return }
-        itemFinished(itemGen: itemGen, parentGen: parentGen)
+    /// A clip is over. The last one ends the item, but only if synthesis is also done — otherwise
+    /// more sentences are still on the way and will re-fill the queue. Clip ids are never reused,
+    /// so a late report about an earlier item counts for nothing.
+    private func clipEnded(_ id: Int) {
+        guard engine.ended(id), synthDone else { return }
+        itemFinished(itemGen: activeItemGen, parentGen: generation)
     }
 
     /// The synthesis loop ended. Finish now if the queue is already empty; otherwise the final
@@ -195,29 +230,56 @@ actor TTSPlaybackController {
     }
 
     /// The scheduled audio outlived its own duration plus slack without draining. Treat it
-    /// like a playback failure: stop the graph (which resets `pending`, so the next utterance
-    /// isn't queued behind a count that will never clear) and release the UI.
+    /// like a playback failure: stop the graph (which empties its ledger, so the next utterance
+    /// isn't queued behind clips that will never end) and release the UI.
     private func drainTimedOut(itemGen: Int, parentGen: Int) {
         guard parentGen == generation, itemGen == activeItemGen, !engine.isIdle else { return }
         NSLog("TTSPlaybackController: playback never drained — output device may not be rendering")
-        drainWatchdog = nil
-        playTask?.cancel()
-        engine.stop()
-        playQueue.removeAll()
-        currentItem = nil
-        removeLock()
+        giveUp()
     }
 
-    /// The audio engine failed to start (e.g. the output device was removed mid-reply). Drop the
-    /// lock so the UI doesn't hang in "Speaking…", and stop any further synthesis.
-    private func handlePlaybackError(itemGen: Int, parentGen: Int) {
-        guard parentGen == generation && itemGen == activeItemGen else { return }
+    /// There is no output to play on: drop this reply and the ones waiting, stop any further
+    /// synthesis, and take "Speaking…" off the screen.
+    private func giveUp() {
+        NSLog("TTSPlaybackController: no audio output; \(playQueue.count + 1) reply(ies) dropped")
         playTask?.cancel()
-        drainWatchdog?.cancel()
-        drainWatchdog = nil
         playQueue.removeAll()
         currentItem = nil
-        removeLock()
+        stopNow()
+    }
+
+    // MARK: - Output changes
+
+    /// The audio output changed (headphones on or off, another device, wake from sleep) or could
+    /// not be opened, and the engine stopped. The replies stay: once the output is ready, this one
+    /// goes on from the start of the sentence that was cut. One change can arrive as several
+    /// notifications, and each starts the wait again.
+    private func outputChanged() {
+        guard currentItem != nil else { return engine.stop() }
+        engine.interrupt()
+        drainWatchdog?.cancel()
+        drainWatchdog = nil
+        restart?.cancel()
+        restart = nil
+        guard !engine.isStuck else { return giveUp() }
+        NSLog("TTSPlaybackController: the audio output changed or is not ready; the reply goes on when it is")
+        restart = Task {
+            for _ in 0..<Self.restartTries {
+                try? await Task.sleep(nanoseconds: UInt64(Self.restartDelay * 1_000_000_000))
+                guard !Task.isCancelled else { return }
+                do {
+                    try engine.restart()
+                } catch {
+                    continue
+                }
+                if synthDone, !engine.isIdle {
+                    startDrainWatchdog(itemGen: activeItemGen, parentGen: generation,
+                                       after: engine.unplayedSeconds + Self.drainGrace)
+                }
+                return
+            }
+            giveUp()
+        }
     }
 
     // MARK: - Lock file + volume

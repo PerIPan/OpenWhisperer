@@ -1,10 +1,10 @@
+import OpenWhispererKit
 import SwiftUI
 
 /// Root of the branded Settings window: our own tab bar over the selected tab's body.
 /// Fixed width; each tab reports its own height and the hosting window resizes to fit.
 struct SettingsView: View {
     @EnvironmentObject var serverManager: ServerManager
-    @EnvironmentObject var setupManager: SetupManager
     @EnvironmentObject var dictationManager: DictationManager
     @EnvironmentObject var accessibilityManager: AccessibilityManager
     /// Observed so a theme change re-renders the whole window. Without this only the tab
@@ -43,11 +43,11 @@ struct SettingsView: View {
         }
         .frame(width: Self.contentWidth)
         .background(OWColor.page)
-        .background(OWWindowBackground())
     }
 
-    /// A required grant is missing — badges the General (logo) tab from anywhere.
+    /// General says what is wrong — badges its (logo) tab from anywhere.
     private var needsAttention: Bool {
-        !accessibilityManager.isGranted || !dictationManager.recorder.micPermission
+        AttentionItem.current(dictation: dictationManager, server: serverManager, accessibility: accessibilityManager)
+            .contains(where: \.isShownInGeneral)
     }
 }

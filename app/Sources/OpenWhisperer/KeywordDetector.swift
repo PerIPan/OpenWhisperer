@@ -3,20 +3,9 @@ import Speech
 import AVFoundation
 import OpenWhispererKit
 
-private let kwFormatter = ISO8601DateFormatter()
-
+/// Never what was heard, only its length and the matched keyword (`DebugLog`).
 private func kwLog(_ msg: String) {
-    let ts = kwFormatter.string(from: Date())
-    let line = "[\(ts)] [Keyword] \(msg)\n"
-    let path = NSHomeDirectory() + "/Library/Application Support/OpenWhisperer/paste_debug.log"
-    guard let data = line.data(using: .utf8) else { return }
-    if let fh = FileHandle(forWritingAtPath: path) {
-        fh.seekToEndOfFile()
-        fh.write(data)
-        fh.closeFile()
-    } else {
-        FileManager.default.createFile(atPath: path, contents: data)
-    }
+    DebugLog.log("[Keyword] \(msg)")
 }
 
 /// On-device keyword detection using Apple SFSpeechRecognizer, on-device only.
@@ -34,7 +23,7 @@ class KeywordDetector: ObservableObject {
     }
 
     @Published var isRunning = false
-    @Published var permissionGranted = false
+    @Published var permissionGranted = SFSpeechRecognizer.authorizationStatus() == .authorized
     /// If start() is called before permission arrives, retry when permission is granted.
     private var pendingStart = false
 
@@ -90,23 +79,38 @@ class KeywordDetector: ObservableObject {
 
     init() {
         recognizer = SFSpeechRecognizer(locale: Self.locale)
-        checkPermission()
     }
 
     // MARK: - Permission
 
+    /// Read the permission again. Never asks for it.
     func checkPermission() {
+        permissionRead(SFSpeechRecognizer.authorizationStatus())
+    }
+
+    /// Ask for the permission unless macOS has already asked. For switching Hands-Free on only:
+    /// no other mode needs it.
+    func requestPermission() {
+        guard SFSpeechRecognizer.authorizationStatus() == .notDetermined else {
+            checkPermission()
+            return
+        }
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.permissionGranted = status == .authorized
-                kwLog("Permission status: \(status.rawValue) (authorized=\(status == .authorized))")
-                if status == .authorized && self.pendingStart {
-                    kwLog("Permission arrived — executing deferred start()")
-                    self.pendingStart = false
-                    self.start()
-                }
-            }
+            DispatchQueue.main.async { self?.permissionRead(status) }
+        }
+    }
+
+    private func permissionRead(_ status: SFSpeechRecognizerAuthorizationStatus) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let granted = status == .authorized
+        if granted != permissionGranted {
+            permissionGranted = granted
+            kwLog("Permission status: \(status.rawValue) (authorized=\(granted))")
+        }
+        if granted && pendingStart {
+            kwLog("Permission arrived — executing deferred start()")
+            pendingStart = false
+            start()
         }
     }
 
@@ -209,7 +213,6 @@ class KeywordDetector: ObservableObject {
                     self.sessionHeardSpeech = true
                     self.failures.reset()
                     let text = result.bestTranscription.formattedString.lowercased()
-                    kwLog("Heard: \"\(text)\"")
                     // Strip punctuation before matching (#11-minor)
                     let cleaned = HandsFreeKeywords.normalize(text)
                     // Always check full text — incremental dropFirst can split keywords
@@ -283,11 +286,11 @@ class KeywordDetector: ObservableObject {
         recognitionRequest = nil
         requestLock.unlock()
         isRunning = false
-        lastProcessedText = ""
         // Clear any deferred start so a late permission callback can't auto-restart
         // detection after the user explicitly stopped hands-free (QW.1).
         pendingStart = false
-        kwLog("Stopped")
+        kwLog("Stopped, \(lastProcessedText.count) characters heard")
+        lastProcessedText = ""
     }
 
     /// Replace the running session when it began before `time`: its transcript may hold a
@@ -344,7 +347,8 @@ class KeywordDetector: ObservableObject {
         case .stop:
             kwLog("Detected barge-in: 'hold on'")
             onKeywordDetected?(.holdOn)
-            restart()
+            // Stopped by the callback when a recording began: a new session would listen to it.
+            if isRunning { restart() }
         case nil:
             if !allowed, !loggedIgnoredStartWord, HandsFreeKeywords.containsWholeWord(text, triggerWord) {
                 loggedIgnoredStartWord = true

@@ -33,17 +33,19 @@ OW_NOTARIZE_PROFILE="OpenWhispererNotary" \
 ./build-dmg.sh
 ```
 
-This release build: signs the bundled `jq` (nested Mach-O) and the `.app` with Hardened Runtime +
-`Resources/OpenWhisperer.entitlements` + secure timestamp, builds `OpenWhisperer-1.5.0.dmg`,
-submits to notarytool (`--wait`), then staples + validates the ticket. Output:
-`app/.build/OpenWhisperer-1.5.0.dmg`.
+This release build: signs the two bundled programs (`Contents/Resources/jq` and
+`Contents/Helpers/pocket-tts`) and the `.app` with Hardened Runtime +
+`Resources/OpenWhisperer.entitlements` + secure timestamp, builds the DMG, submits to notarytool
+(`--wait`), then staples + validates the ticket. Output: `app/.build/OpenWhisperer-<version>.dmg`,
+the version read from `Resources/Info.plist`.
 
 ### Before the live submit (recommended dry run)
-The `OW_NOTARIZE` codesign branch is exercised for the first time on the release machine. Prove the
+The release codesign branch is exercised for the first time on the release machine. Prove the
 nested-then-outer signing works **before** the Apple round-trip:
 ```bash
-OW_SIGN_IDENTITY="Developer ID Application: …" ./build-dmg.sh   # no OW_NOTARIZE → sign only
-codesign --verify --deep --strict --verbose=2 .build/Open\ Whisperer.app
+OW_SIGN_IDENTITY="Developer ID Application: …" OW_SIGN_ONLY=1 ./build-dmg.sh   # release signature, no upload
+codesign --verify --deep --strict --verbose=2 .build/OpenWhisperer.app
+codesign -dv .build/OpenWhisperer.app 2>&1 | grep flags   # → flags=0x10000(runtime)
 ```
 Then re-run with `OW_NOTARIZE=1` for the real submission.
 
@@ -57,15 +59,16 @@ Accessibility, **SpeechRecognition** (hands-free keyword detection under Hardene
 ## Verify a downloaded DMG (what users get)
 
 ```bash
-spctl -a -t open --context context:primary-signature -v OpenWhisperer-1.5.0.dmg   # → accepted, Notarized Developer ID
-xcrun stapler validate OpenWhisperer-1.5.0.dmg                                     # → The validate action worked!
+spctl -a -t open --context context:primary-signature -v OpenWhisperer-<version>.dmg   # → accepted, Notarized Developer ID
+xcrun stapler validate OpenWhisperer-<version>.dmg                                     # → The validate action worked!
 ```
 A notarized + stapled DMG installs with **no `xattr -cr` / Gatekeeper bypass** — that step (still in
 the README) is only for the unsigned/self-signed dev builds.
 
 ## First-run permissions (tell users)
 
-On first launch macOS prompts for **Microphone**, **Accessibility**, and **Speech Recognition**.
+On first launch macOS prompts for **Microphone** and **Accessibility**; **Speech Recognition** is
+asked for only when Hands-Free is switched on.
 Note: switching the signing identity (e.g. dev self-signed → Developer ID) changes the code
 signature, so macOS **drops prior Accessibility + Microphone grants** — users re-grant once after the
 first notarized install. This is expected, not a regression.

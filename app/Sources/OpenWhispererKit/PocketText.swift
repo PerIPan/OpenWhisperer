@@ -17,6 +17,14 @@ import Foundation
 /// - `WHO is it?` → heard "Oh is it?" (Estia found the same: "Though is it?"); "W-H-O" was right.
 /// - `TODO` → heard "total"; "to-do" was right.
 ///
+/// Measured on 24 Dec 2026, the same way:
+///
+/// - `$3.5 per million tokens` → heard "$3"; `$0.075 per request` → heard "$0." and the rest was
+///   **lost**; `$1.2T` → heard "1.5%". The amount as written, then "dollars", was right.
+/// - `Pass $1 and $2 to the script` → heard "Pass $1 to the script". "dollar 1" was right.
+/// - `5 - 3 = 2` → heard "5 3, 2": neither sign is read. "5 minus 3 equals 2" was right.
+/// - `5:00 minutes` → heard "5 Zowern minutes"; `2:00 hours` → heard "2,000 hours".
+///
 /// Then the pause guard (`paced`). Extend by measurement, not by guess: an all-caps word that reads
 /// as an English word is the pattern to look for (WHO), not acronyms in general — Pocket reads those.
 public enum PocketText {
@@ -50,26 +58,27 @@ public enum PocketText {
         s = replace(s, #"(?<![0-9:.])([0-9]{1,2}:[0-9]{2})\s?[-–]\s?([0-9]{1,2}:[0-9]{2})(?![0-9:])"#) { g in
             "\(g[1] ?? "") to \(g[2] ?? "")"
         }
-        s = replace(s, #"\$([0-9]+)\s?[-–]\s?\$?([0-9]+)(?![0-9]|[.,][0-9]|\p{L})"#) { g in
-            "\(g[1] ?? "") to \(g[2] ?? "") dollars"
+        s = replace(s, #"\$"# + amount + scale + #"?\s?[-–]\s?\$?"# + amount + scale + #"?"# + amountEnd) { g in
+            let low = g[1] ?? "", high = g[3] ?? ""
+            // Pocket reads "3.50 to 4.50 dollars" as 350 and 450, so cents are said on each side.
+            if g[2] == nil, g[4] == nil, hasCents(low) || hasCents(high) {
+                return "\(dollars(low)) to \(dollars(high))"
+            }
+            return "\(scaled(low, g[2])) to \(scaled(high, g[4])) dollars"
         }
-        // Money with a scale ("$1.5M", "$2.5k", "$3B"): the number as written, the scale as a word.
-        s = replace(s, #"\$([0-9]+(?:\.[0-9]+)?)\s?([kKmMbB])(?![\p{L}0-9])"#) { g in
-            let scale = ["k": "thousand", "m": "million", "b": "billion"][(g[2] ?? "").lowercased()] ?? ""
-            return "\(g[1] ?? "") \(scale) dollars"
+        // `$1` in a line about a script is its first argument, not a price.
+        if namesArguments(s) {
+            s = replace(s, #"\$([0-9])(?!"# + scale + ")" + amountEnd) { g in "dollar \(g[1] ?? "")" }
         }
         // Money. Digits stay digits (Pocket reads them), only the shape changes. Thousands groups
         // are matched exactly and the amount must end there, so a comma or full stop after it
-        // ("$20, billed") stays prose, and "$5.999" or "$0.5" are left alone rather than mangled.
-        s = replace(s, #"\$([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.([0-9]{2}))?(?![0-9]|[.,][0-9]|\p{L})"#) { g in
-            let whole = g[1] ?? ""
-            let units = Int(whole.replacingOccurrences(of: ",", with: "")) ?? 0
-            var out = "\(whole) dollar" + (units == 1 ? "" : "s")
-            if let cents = g[2], let c = Int(cents), c > 0 {
-                out += " and \(c) cent" + (c == 1 ? "" : "s")
-            }
-            return out
+        // ("$20, billed") stays prose.
+        s = replace(s, #"\$"# + amount + scale + #"?"# + amountEnd) { g in
+            g[2] == nil ? dollars(g[1] ?? "") : "\(scaled(g[1] ?? "", g[2])) dollars"
         }
+        // A length of time, not a time of day. "14:00 hours" is one, and is left to the next rule.
+        s = replace(s, #"(?<![0-9:.])([0-9]{1,2}):00(?=[\s-]?(?:minutes?|mins?|seconds?|secs?)\b)"#) { g in g[1] ?? "" }
+        s = replace(s, #"(?<![0-9:.])([1-9]|1[0-2]):00(?=[\s-]?(?:hours?|hrs?)\b)"#) { g in g[1] ?? "" }
         // On-the-hour times. With am/pm the hour alone ("2 PM"); without, a 12-hour hour says
         // o'clock and a 24-hour one hundred ("14 hundred"), the way people say them.
         s = replace(s, #"(?<![0-9:.])([0-9]{1,2}):00(?![0-9:])(\s*(?:[AaPp]\.?\s?[Mm]\.?))?"#) { g in
@@ -77,6 +86,12 @@ public enum PocketText {
             if let suffix = g[2] { return hour + suffix }
             let h = Int(hour) ?? 0
             return h >= 13 || hour.hasPrefix("0") ? "\(hour) hundred" : "\(hour) o'clock"
+        }
+        // A subtraction, known by its result; any other pair of numbers is a range.
+        s = replace(s, #"(?<![\p{L}0-9:/\-]|[0-9]\.)([0-9]{1,4})\s?[-–]\s?([0-9]{1,4})\s?(=|is|equals|leaves|gives|makes)\s?(-?[0-9]{1,4})(?![\p{L}0-9]|[.,:][0-9])"#) { g in
+            guard let a = Int(g[1] ?? ""), let b = Int(g[2] ?? ""), Int(g[4] ?? "") == a - b else { return g[0] ?? "" }
+            let sign = g[3] ?? ""
+            return "\(a) minus \(b) \(sign == "=" ? "equals" : sign) \(a < b ? "minus " : "")\(abs(a - b))"
         }
         // A range of exactly two numbers — including at a sentence's end or before a colon, where
         // most of them are: a full stop or colon only blocks it when a digit follows (a version, a
@@ -92,6 +107,60 @@ public enum PocketText {
         s = replace(s, #"(?<![\p{L}\p{N}])WHO(?![\p{L}\p{N}])"#) { _ in "W-H-O" }
         s = replace(s, #"(?<![\p{L}\p{N}])TODO(s?)(?![\p{L}\p{N}])"#) { g in "to-do" + (g[1] ?? "") }
         return s
+    }
+
+    // MARK: - Money
+
+    /// "5", "1,250", "3.5", "0.075".
+    private static let amount = #"([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?)"#
+    /// "k", "M", "B", "T" (not the T of "T-shirts"), or the word.
+    private static let scale = #"(?:[\s\-]?([kKmMbBT](?!-\p{L})|(?i:thousand|million|billion|trillion))(?![\p{L}0-9]))"#
+    private static let amountEnd = #"(?![0-9]|[.,][0-9]|\p{L})"#
+
+    private static func hasCents(_ amount: String) -> Bool {
+        amount.range(of: #"\.[0-9]{2}$"#, options: .regularExpression) != nil
+    }
+
+    /// "5 dollars and 99 cents", "1 dollar", "3.5 dollars".
+    private static func dollars(_ amount: String) -> String {
+        guard hasCents(amount) || !amount.contains(".") else { return "\(scaled(amount, nil)) dollars" }
+        let parts = amount.split(separator: ".").map(String.init)
+        let units = Int(parts[0].replacingOccurrences(of: ",", with: "")) ?? 0
+        var out = "\(parts[0]) dollar" + (units == 1 ? "" : "s")
+        if parts.count > 1, let cents = Int(parts[1]), cents > 0 {
+            out += " and \(cents) cent" + (cents == 1 ? "" : "s")
+        }
+        return out
+    }
+
+    /// "1.5 million", "3.5": the scale as a word, and no zeros at the end of a decimal.
+    private static func scaled(_ amount: String, _ scale: String?) -> String {
+        let number = amount.contains(".")
+            ? amount.replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression) : amount
+        guard let scale = scale?.lowercased() else { return number }
+        let word = ["k": "thousand", "m": "million", "b": "billion", "t": "trillion"][scale] ?? scale
+        return "\(number) \(word)"
+    }
+
+    /// Whether the line is about a script's arguments and not about money: it names one, has no
+    /// word for a price, no amount an argument can't be ("$40", "$3.50"), and words next to an
+    /// amount that go with an argument. A word about scripts alone is not enough: "The script
+    /// saved you $5 today" is money. When in doubt it is money.
+    private static func namesArguments(_ s: String) -> Bool {
+        func has(_ words: String) -> Bool {
+            s.range(of: #"\b(?:"# + words + ")", options: [.regularExpression, .caseInsensitive]) != nil
+        }
+        // "awk", "pass $1", "argument $1", "reads the path from $1"; not "takes $5 of credits" or
+        // "takes the rate from $5 to $7".
+        let before = #"awk\b|positional\b"#
+            + #"|(?:pass(?:es|ed|ing)?|takes?|reads?|expects?|accepts?|args?|arguments?|parameters?|variables?)\s+\$[0-9](?!\s+(?:of|off|from|in|to\s+run)\b)"#
+            + #"|(?:pass(?:es|ed|ing)?|takes?|reads?|gets?|expects?|accepts?)(?:\s+[\w\-]+){1,4}\s+(?:as|from|in)\s+\$[0-9](?!\s+to\s+\$)"#
+        // "$1 as the name", "$1 is empty", "$1 and $2 to the script".
+        let after = #"\$[0-9]\s+(?:as\s+(?:the|its|an?)|is\s+(?:the|its|empty|missing|unset|not\s+set)|to\s+the\s+(?:script|function|command))\b"#
+        return has(#"script|shell\b|bash\b|zsh\b|awk\b|args?\b|argument|parameter|positional|variable|regex"#)
+            && s.range(of: #"\$[0-9][0-9.,]*[0-9]"#, options: .regularExpression) == nil
+            && !has(#"cost|pric|pay|paid\b|per\b|month|year|dollar|cheap|bill|fee|budget|spen[dt]|worth|charg|buy|bought|sell|sold|credit|refund|amount"#)
+            && (has(before) || s.range(of: after, options: [.regularExpression, .caseInsensitive]) != nil)
     }
 
     // MARK: - Pause guard

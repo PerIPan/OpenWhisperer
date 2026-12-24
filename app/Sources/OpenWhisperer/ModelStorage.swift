@@ -3,7 +3,7 @@ import OpenWhispererKit
 
 /// On-disk locations of everything OpenWhisperer downloads or compiles, with helpers to
 /// total their size and wipe them — backing the "Delete models" maintenance button in
-/// Server & Logs. Removing these forces a clean re-download + Neural-Engine recompile on
+/// Settings → Advanced. Removing these forces a clean re-download + Neural-Engine recompile on
 /// next use (the same reset that fixes a wedged/corrupt model cache).
 enum ModelStorage {
     struct Location {
@@ -41,24 +41,18 @@ enum ModelStorage {
     /// removed engines and the Documents path a legacy Whisper location — all listed so
     /// "Delete models" reclaims them (it lists each and asks first); empty locations are hidden
     /// from the breakdown.
+    ///
+    /// The Whisper model itself is not here: `WhisperHub` (Kit) counts and deletes only this app's
+    /// files in the two folders it can be in.
     static var locations: [Location] {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return [
-            Location(
-                // The hub root, not just .../argmaxinc/whisperkit-coreml — the
-                // tokenizer lives beside it under .../openai/whisper-large-v3 and was
-                // otherwise neither counted nor reclaimed.
-                name: "Whisper STT model",
-                url: Paths.whisperHubBase),
             Location(
                 // The models (English, and any of the six other languages used) and any stock
                 // voices fetched; Heart and the program are in the app.
                 name: "Pocket TTS models",
                 url: Paths.pocketFolder),
         ] + removedEngineLocations + [
-            Location(
-                name: "Whisper STT model (legacy location)",
-                url: home.appendingPathComponent("Documents/huggingface/models/argmaxinc/whisperkit-coreml")),
             Location(
                 name: "Parakeet STT models (removed engine)",
                 url: parakeetFolder),
@@ -78,25 +72,35 @@ enum ModelStorage {
         ]
     }
 
-    /// One-time move of the Whisper (WhisperKit) hub from its legacy ~/Documents/huggingface
-    /// location into the app's Application Support space — so a 1.5 GB model isn't dumped in
-    /// the user's (often iCloud-synced) Documents, and everything the app downloads sits under
-    /// one removable folder. A same-volume move is an instant rename (no 1.5 GB copy); skipped
-    /// when the new location already exists. Call at launch BEFORE the model is loaded.
+    /// WhisperKit's own download folder, which the app used until 1.10 and other apps still may.
+    static var sharedWhisperHub: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/huggingface")
+    }
+
+    private static let whisperMove = DispatchGroup()
+
+    /// One-time move of this app's Whisper model out of ~/Documents, which iCloud may sync, into
+    /// the app's own folder, so it isn't downloaded again. In the background: on another volume
+    /// it is a 1.5 GB copy. Only after an earlier version was set up, so a new install never looks
+    /// into ~/Documents.
     static func migrateWhisperHubIfNeeded() {
-        let fm = FileManager.default
-        let old = fm.homeDirectoryForCurrentUser.appendingPathComponent("Documents/huggingface")
-        let new = Paths.whisperHubBase
-        guard fm.fileExists(atPath: old.path), !fm.fileExists(atPath: new.path) else { return }
-        do {
-            try fm.createDirectory(at: Paths.modelsDir, withIntermediateDirectories: true)
-            try fm.moveItem(at: old, to: new)
-            NSLog("ModelStorage: migrated Whisper hub → \(new.path)")
-        } catch {
-            // Non-fatal: leave the legacy cache; WhisperKit re-downloads to the new path.
-            NSLog("ModelStorage: Whisper hub migration failed (\(error.localizedDescription)); leaving legacy cache")
+        let old = sharedWhisperHub, new = Paths.whisperHubFolder
+        guard FileManager.default.fileExists(atPath: Paths.setupComplete.path), WhisperHub.canMove(from: old, to: new) else { return }
+        whisperMove.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            defer { whisperMove.leave() }
+            do {
+                try WhisperHub.move(from: old, to: new)
+                NSLog("ModelStorage: moved the Whisper model to \(new.path)")
+            } catch {
+                // Non-fatal: what was not moved stays, and WhisperKit downloads it again.
+                NSLog("ModelStorage: moving the Whisper model failed: \(error.localizedDescription)")
+            }
         }
     }
+
+    /// Returns once a move that is under way has ended; at once when there is none.
+    static func waitForWhisperMove() { whisperMove.wait() }
 
     /// Recursive on-disk (allocated) size of a file or directory; 0 when missing.
     static func size(of url: URL) -> Int64 {
@@ -111,14 +115,12 @@ enum ModelStorage {
 
     /// Per-location breakdown (non-empty only) + the grand total, for the confirm dialog.
     static func breakdown() -> (lines: [String], total: Int64) {
-        var lines: [String] = []
-        var total: Int64 = 0
-        for loc in locations {
-            let s = size(of: loc.url)
-            total += s
-            if s > 0 { lines.append("•  \(loc.name) — \(format(s))") }
-        }
-        return (lines, total)
+        let sizes = [
+            ("Whisper STT model", WhisperHub.size(in: Paths.whisperHubFolder)),
+            ("Whisper STT model in Documents/huggingface, where other apps may use it too", WhisperHub.size(in: sharedWhisperHub)),
+        ] + locations.map { ($0.name, size(of: $0.url)) }
+        let lines = sizes.filter { $0.1 > 0 }.map { "•  \($0.0) — \(format($0.1))" }
+        return (lines, sizes.reduce(0) { $0 + $1.1 })
     }
 
     /// Human-readable confirmation body: what gets removed + how much space it frees.
@@ -146,6 +148,7 @@ enum ModelStorage {
     /// Best-effort wipe of every location. Missing paths are ignored.
     static func deleteAll() {
         let fm = FileManager.default
+        for hub in [Paths.whisperHubFolder, sharedWhisperHub] { WhisperHub.delete(in: hub) }
         for loc in locations { try? fm.removeItem(at: loc.url) }
         // The removed engines' folders are gone by now; this also takes FluidAudio's parent
         // folders, but only if that left them empty (another app's models keep them).

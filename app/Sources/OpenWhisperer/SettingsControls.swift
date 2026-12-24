@@ -5,7 +5,7 @@ import OpenWhispererKit
 // Shared branded ("OW") controls used by the Settings tabs.
 // Extracted verbatim from MenuBarView.swift (2026-07-20) so the tabbed
 // Settings window and any other view share one copy. Design tokens
-// (OWColor, OWFont, OWWindowBackground) live in Theme.swift.
+// (OWColor, OWFont) live in Theme.swift.
 
 // MARK: - OWCard (rounded card container)
 
@@ -18,92 +18,19 @@ struct OWCard<Content: View>: View {
 
     var body: some View {
         content
+            // Every card as wide as the tab, whatever it holds.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(OWColor.cardBackground)
+                    .fill(OWColor.surface)
                     .shadow(color: Color(red: 0.18, green: 0.14, blue: 0.08).opacity(0.08), radius: 5, x: 0, y: 2)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(OWColor.line, lineWidth: 0.6)
             )
-    }
-}
-
-// MARK: - OWCollapsibleCard
-
-struct OWCollapsibleCard<Trailing: View, Expanded: View>: View {
-    let title: String
-    let icon: String
-    let help: String?
-    @Binding var expanded: Bool
-    let trailing: Trailing
-    let expandedContent: Expanded
-
-    init(
-        title: String,
-        icon: String,
-        help: String? = nil,
-        expanded: Binding<Bool>,
-        @ViewBuilder trailing: () -> Trailing,
-        @ViewBuilder expandedContent: () -> Expanded
-    ) {
-        self.title = title
-        self.icon = icon
-        self.help = help
-        self._expanded = expanded
-        self.trailing = trailing()
-        self.expandedContent = expandedContent()
-    }
-
-    var body: some View {
-        OWCard {
-            VStack(alignment: .leading, spacing: 0) {
-                // Header row — always visible
-                HStack(spacing: 0) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundColor(OWColor.inkFaint)
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                            .animation(.easeInOut(duration: 0.18), value: expanded)
-
-                        Image(systemName: icon)
-                            .font(.system(size: 11))
-                            .foregroundColor(OWColor.accent.opacity(0.75))
-
-                        Text(title)
-                            .font(OWFont.sectionLabel(11))
-                            .foregroundColor(OWColor.inkSoft)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { withAnimation { expanded.toggle() } }
-
-                    if let help {
-                        OWInfoTip(text: help)
-                            .padding(.leading, 6)
-                    }
-
-                    Spacer()
-                        .contentShape(Rectangle())
-                        .onTapGesture { withAnimation { expanded.toggle() } }
-
-                    trailing
-                }
-
-                // Expanded content
-                if expanded {
-                    OWInternalDivider()
-                        .padding(.top, 10)
-                    expandedContent
-                        .padding(.top, 8)
-                }
-            }
-        }
     }
 }
 
@@ -135,9 +62,10 @@ struct OWCardHeader: View {
     }
 }
 
-// MARK: - OWInfoTip (visible ⓘ that reveals a help bubble on hover)
+// MARK: - OWInfoTip (visible ⓘ that reveals a help bubble)
 
-/// A small info icon next to a label; hovering it shows a styled help bubble.
+/// A small info icon next to a label. Hovering it, clicking it or pressing Space on it shows a
+/// styled help bubble; VoiceOver reads the text without opening it.
 /// Uses a popover (not `.help()`, which is unreliable inside a MenuBarExtra popover)
 /// so the bubble is always visible and never clipped by the card bounds.
 struct OWInfoTip: View {
@@ -145,10 +73,15 @@ struct OWInfoTip: View {
     @State private var show = false
 
     var body: some View {
-        Image(systemName: "info.circle")
-            .font(.system(size: 11))
-            .foregroundColor(OWColor.accent.opacity(0.7))
-            .contentShape(Rectangle())
+        Button { show = true } label: {
+            Image(systemName: "info.circle")
+                .font(.system(size: 11))
+                .foregroundColor(OWColor.accentDeep)
+                .contentShape(Rectangle())
+        }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Help")
+            .accessibilityValue(text)
             .onHover { show = $0 }
             .popover(isPresented: $show, arrowEdge: .bottom) {
                 Text(text)
@@ -179,7 +112,7 @@ struct OWPickerRow<Content: View>: View {
         HStack(spacing: 8) {
             Text(label)
                 .font(OWFont.body(11))
-                .foregroundColor(.secondary)
+                .foregroundColor(OWColor.inkSoft)
                 .frame(width: labelWidth, alignment: .leading)
             content
         }
@@ -417,7 +350,7 @@ struct OWSearchablePicker: View {
     private func header(_ title: String) -> some View {
         Text(title.uppercased())
             .font(OWFont.body(9))
-            .foregroundColor(OWColor.ink.opacity(0.5))
+            .foregroundColor(OWColor.inkFaint)
             .padding(.top, 6)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,7 +494,7 @@ struct OWAppPicker: View {
     private func header(_ title: String) -> some View {
         Text(title.uppercased())
             .font(OWFont.body(9))
-            .foregroundColor(OWColor.ink.opacity(0.5))
+            .foregroundColor(OWColor.inkFaint)
             .padding(.top, 4)
             .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -632,6 +565,8 @@ struct OWCheckbox: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // The box is drawn, so VoiceOver is given the system's own checkbox: label, on or off, press.
+        .accessibilityRepresentation { Toggle(label, isOn: $isOn) }
     }
 }
 
@@ -644,12 +579,13 @@ struct InlineBadge: View {
     var body: some View {
         Text(text)
             .font(OWFont.caption())
-            .foregroundColor(color)
+            .foregroundColor(OWColor.ink)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(
                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(color.opacity(0.10))
+                    .fill(color.opacity(0.14))
             )
     }
 }
@@ -660,7 +596,7 @@ struct ModernStatusRow: View {
     let label: String
     let subtitle: String
     let port: String
-    let status: ServerManager.ServerStatus
+    let status: VoiceServerStatus
 
     var body: some View {
         HStack(spacing: 8) {
@@ -676,10 +612,11 @@ struct ModernStatusRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
                     .font(OWFont.body(11))
+                    .foregroundColor(OWColor.ink)
                 if !subtitle.isEmpty {
                     Text(subtitle)
                         .font(OWFont.caption(10))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(OWColor.inkSoft)
                 }
             }
 
@@ -687,7 +624,7 @@ struct ModernStatusRow: View {
 
             Text(":\(port)")
                 .font(OWFont.mono(10))
-                .foregroundColor(.secondary)
+                .foregroundColor(OWColor.inkSoft)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
                 .background(
@@ -696,6 +633,9 @@ struct ModernStatusRow: View {
                 )
         }
         .padding(.vertical, 4)
+        // On screen only the dot's colour says it.
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(status.rawValue)
     }
 
     private var dotColor: Color {
@@ -708,11 +648,12 @@ struct ModernStatusRow: View {
     }
 }
 
-// MARK: - ModernDiagnosticRow
-
 // MARK: - OWSlider (branded slider — the system knob is drawn by AppKit and can't be tinted)
 
 struct OWSlider: View {
+    /// What it sets, and its value in words: VoiceOver reads both.
+    let label: String
+    let valueText: String
     @Binding var value: Double
     let range: ClosedRange<Double>
     var step: Double = 0.05
@@ -753,18 +694,29 @@ struct OWSlider: View {
                     }
                     .onEnded { _ in onCommit?() }
             )
-            .accessibilityElement()
-            .accessibilityValue(String(format: "%.2f", value))
-            .accessibilityAdjustableAction { direction in
+            // As the system's own controls: Tab reaches it when keyboard navigation is on.
+            .focusable(interactions: .activate)
+            .onMoveCommand { direction in
                 switch direction {
-                case .increment: value = min(value + step, range.upperBound)
-                case .decrement: value = max(value - step, range.lowerBound)
+                case .right, .up: nudge(step)
+                case .left, .down: nudge(-step)
                 default: break
                 }
-                onCommit?()
+            }
+            // The track is drawn, so VoiceOver is given the system's own slider.
+            .accessibilityRepresentation {
+                Slider(value: Binding(get: { value }, set: { value = $0; onCommit?() }), in: range, step: step) {
+                    Text(label)
+                }
+                .accessibilityValue(valueText)
             }
         }
         .frame(height: Self.knob)
+    }
+
+    private func nudge(_ delta: Double) {
+        value = min(max(value + delta, range.lowerBound), range.upperBound)
+        onCommit?()
     }
 }
 
@@ -836,100 +788,39 @@ struct OWPermissionRow: View {
     }
 }
 
-struct ModernDiagnosticRow: View {
-    let label: String
-    let ok: Bool
-    var notInstalled: Bool = false
+// MARK: - OWStatusLine
+
+/// One line with an icon: good news, a problem, or neither. A problem is the loud one.
+struct OWStatusLine: View {
+    let line: VoiceServerStatus.Line
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: iconName)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: icon)
                 .font(.system(size: 10))
                 .foregroundColor(iconColor)
-
-            Text(notInstalled ? "\(label) (not installed)" : label)
+                .accessibilityHidden(true)
+            Text(line.text)
                 .font(OWFont.body(11))
-                // Granted is the calm state; missing is the loud one.
-                .foregroundColor(notInstalled ? OWColor.inkFaint : (ok ? OWColor.inkSoft : OWColor.ink))
+                .foregroundColor(line.kind == .problem ? OWColor.ink : OWColor.inkSoft)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var iconName: String {
-        if notInstalled { return "minus.circle" }
-        // A missing grant blocks the app — it must not be the quietest thing on screen.
-        return ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+    private var icon: String {
+        switch line.kind {
+        case .good: return "checkmark.circle.fill"
+        case .problem: return "exclamationmark.triangle.fill"
+        case .neutral: return "minus.circle"
+        }
     }
 
     private var iconColor: Color {
-        if notInstalled { return OWColor.inkFaint }
-        return ok ? OWColor.live : OWColor.warn
-    }
-}
-
-// MARK: - SectionHeader (kept for backward compatibility)
-
-struct SectionHeader: View {
-    let title: String
-    let icon: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon)
-                .font(.system(size: 11))
-                .foregroundColor(.secondary)
-            Text(title)
-                .font(OWFont.sectionLabel())
-                .foregroundColor(.secondary)
+        switch line.kind {
+        case .good: return OWColor.live
+        case .problem: return OWColor.warn
+        case .neutral: return OWColor.inkFaint
         }
-    }
-}
-
-// MARK: - CollapsibleHeader (kept for backward compatibility)
-
-struct CollapsibleHeader<Trailing: View>: View {
-    let title: String
-    let icon: String
-    @Binding var expanded: Bool
-    let trailing: Trailing
-
-    init(title: String, icon: String, expanded: Binding<Bool>, @ViewBuilder trailing: () -> Trailing) {
-        self.title = title
-        self.icon = icon
-        self._expanded = expanded
-        self.trailing = trailing()
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundColor(.secondary)
-                    .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .animation(.easeInOut(duration: 0.15), value: expanded)
-                Image(systemName: icon)
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                Text(title)
-                    .font(OWFont.sectionLabel())
-                    .foregroundColor(.secondary)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { expanded.toggle() }
-            Spacer()
-                .contentShape(Rectangle())
-                .onTapGesture { expanded.toggle() }
-            trailing
-        }
-    }
-}
-
-extension CollapsibleHeader where Trailing == EmptyView {
-    init(title: String, icon: String, expanded: Binding<Bool>) {
-        self.title = title
-        self.icon = icon
-        self._expanded = expanded
-        self.trailing = EmptyView()
     }
 }
 
@@ -964,7 +855,7 @@ struct OWRowButtonStyle: ButtonStyle {
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(tinted || urgent
-                          ? color.opacity(configuration.isPressed ? 0.22 : 0.14)
+                          ? color.opacity(configuration.isPressed ? 0.22 : OWTheme.tintOpacity)
                           : OWColor.pillFill.opacity(configuration.isPressed ? 1.0 : 0.7))
             )
             .foregroundColor(color)
@@ -972,12 +863,6 @@ struct OWRowButtonStyle: ButtonStyle {
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
     }
 }
-
-/// Legacy alias so existing call sites that use MenuBarButtonStyle still compile.
-typealias MenuBarButtonStyle = OWPrimaryButtonStyle
-
-/// Legacy alias so existing call sites that use MenuBarRowButtonStyle still compile.
-typealias MenuBarRowButtonStyle = OWRowButtonStyle
 
 // MARK: - PortField
 
@@ -1002,6 +887,7 @@ struct PortField: View {
             TextField("", text: $text)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 70)
+                .accessibilityLabel("Port")
                 .disabled(disabled)
                 .opacity(disabled ? 0.45 : 1.0)
                 .foregroundColor(isValid || text.isEmpty ? OWColor.ink : OWColor.danger)
@@ -1016,30 +902,5 @@ struct PortField: View {
                     if text != portStr { text = portStr }
                 }
         }
-    }
-}
-
-// MARK: - DiagnosticRow (legacy alias → ModernDiagnosticRow)
-
-struct DiagnosticRow: View {
-    let label: String
-    let ok: Bool
-    var notInstalled: Bool = false
-
-    var body: some View {
-        ModernDiagnosticRow(label: label, ok: ok, notInstalled: notInstalled)
-    }
-}
-
-// MARK: - StatusRow (legacy alias → ModernStatusRow)
-
-struct StatusRow: View {
-    let label: String
-    let subtitle: String
-    let port: String
-    let status: ServerManager.ServerStatus
-
-    var body: some View {
-        ModernStatusRow(label: label, subtitle: subtitle, port: port, status: status)
     }
 }

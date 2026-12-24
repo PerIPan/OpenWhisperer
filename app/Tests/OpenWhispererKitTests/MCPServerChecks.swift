@@ -58,6 +58,24 @@ func mcpServerFailures() -> [String] {
         if !voiceDescription.contains("pocket:heart") || !voiceDescription.contains("pocket:de:jane") {
             failures.append("tools/list: speak.voice description should show a Pocket id in each shape")
         }
+        // Exact JSON: Claude Code loads `speak` without a search only for this key set to `true`
+        // (code.claude.com/docs/en/mcp), and Codex runs a tool without asking first only when it
+        // says it is neither destructive nor open-world.
+        func json(_ value: Any?) -> String {
+            value.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys, .withoutEscapingSlashes]) }
+                .map { String(decoding: $0, as: UTF8.self) } ?? "none"
+        }
+        func expect(_ got: Any?, _ want: String, _ what: String) {
+            if json(got) != want { failures.append("tools/list: \(what): \(json(got)), expected \(want)") }
+        }
+        expect(speak["_meta"], #"{"anthropic/alwaysLoad":true}"#, "speak._meta")
+        expect(speak["annotations"],
+               #"{"destructiveHint":false,"idempotentHint":false,"openWorldHint":false,"readOnlyHint":false,"title":"Speak"}"#,
+               "speak.annotations")
+        let listVoices = tools.first { ($0["name"] as? String) == "list_voices" }
+        expect(listVoices?["annotations"],
+               #"{"destructiveHint":false,"idempotentHint":true,"openWorldHint":false,"readOnlyHint":true,"title":"List voices"}"#,
+               "list_voices.annotations")
     } else {
         failures.append("tools/list: expected speak tool in .json outcome")
     }
@@ -183,6 +201,11 @@ func mcpServerFailures() -> [String] {
         failures.append("tools/call(missing text): must NOT play")
     case .accepted:
         failures.append("tools/call(missing text): expected .json error")
+    }
+
+    // Blank text is no text: "Speaking." would be untrue.
+    if case .speak = req(#"{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"speak","arguments":{"text":" \n"}}}"#) {
+        failures.append("tools/call(blank text): must NOT play")
     }
 
     // tools/call unknown tool → tool error.

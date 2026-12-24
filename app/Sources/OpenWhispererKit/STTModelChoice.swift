@@ -69,6 +69,43 @@ public enum STTModelChoice: String, Sendable, Equatable, CaseIterable {
         return "about \(mb) MB"
     }
 
+    /// Size of the audio encoder's weights, from the published repo.
+    var encoderBytes: Int {
+        switch self {
+        case .fast: return 1_273_974_400
+        case .translating: return 353_908_416
+        }
+    }
+
+    /// Whether the audio encoder must run on the GPU instead of the Neural Engine, WhisperKit's
+    /// default. Two cases:
+    /// - **M6** (Pro and Max too): preparing the encoder for the Neural Engine ran for more than
+    ///   15 minutes and filled the disk. On the GPU it loads in 2.3 s (measured, 2026-12-24).
+    /// - **M1 to M3 on macOS 27 and later:** a Core ML model over 1 GB silently falls back to the
+    ///   CPU (WhisperKit 1.2.0's release notes; Apple FB26029651).
+    ///
+    /// The text decoder stays on the Neural Engine everywhere.
+    /// - Parameter chip: `machdep.cpu.brand_string`, e.g. "Apple M3 Pro".
+    public func encoderNeedsGPU(chip: String, macOS: Int) -> Bool {
+        let family = "Apple M"
+        guard chip.hasPrefix(family),
+              let generation = Int(chip.dropFirst(family.count).prefix(while: \.isNumber)) else { return false }
+        switch generation {
+        case 6: return true
+        case 1...3: return macOS >= 27 && encoderBytes > 1_000_000_000
+        default: return false
+        }
+    }
+
+    /// Whether `folder` holds the whole model. The downloader moves files in one at a time, so
+    /// the folder itself is there after the first small one; the two large files say more.
+    public static func isDownloaded(in folder: URL) -> Bool {
+        ["AudioEncoder", "TextDecoder"].allSatisfy {
+            FileManager.default.fileExists(
+                atPath: folder.appendingPathComponent("\($0).mlmodelc/weights/weight.bin").path)
+        }
+    }
+
     /// Whether `DecodingOptions.task = .translate` actually does anything on this checkpoint.
     public var canTranslate: Bool { self == .translating }
 

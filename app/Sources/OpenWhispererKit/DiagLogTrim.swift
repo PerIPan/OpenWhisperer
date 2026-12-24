@@ -4,8 +4,16 @@ import Foundation
 ///
 /// The log records a couple of lines per dictation and was never rotated, so it grew for the
 /// life of an install (210 KB observed). This is the pure half — deciding *what bytes to keep*
-/// — so it can be tested under Command Line Tools; `DictationManager` owns the file I/O.
+/// — so it can be tested under Command Line Tools; `CappedLog` does the file I/O.
 public enum DiagLogTrim {
+    /// The log without the lines that hold what hands-free heard (written through 2.1.1): the
+    /// report is meant to be pasted into a public issue.
+    public static func withoutHeardText(_ log: String) -> String {
+        log.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.contains("Heard:") }
+            .joined(separator: "\n")
+    }
+
     /// Bytes to rewrite the log with once it exceeds `maxBytes`, or `nil` while it still fits.
     ///
     /// Keeps the most recent `maxBytes / 2` bytes and resumes just after the first newline in

@@ -61,25 +61,40 @@ public enum VoiceMigration {
         return chars.dropFirst(3).allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "_" }
     }
 
-    /// Remove the `## Voice Mode` section (header through the next `## ` or EOF),
-    /// then strip trailing blank lines.
-    public static func stripVoiceBlock(from content: String) -> String {
+    /// The content without the `## Voice Mode` section that versions before 1.5 had the user add
+    /// for the `[VOICE: …]` tag, or `nil` when it isn't there. A section counts only when it holds
+    /// that block's own instruction: a user may have written one with the same heading. It ends at
+    /// the next heading of level 1 or 2.
+    public static func removingOldVoiceSection(from content: String) -> String? {
         let lines = content.components(separatedBy: "\n")
-        var result: [String] = []
-        var skipping = false
-        for line in lines {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("## Voice Mode") {
-                skipping = true
+        var kept: [String] = []
+        var i = 0
+        while i < lines.count {
+            guard lines[i].trimmingCharacters(in: .whitespaces) == "## Voice Mode" else {
+                kept.append(lines[i])
+                i += 1
                 continue
             }
-            if skipping && line.trimmingCharacters(in: .whitespaces).hasPrefix("## ") {
-                skipping = false
-            }
-            if !skipping { result.append(line) }
+            let end = lines[(i + 1)...].firstIndex { $0.hasPrefix("# ") || $0.hasPrefix("## ") } ?? lines.count
+            let isOld = lines[i..<end].contains { $0.contains("ALWAYS include a ") && $0.contains("[VOICE:") }
+            if !isOld { kept += lines[i..<end] }
+            i = end
         }
-        while let last = result.last, last.trimmingCharacters(in: .whitespaces).isEmpty {
-            result.removeLast()
+        if kept.count == lines.count { return nil }
+        while let last = kept.last, last.trimmingCharacters(in: .whitespaces).isEmpty { kept.removeLast() }
+        return kept.isEmpty ? "" : kept.joined(separator: "\n") + "\n"
+    }
+
+    /// Remove that section from a file of the user's, after saving a copy beside it. A file
+    /// without the section is not touched. True when it was removed.
+    public static func removeOldVoiceSection(in file: URL) throws -> Bool {
+        guard let data = try AgentConfigFile.read(file), let content = String(data: data, encoding: .utf8),
+              let cleaned = removingOldVoiceSection(from: content) else { return false }
+        let copy = file.appendingPathExtension("openwhisperer-backup")
+        if !FileManager.default.fileExists(atPath: copy.path) {
+            try data.write(to: copy, options: .withoutOverwriting)
         }
-        return result.joined(separator: "\n")
+        try AgentConfigFile.write(Data(cleaned.utf8), to: file)
+        return true
     }
 }

@@ -69,7 +69,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     func refreshTheme() {
         tintView?.layer?.backgroundColor = Self.faceplateColor().cgColor
         effectView?.material = Self.faceplateMaterial()
-        window?.appearance = ThemeManager.shared.windowAppearance
+        if let window { ThemeManager.style(window) }
         objectWillChange.send()
     }
 
@@ -116,16 +116,10 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         }
     }
 
-    /// Mirrors the speech-model / setup status into the standby overlay so it shows
-    /// "Loading speech model…", a failure message, or a model-load failure
-    /// instead of always claiming "Listening for transcriptions…".
+    /// Mirrors the speech model's status into the standby overlay so it shows
+    /// "Loading speech model…" or why the load failed.
     @Published var statusText: String?
     @Published var statusIsError: Bool = false
-
-    /// Setup manager reference so the overlay can mirror setup failures.
-    weak var setupManager: SetupManager? {
-        didSet { wireStatus() }
-    }
 
     private var statusCancellables = Set<AnyCancellable>()
 
@@ -239,6 +233,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         w.contentMinSize = NSSize(width: OverlaySize.minWidth, height: OverlaySize.minHeight)
         w.contentMaxSize = NSSize(width: OverlaySize.maxWidth, height: OverlaySize.maxHeight)
         w.level = .floating
+        // On every Space and over full-screen apps: dictation goes on there too.
+        w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         w.isReleasedWhenClosed = false
         w.isMovableByWindowBackground = true
         w.delegate = self
@@ -282,6 +278,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // No system shadow: its rendering includes a faint light rim that reads as
         // a border around the dark faceplate in dark mode. The instrument sits flat.
         w.hasShadow = false
+        ThemeManager.style(w)
 
         // Position bottom-right of screen (margin holds regardless of restored width)
         if let screen = NSScreen.main {
@@ -375,15 +372,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
                 }
                 .store(in: &statusCancellables)
         }
-        if let sm = setupManager {
-            sm.$state.sink { _ in recompute() }.store(in: &statusCancellables)
-        }
         recomputeStatus()
     }
 
     /// Priority: STT failure (dictation-blocking) > hands-free off (no on-device speech
-    /// model) > last dictation not typed (App Focus app not open) > STT still loading >
-    /// setup failure > ready.
+    /// model) > last dictation not typed (App Focus app not open) > STT still loading > ready.
     private func recomputeStatus() {
         if let dm = dictationManager {
             if dm.sttFailed {
@@ -406,11 +399,6 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
                 statusIsError = false
                 return
             }
-        }
-        if let sm = setupManager, case .failed(let reason) = sm.state {
-            statusText = reason
-            statusIsError = true
-            return
         }
         statusText = nil
         statusIsError = false
@@ -463,7 +451,6 @@ struct OverlayView: View {
     private func waveLayout(recorder: AudioRecorder) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             WaveformBar(recorder: recorder, isTTSPlaying: overlay.isTTSPlaying, statusIsError: overlay.statusIsError, statusText: overlay.statusText, style: .wave, pttKeyLabel: overlay.pttKeyLabel, interactionMode: overlay.interactionMode)
-                .frame(height: 44)
 
             if overlay.interactionMode == .handsFree {
                 SilenceProgressBar(recorder: recorder).frame(height: 1.5).padding(.horizontal, 4)
@@ -557,14 +544,14 @@ struct OverlayLineRow: View {
             HStack(alignment: .center, spacing: 4) {
                 Text(line.text)
                     .font(.custom("Outfit", size: 11))
-                    .foregroundColor(isCopied ? OWColor.accent : OWColor.ink)
+                    .foregroundColor(isCopied ? OWColor.accentDeep : OWColor.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if isCopied {
                     Image(systemName: "checkmark")
                         .font(.system(size: 8, weight: .bold))
-                        .foregroundColor(OWColor.accent)
+                        .foregroundColor(OWColor.accentDeep)
                 } else if isHovered {
                     Image(systemName: "doc.on.clipboard")
                         .font(.system(size: 8))
@@ -578,6 +565,7 @@ struct OverlayLineRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityHint(isCopied ? "Copied" : "Copies this dictation")
         .onHover { hovering in
             withAnimation(.easeInOut(duration: 0.12)) { isHovered = hovering }
             // Idempotent set() (not push/pop) — rows are evicted from the visible
@@ -601,6 +589,15 @@ struct WaveformBar: View {
     var style: OverlayStyle = .defaultStyle
     var pttKeyLabel: String = "Ctrl"
     var interactionMode: InteractionMode = .pressToTalk
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Reduce Motion: a fixed picture while recording or speaking, blank otherwise. Both are kept,
+    /// not built each time: an unchanged value is what stops SwiftUI from redrawing on every level.
+    private static let stillPicture = WaveStyleView.stillLevels(count: SpectrumBands.bandCount).map { Float($0) }
+    private static let blankPicture = [Float](repeating: 0, count: SpectrumBands.bandCount)
+    private var stillBands: [Float] {
+        recorder.state == .recording || (isTTSPlaying && recorder.state == .idle) ? Self.stillPicture : Self.blankPicture
+    }
 
     var body: some View {
         // Analyzer display — one of the selectable styles (SpectrumStyles.swift).
@@ -622,12 +619,12 @@ struct WaveformBar: View {
                 // Idle (all-zero bands) renders a blank, paused canvas — the
                 // overlay stays quiet when nothing is happening (Hakan's call,
                 // 2026-07-20, reversing 90cc1ac's STANDBY marquee).
-                let bands = live.isEmpty
+                let bands = reduceMotion ? stillBands : live.isEmpty
                     ? [Float](repeating: 0, count: SpectrumBands.bandCount) : live
                 switch style {
                 case .wave: EmptyView()   // handled above
-                case .ledBars: LEDBarsStyleView(bands: bands)
-                case .graph: GraphStyleView(bands: bands)
+                case .ledBars: LEDBarsStyleView(bands: bands, still: reduceMotion)
+                case .graph: GraphStyleView(bands: bands, still: reduceMotion)
                 case .curtain: CurtainStyleView(bands: bands)
                 }
             }
@@ -645,17 +642,21 @@ struct WaveformBar: View {
     @ViewBuilder
     private func marquee(word: String, color: Color) -> some View {
         let columns = DotMatrix.columns(for: word)
-        TimelineView(.periodic(from: .now, by: 0.12)) { timeline in
-            let gridWidth = Self.marqueeColumns
-            let cycle = columns.count + gridWidth
-            let step = Int(timeline.date.timeIntervalSinceReferenceDate / 0.12) % cycle
-            let window: [[Bool]] = (0..<gridWidth).map { cell in
-                let index = step - gridWidth + cell
-                return (index >= 0 && index < columns.count)
-                    ? columns[index]
-                    : Array(repeating: false, count: DotMatrix.rows)
+        if reduceMotion {
+            matrix(window: columns, color: color)   // the whole word, standing still
+        } else {
+            TimelineView(.periodic(from: .now, by: 0.12)) { timeline in
+                let gridWidth = Self.marqueeColumns
+                let cycle = columns.count + gridWidth
+                let step = Int(timeline.date.timeIntervalSinceReferenceDate / 0.12) % cycle
+                let window: [[Bool]] = (0..<gridWidth).map { cell in
+                    let index = step - gridWidth + cell
+                    return (index >= 0 && index < columns.count)
+                        ? columns[index]
+                        : Array(repeating: false, count: DotMatrix.rows)
+                }
+                matrix(window: window, color: color)
             }
-            matrix(window: window, color: color)
         }
     }
 
@@ -665,6 +666,7 @@ struct WaveformBar: View {
     private func matrix(window: [[Bool]], color: Color) -> some View {
         GeometryReader { geo in
             let columnWidth = geo.size.width / CGFloat(window.count)
+            let gap = min(4, columnWidth / 2)   // a whole still word has twice the marquee's columns
             let segmentHeight = (geo.size.height - CGFloat(DotMatrix.rows - 1) * 2) / CGFloat(DotMatrix.rows)
             HStack(spacing: 0) {
                 ForEach(0..<window.count, id: \.self) { columnIndex in
@@ -677,8 +679,8 @@ struct WaveformBar: View {
                                 .frame(height: segmentHeight)
                         }
                     }
-                    .frame(width: max(columnWidth - 4, 1))
-                    .padding(.horizontal, 2)
+                    .frame(width: max(columnWidth - gap, 1))
+                    .padding(.horizontal, gap / 2)
                 }
             }
         }
@@ -701,6 +703,7 @@ struct WaveStyleView: View {
     var statusIsError: Bool = false
     var pttKeyLabel: String = "Ctrl"
     var interactionMode: InteractionMode = .pressToTalk
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Computed, NOT `static let`. Swift evaluates a `static let` once per process and caches it
     // forever, which was correct while `OWColor`'s tokens were themselves constants. Now that
@@ -726,7 +729,33 @@ struct WaveStyleView: View {
                         startPoint: .zero, endPoint: CGPoint(x: width, y: 0))
     }
 
+    /// A status is shown in full, in place of the wave: at the overlay's usual width one line holds
+    /// about 30 characters, and the end of the sentence is where it says what to do.
+    private var showsStatusInFull: Bool { statusText != nil && recorder.state != .recording }
+
     var body: some View {
+        Group {
+            if showsStatusInFull { statusInFull } else { wave }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(minHeight: 44, alignment: .top)
+    }
+
+    private var statusInFull: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: 8, height: 8)
+            Text(label)
+                .font(.custom("Outfit", size: 10))
+                .foregroundColor(dotColor)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var wave: some View {
         VStack(spacing: 4) {
             HStack(spacing: 4) {
                 Circle()
@@ -743,7 +772,7 @@ struct WaveStyleView: View {
                 if statusText == nil, recorder.state == .recording {
                     Text(recordingHint)
                         .font(.custom("Outfit", size: 9))
-                        .foregroundColor(.secondary)
+                        .foregroundColor(OWColor.inkSoft)
                 }
             }
 
@@ -755,7 +784,11 @@ struct WaveStyleView: View {
             // and 4.1% with it hidden, so this view was ~11 points — roughly three quarters
             // of the total, and an order of magnitude more than the analyzer filterbank.
             // The spectrum styles in SpectrumStyles.swift already draw this way.
-            if isTTSPlaying && recorder.state == .idle {
+            if reduceMotion {
+                let active = recorder.state == .recording || (isTTSPlaying && recorder.state == .idle)
+                StillWave(active: active, faint: !active && recorder.state != .listening,
+                          theme: ThemeManager.shared.theme)
+            } else if isTTSPlaying && recorder.state == .idle {
                 TimelineView(.animation(minimumInterval: Self.speakingFrameInterval)) { timeline in
                     Canvas { context, size in
                         let time = timeline.date.timeIntervalSinceReferenceDate
@@ -780,8 +813,24 @@ struct WaveStyleView: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .frame(height: 28)
+    }
+
+    /// Reduce Motion: a fixed wave while recording or speaking, a flat line otherwise; the label
+    /// above says which. A view of its own, so the recorder's ~90 level updates a second leave it
+    /// unchanged and nothing is redrawn. `theme` is there for that comparison: a new one must redraw.
+    private struct StillWave: View {
+        let active: Bool
+        let faint: Bool
+        let theme: OWTheme
+
+        var body: some View {
+            Canvas { context, size in
+                context.opacity = faint ? 0.5 : 1
+                context.fill(mirroredLines(levels: active ? stillLevels(count: 50) : Array(repeating: 0, count: 50), size: size),
+                             with: shading(active ? waveColors : idleColors, width: size.width))
+            }
+        }
     }
 
     private var recordingHint: String {
@@ -794,7 +843,8 @@ struct WaveStyleView: View {
 
     private var dotColor: Color {
         if statusText != nil { return statusIsError ? OWColor.danger : OWColor.warn }
-        if isTTSPlaying && recorder.state == .idle { return OWColor.accent }
+        // The label takes this colour too, and `accent` is too pale for text on the light pages.
+        if isTTSPlaying && recorder.state == .idle { return OWColor.accentDeep }
         switch recorder.state {
         case .recording: return OWColor.recording
         case .uploading: return OWColor.warn
@@ -844,6 +894,9 @@ struct WaveStyleView: View {
     /// 20 fps is not visible on a smooth wave.
     private static let speakingFrameInterval: Double = 0.05
 
+    /// The shape shown instead of a moving one when the user has Reduce Motion on.
+    static func stillLevels(count: Int) -> [CGFloat] { ttsLevels(count: count, time: 0) }
+
     /// Sine-blended levels for the TTS "speaking" animation.
     private static func ttsLevels(count: Int, time: Double) -> [CGFloat] {
         (0..<count).map { i in
@@ -862,7 +915,7 @@ struct SilenceProgressBar: View {
     @ObservedObject var recorder: AudioRecorder
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 0.05)) { timeline in
+        TimelineView(.animation(minimumInterval: 0.05, paused: !isCounting)) { timeline in
             GeometryReader { geo in
                 let progress = silenceProgress(at: timeline.date)
                 ZStack(alignment: .leading) {
@@ -878,9 +931,11 @@ struct SilenceProgressBar: View {
         }
     }
 
+    /// Fills only during a pause in a recording; the rest of the time there is nothing to redraw.
+    private var isCounting: Bool { recorder.state == .recording && recorder.silenceStart != nil }
+
     private func silenceProgress(at now: Date) -> CGFloat {
-        // Only show fill during active recording (not listening/idle)
-        guard recorder.state == .recording,
+        guard isCounting,
               let start = recorder.silenceStart,
               recorder.silenceThresholdSeconds > 0 else { return 0 }
         let elapsed = now.timeIntervalSince(start)

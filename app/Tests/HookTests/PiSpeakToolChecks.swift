@@ -17,7 +17,7 @@ func piSpeakToolFailures() -> [String] {
 
     let notSpoken = "Not spoken: the German voice is still downloading (120 of 219 MB). Do not retry; reply in text only."
     let failed = { (code: Int) in
-        "speak failed: http://localhost:8000/v1/audio/play answered HTTP \(code). Nothing was spoken. "
+        "speak failed: http://localhost:\(TestPort.answering)/v1/audio/play answered HTTP \(code). Nothing was spoken. "
             + "Do not retry; reply in text only."
     }
     let cases: [(label: String, code: Int, reply: String, want: String, isError: Bool)] = [

@@ -39,11 +39,12 @@ struct VoiceTab: View {
                             } label: {
                                 Image(systemName: dictationManager.ttsPlaying ? "speaker.wave.2.fill" : "play.fill")
                                     .font(.system(size: 9, weight: .bold))
-                                    .foregroundColor(OWColor.accent)
+                                    .foregroundColor(OWColor.accentDeep)
                                     .frame(width: 22, height: 22)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Play a sample")
                             .help("Hear this voice read a fixed sample in its own language. It previews the voice, not the persona — a persona changes the words the model writes, not how the voice sounds.")
                         }
                     }
@@ -62,7 +63,7 @@ struct VoiceTab: View {
                     if !serverManager.voiceState(for: selectedVoice).isReady {
                         Text(serverManager.voiceStatusLine(for: selectedVoice) + ". Replies in this voice are not spoken until it is ready.")
                             .font(OWFont.caption())
-                            .foregroundColor(serverManager.voiceState(for: selectedVoice).isProblem ? OWColor.warn : .secondary)
+                            .foregroundColor(serverManager.voiceState(for: selectedVoice).isProblem ? OWColor.warn : OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -75,7 +76,7 @@ struct VoiceTab: View {
                     if let language = SettingsData.voiceLanguageName(selectedVoice) {
                         Text("Replies are spoken in \(language) by default, and in \(SettingsData.otherSpokenLanguages(than: language)) when written in one of those. Your on-screen reply stays in the language of the conversation.")
                             .font(OWFont.caption())
-                            .foregroundColor(.secondary)
+                            .foregroundColor(OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -92,7 +93,8 @@ struct VoiceTab: View {
                     OWPickerRow(label: "Volume", labelWidth: 74) {
                         HStack(spacing: 8) {
                             // Bounds MUST equal TTSVolume.min/max (see TTSVolume.swift).
-                            OWSlider(value: $selectedVolume, range: 0.3...2.0) {
+                            OWSlider(label: "Volume", valueText: SettingsData.multiplierLabel(selectedVolume),
+                                     value: $selectedVolume, range: 0.3...2.0) {
                                 try? String(format: "%.2f", selectedVolume)
                                     .write(to: Paths.ttsVolume, atomically: true, encoding: .utf8)
                             }

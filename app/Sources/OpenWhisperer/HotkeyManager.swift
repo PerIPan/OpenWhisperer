@@ -43,8 +43,8 @@ enum PTTKey: String, CaseIterable {
 }
 
 /// Manages a global modifier-key toggle hotkey for push-to-talk dictation.
-/// Detects solo modifier taps (press+release without any other key in between)
-/// to avoid conflicts with key combos like Ctrl+C.
+/// Detects solo modifier taps (press+release without any other key, click or scroll in between)
+/// to avoid conflicts with combos like Ctrl+C and Ctrl+click.
 ///
 /// The decisions live in `HotkeyStateMachine` (Kit, unit-tested); this class only feeds it
 /// AppKit events and a release poll, and maps its events onto the callbacks below.
@@ -59,9 +59,10 @@ class HotkeyManager {
     /// Used by hold-to-talk mode to stop recording on release.
     var onKeyUp: (() -> Void)?
 
-    /// Called once when another key goes down while the trigger is held (Ctrl+C): the press was
-    /// a shortcut, not dictation. Hold-to-talk cancels the recording it started on key down;
-    /// neither `onKeyUp` nor `onToggle` fires for that hold.
+    /// Called once when another key goes down while the trigger is held, or the mouse is used
+    /// right after the press (Ctrl+C, Ctrl+click): the press was a shortcut, not dictation.
+    /// Hold-to-talk cancels the recording it started on key down; neither `onKeyUp` nor
+    /// `onToggle` fires for that hold.
     var onCombo: (() -> Void)?
 
     var pttKey: PTTKey = .ctrl {
@@ -82,11 +83,15 @@ class HotkeyManager {
     private var releasePoll: Timer?
     private static let releasePollInterval: TimeInterval = 0.25
 
+    private static let watched: NSEvent.EventTypeMask = [
+        .flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel,
+    ]
+
     func start() {
         // Global monitor: catches events when our app is NOT focused.
         // Global monitors deliver on a private AppKit thread, so we dispatch to main.
         globalMonitor = NSEvent.addGlobalMonitorForEvents(
-            matching: [.flagsChanged, .keyDown]
+            matching: Self.watched
         ) { [weak self] event in
             DispatchQueue.main.async {
                 self?.handleEvent(event)
@@ -96,7 +101,7 @@ class HotkeyManager {
         // Local monitor: catches events when our app IS focused.
         // Dispatch to main for consistency with global monitor (M-5).
         localMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.flagsChanged, .keyDown]
+            matching: Self.watched
         ) { [weak self] event in
             DispatchQueue.main.async { self?.handleEvent(event) }
             return event
@@ -111,6 +116,9 @@ class HotkeyManager {
 
     /// Must be called on main thread (global monitor dispatches here).
     private func handleEvent(_ event: NSEvent) {
+        // When it happened, not when it got here: opening the microphone holds up the main
+        // thread. An event made by another program can carry no time (0).
+        let time = event.timestamp > 0 ? event.timestamp : ProcessInfo.processInfo.systemUptime
         switch event.type {
         case .flagsChanged:
             let pressed: Bool
@@ -131,10 +139,17 @@ class HotkeyManager {
                 pressed = event.modifierFlags.contains(.command) && (event.modifierFlags.rawValue & 0x0010) != 0
             }
 
-            dispatch(machine.keyState(held: pressed))
+            dispatch(machine.keyState(held: pressed, at: time))
 
         case .keyDown:
             dispatch(machine.otherKeyDown())
+
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            dispatch(machine.mouseDown(at: time))
+
+        case .scrollWheel:
+            dispatch(machine.scrolled(deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+                                      isMomentum: !event.momentumPhase.isEmpty, at: time))
 
         default:
             break
@@ -154,6 +169,9 @@ class HotkeyManager {
             onKeyUp?()
             // onToggle fires second — AppDelegate guards against hold-to-talk (L-3)
             onToggle?()
+        case .upAfterMouse:
+            stopReleasePoll()
+            onKeyUp?()
         case .combo:
             // The key is still held: the poll keeps running until the release, which the
             // machine swallows, so it stops itself once `isDown` clears.

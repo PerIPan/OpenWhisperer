@@ -4,7 +4,7 @@ import OpenWhispererKit
 /// Pocket TTS voices across the three copies that must agree:
 ///
 /// - `hooks/voice-shared.sh` — `voice_persona_key()` (the persona the model is actually told)
-///   and `resolve_speak_args`'s default voice (what an unset `tts_voice` means to the hook);
+///   and `resolve_voice`'s default (what an unset `tts_voice` means to the hook);
 /// - the Kit — `PocketVoice.personaKey` (what Settings discloses) and `TTSVoiceRouter.defaultVoice`;
 /// - `pi/openwhisperer.ts` — `POCKET_PERSONA_KEYS`.
 ///
@@ -71,13 +71,13 @@ func pocketVoiceParityFailures() -> [String] {
     }
 
     // The default voice, hook vs Kit.
-    if let speak = VoiceSharedMaps.body(of: "resolve_speak_args", in: shared) {
-        let hookDefault = pairs(speak, #"(\[\s*-z\s*"\$voice"\s*\]\s*&&\s*voice=)"([^"]+)""#).values.first
+    if let voice = VoiceSharedMaps.body(of: "resolve_voice", in: shared) {
+        let hookDefault = pairs(voice, #"\$\{(voice):-([^}]+)\}"#).values.first
         if hookDefault != TTSVoiceRouter.defaultVoice {
-            failures.append("default voice: hook's resolve_speak_args says '\(hookDefault ?? "?")', Kit's TTSVoiceRouter.defaultVoice is '\(TTSVoiceRouter.defaultVoice)'")
+            failures.append("default voice: hook's resolve_voice says '\(hookDefault ?? "?")', Kit's TTSVoiceRouter.defaultVoice is '\(TTSVoiceRouter.defaultVoice)'")
         }
     } else {
-        failures.append("voice-shared.sh: resolve_speak_args() not found")
+        failures.append("voice-shared.sh: resolve_voice() not found")
     }
 
     // build-dmg.sh must bundle exactly the program the Kit pins.

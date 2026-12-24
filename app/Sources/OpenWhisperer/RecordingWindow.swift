@@ -33,6 +33,7 @@ final class RecordingWindow: NSObject, NSWindowDelegate {
             w.isReleasedWhenClosed = false
             w.delegate = owner
             w.contentView = NSHostingView(rootView: RecordingPlaceholderView())
+            ThemeManager.style(w)
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             owner.window = w

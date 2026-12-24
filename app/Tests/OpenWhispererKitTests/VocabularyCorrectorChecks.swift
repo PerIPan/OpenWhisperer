@@ -49,6 +49,34 @@ func vocabularyCorrectorFailures() -> [String] {
     check("the codec is fine", ["Codex"], "the codec is fine", "substitutionStillGuarded")
     // ...while a genuine mis-hear (substitution, not truncation) is still corrected.
     check("run cocorro now", ["Kokoro"], "run Kokoro now", "fuzzyStillWorks")
+
+    // A real word is never replaced by a one-word term that merely looks like it.
+    let dictionary: Set<String> = [
+        "the", "is", "in", "a", "cloud", "clouds", "cloudy", "clause", "locker", "rocker", "motion",
+        "nation", "potion", "stripes", "solidarity", "posters", "strip", "dock", "ship", "code", "x",
+        "contract", "and", "down",
+    ]
+    func checkReal(_ input: String, _ glossary: [String], _ expected: String, _ name: String) {
+        let got = VocabularyCorrector.apply(input, glossary: glossary,
+                                            isRealWord: { dictionary.contains($0.lowercased()) })
+        expect(got == expected, name, "got \"\(got)\"")
+    }
+    for (term, words) in [("Claude", ["cloud", "clouds", "cloudy", "clause"]), ("Docker", ["locker", "rocker"]),
+                          ("Notion", ["motion", "nation", "potion"]), ("Stripe", ["stripes"]),
+                          ("Solidity", ["solidarity"]), ("Postgres", ["posters"])] {
+        for word in words {
+            checkReal("the \(word) is down", [term], "the \(word) is down", "realWordKept")
+        }
+    }
+    checkReal("The Clause is in the contract", ["Claude"], "The Clause is in the contract", "realWordKeptAsHeard")
+    checkReal("dock a ship and strip a", ["Docker", "Stripe"], "dock a ship and strip a", "twoRealWordsKept")
+    // Still corrected: words that do not exist, a stray space, a term's own casing, and a
+    // term of several words.
+    checkReal("run cocorro and dokker", ["Kokoro", "Docker"], "run Kokoro and Docker", "unknownWordStillFixed")
+    checkReal("the code x is down", ["Codex"], "the Codex is down", "straySpaceStillFixed")
+    checkReal("the motion", ["Motion"], "the Motion", "realWordStillRecased")
+    checkReal("the cloud code is down", ["Claude Code"], "the Claude Code is down", "phraseStillFixed")
+
     // `#` comment lines are not glossary terms.
     if VocabularyCorrector.parseGlossary("#Codex\nKokoro") != ["Kokoro"] {
         failures.append("VocabularyCorrector.hashComment: got \(VocabularyCorrector.parseGlossary("#Codex\nKokoro"))")

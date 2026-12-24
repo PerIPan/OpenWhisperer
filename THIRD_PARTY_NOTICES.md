@@ -9,18 +9,22 @@ audio OpenWhisperer produces from them is speech synthesized on your Mac.
 
 ## Shipped inside the app
 
+The licence texts are in the app under `Contents/Resources/licenses/` unless a row names another place.
+
 | Component | Licence | How it is used |
 |---|---|---|
 | Pocket TTS 3.3.0 (Kyutai Labs, [`kyutai-labs/pocket-tts`](https://github.com/kyutai-labs/pocket-tts): the macOS arm64 program of its GitHub release v4.0.1) | MIT — its licence file ships beside it (`Contents/Resources/pocket/LICENSE-pocket-tts.txt`), with the licence notices of the Rust crates it is built from (`Contents/Resources/pocket/THIRD_PARTY_LICENSES-pocket-tts.txt`, generated from the release's `rust/Cargo.lock`) | `Contents/Helpers/pocket-tts`. Pinned by the release tarball's and the program's sha256 at build time (`app/build-dmg.sh`, held equal to `PocketTTS` in the Kit by `HookTests`), then signed with the app; used unmodified. Speaks English, Spanish, Italian, Portuguese, Dutch, German and French, one sentence per run, on the CPU, under macOS's sandbox (no network, no other program, no file written). The program is built from Rust crates, most MIT or Apache-2.0; per Estia's audit of the same build, 18 are MPL-2.0 (colored 3.1.1, option-ext 0.2.0, and symphonia 0.5.5 with its parts), their source on crates.io. |
 | The voice Heart (`app/Resources/pocket/heart.safetensors`, 8,652,024 bytes) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (Kyutai) and Apache-2.0 ([Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), hexgrad) | A Pocket TTS voice state for the 100M English model: Kokoro-82M's voice af_heart, cloned once onto Pocket TTS with Kyutai's voice-cloning model (`kyutai/pocket-tts` at db04f0e6) and written out by Pocket TTS 3.3.0's `export-voice`. Made for Estia (local-assistant) and used here byte for byte. Kyutai's cloning model is not part of OpenWhisperer, which never downloads or runs it. Kokoro does not document what audio af_heart was trained on. Kyutai's prohibited uses (below) apply. Credit: Kyutai, Pocket TTS; hexgrad, Kokoro-82M. |
-| jq 1.8.2 | MIT | `Contents/Resources/jq`, used by the agent hooks to read and write JSON. |
+| jq 1.8.2 | MIT, and the licences of the parts it includes (`jq-COPYING.txt`) | `Contents/Resources/jq`, used by the agent hooks to read and write JSON. |
+| The font Outfit ("Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)") | SIL Open Font License 1.1 (`Outfit-OFL.txt`) | `Contents/Resources/Outfit-VariableFont_wght.ttf`, the app's text font. |
+| The font Fraunces ("Copyright 2020 The Fraunces Project Authors (github.com/undercasetype/Fraunces)") | SIL Open Font License 1.1 (`Fraunces-OFL.txt`) | `Contents/Resources/Fraunces.ttf`, the app's heading font. |
 
 ## Swift packages (compiled in)
 
 | Component | Licence |
 |---|---|
-| WhisperKit 1.1.1 (argmaxinc) | MIT (its NOTICES list swift-transformers, Apache-2.0) |
-| swift-argument-parser | Apache-2.0 |
+| WhisperKit 1.2.0 (argmaxinc) | MIT (`WhisperKit-LICENSE.txt`); its notices list swift-transformers, Apache-2.0 (`WhisperKit-NOTICES.txt`) |
+| swift-argument-parser | Apache-2.0 (`swift-argument-parser-LICENSE.txt`) |
 
 ## Downloaded at runtime
 

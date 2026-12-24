@@ -4,6 +4,10 @@ import Foundation
 /// prompt-token budget. Pure logic — file I/O and tokenization stay in the app
 /// target (`SpeechTranscriber`), so this builds and tests fast under CLT.
 public enum VocabularyPrompt {
+    /// Tokens the glossary may take. The model has 224 per window for the glossary and the text
+    /// together, and every token spent here is one the text of a dense language can lack.
+    public static let tokenBudget = 32
+
     /// One term per line; lines are trimmed, blank lines and #-comments skipped.
     public static func terms(from text: String) -> [String] {
         text.split(omittingEmptySubsequences: true, whereSeparator: \.isNewline)

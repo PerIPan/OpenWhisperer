@@ -31,8 +31,11 @@ func jqBundleFailures() -> [String] {
     if shas.count != 2 {
         failures.append("build-dmg.sh must pin jq's arm64 and amd64 binaries by sha256 (found \(shas.count) JQ_SHA256 pins)")
     }
-    if !code.contains(#"!= "$JQ_SHA256""#) || !code.contains("exit 1") {
-        failures.append("build-dmg.sh must refuse a jq whose sha256 differs from the pin")
+    // The last thing before the copy: compare with the pin, and end the build on a mismatch. An
+    // `exit 1` elsewhere in the script says nothing about jq.
+    let mismatch = #"(?ms)^if [^\n]*"\$JQ_CACHE"[^\n]* != "\$JQ_SHA256" \]; then\n((?:(?!^fi$).)*)^fi\ncp "\$JQ_CACHE""#
+    if captures(mismatch).first?.range(of: #"(?m)^\s*exit 1$"#, options: .regularExpression) == nil {
+        failures.append("build-dmg.sh must stop (exit 1) on a jq whose sha256 differs from the pin, right before it copies jq into the app")
     }
     if !code.contains("curl -fL") {
         failures.append("build-dmg.sh must download jq with curl -f, so an HTTP error page is never bundled as jq")

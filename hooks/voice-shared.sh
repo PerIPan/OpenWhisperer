@@ -6,8 +6,11 @@
 # stdin/stdout shape but share this decision.
 
 APP_SUPPORT="$HOME/Library/Application Support/OpenWhisperer"
+# One file per dictation, named by the hash of its text (VoiceTurns in the app).
+VOICE_TURNS="$APP_SUPPORT/voice_turns"
+# The single file 2.1.1 and earlier wrote instead; read for one more release.
 VOICE_TURN="$APP_SUPPORT/voice_turn"
-# voice_turn time-to-live (seconds) — kept uniform across the hooks.
+# How long a dictation can be claimed (seconds) — kept uniform with the app and Pi.
 FRESHNESS=900
 
 # Response mode. Precedence: per-project OW_TTS_RESPONSE env → global file → "voice".
@@ -15,7 +18,8 @@ FRESHNESS=900
 #   always           — speak every turn
 #   needed           — every turn is a candidate, but the model speaks only when the turn
 #                      ends on the user (question / blocked / approval / failure). The gate
-#                      lives in the nudge because this hook cannot see the turn's outcome.
+#                      lives in the nudge because this hook cannot see the turn's outcome,
+#                      and the model takes it at the end of the turn, when it can.
 resolve_mode() {
   local mode="$OW_TTS_RESPONSE"
   [ -z "$mode" ] && mode=$(cat "$APP_SUPPORT/tts_response_mode" 2>/dev/null | tr -d '[:space:]')
@@ -24,52 +28,100 @@ resolve_mode() {
 }
 
 # "Mute Spoken Replies" (menubar): while tts_muted exists, no turn is spoken, whatever the
-# Response mode. Callers check it AFTER match_and_claim_voice_turn, so a dictated turn is still
-# claimed and unmuting later can't revive it. Global on purpose — there is no per-project mute.
+# Response mode. Global on purpose — there is no per-project mute.
 replies_muted() {
   [ -e "$APP_SUPPORT/tts_muted" ]
 }
 
-# Determine whether THIS turn was voice-dictated: a fresh voice_turn whose hash matches the
-# given prompt text. On a match, atomically claim (consume) the signal so a later typed turn
-# isn't also matched. A stale signal is swept. Echoes "1" (matched+claimed) or "0" (no match).
-# (Hashing MUST match VoiceSignal.canonicalHash.)
+# Whether something answers on the port of the app's speak server (tts_port, else 8000). Costs a
+# few milliseconds, and holds after a crash, which a file could not.
+speak_server_answers() {
+  local port=""
+  { IFS= read -r port < "$APP_SUPPORT/tts_port"; } 2>/dev/null
+  port="${port//[[:space:]]/}"
+  case "$port" in ''|*[!0-9]*|??????*) port=8000 ;; esac
+  [ "$port" -ge 1024 ] && [ "$port" -le 65535 ] || port=8000
+  /usr/bin/nc -z -G 1 127.0.0.1 "$port" >/dev/null 2>&1
+}
+
+# Whether this turn's reply is to be spoken. $1 = mode, $2 = IS_VOICE (0/1). Call it AFTER
+# match_and_claim_voice_turn: a dictated turn is claimed also when nothing is spoken, so unmuting
+# later can't revive it. In the modes that speak typed turns the app may not be running, and the
+# model must not be told to call a tool that isn't there.
+reply_is_spoken() {
+  replies_muted && return 1
+  case "$1" in
+    always|needed) speak_server_answers ;;   # needed: build_nudge makes the model decide
+    *) [ "$2" -eq 1 ] ;;                     # voice (default); a stale "text" falls here
+  esac
+}
+
+# Whether any dictation waits to be claimed. No process is started: this runs on every prompt.
+voice_turn_pending() {
+  local file
+  for file in "$VOICE_TURN" "$VOICE_TURNS"/*; do
+    [ -f "$file" ] && return 0
+  done
+  return 1
+}
+
+# Determine whether THIS turn was voice-dictated: a fresh signal whose hash matches the given
+# prompt text. On a match, claim (consume) it so a later typed turn isn't also matched. Echoes
+# "1" (matched and claimed) or "0". (Hashing MUST match VoiceSignal.canonicalHash.)
 match_and_claim_voice_turn() {
-  local prompt="$1"
-  [ -f "$VOICE_TURN" ] || { echo 0; return; }
-  local stored_hash stored_ts
-  stored_hash=$(sed -n '1p' "$VOICE_TURN" 2>/dev/null)
-  stored_ts=$(sed -n '2p' "$VOICE_TURN" 2>/dev/null)
-  [ -z "$stored_hash" ] && { echo 0; return; }
-  # Bash re-evaluates variable contents inside $(( )), so an array subscript in this field
-  # would run command substitution: a voice_turn holding `x[$(...)]` executes it. The file
-  # sits in a 0700 dir and is app-written, so nothing crosses a privilege boundary — but it
-  # is the documented cross-process IPC bus, which makes this an easy sink to forget.
-  case "$stored_ts" in ''|*[!0-9]*) stored_ts=0 ;; esac
-  local now
-  now=$(date +%s)
-  if [ "$stored_ts" -gt 0 ] && [ "$((now - stored_ts))" -gt "$FRESHNESS" ]; then
-    rm -f "$VOICE_TURN"
-    echo 0
-    return
-  fi
-  trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
-  local trimmed prompt_hash
-  trimmed=$(trim "$prompt")
-  if command -v shasum >/dev/null 2>&1; then
-    prompt_hash=$(printf '%s' "$trimmed" | shasum -a 256 | awk '{print $1}')
-  else
-    prompt_hash=$(printf '%s' "$trimmed" | openssl dgst -sha256 | awk '{print $NF}')
-  fi
-  if [ "$prompt_hash" = "$stored_hash" ]; then
-    local claim="$APP_SUPPORT/.voice_turn.claimed.$$"
-    if mv "$VOICE_TURN" "$claim" 2>/dev/null; then
-      rm -f "$claim"
-      echo 1
-      return
-    fi
-  fi
+  local text
+  voice_turn_pending || { echo 0; return; }
+  text=$(trim "$1")
+  claim_voice_turn "$text" && { echo 1; return; }
+  # Claude Code in an editor puts the open file or the selection in front of the prompt.
+  case "$text" in
+    "<ide_"*)
+      text=$(trim "$(without_ide_blocks "$text")")
+      [ -n "$text" ] && claim_voice_turn "$text" && { echo 1; return; } ;;
+  esac
   echo 0
+}
+
+trim() { local s="$1"; s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; printf '%s' "$s"; }
+
+# The prompt after its leading <ide_opened_file> and <ide_selection> blocks.
+without_ide_blocks() {
+  printf '%s' "$1" | jq -Rrsj '
+    def after($tag):
+      if startswith("<\($tag)>") and contains("</\($tag)>")
+      then split("</\($tag)>")[1:] | join("</\($tag)>") else . end;
+    def lstrip: until(startswith(" ") or startswith("\n") or startswith("\r") or startswith("\t") | not; .[1:]);
+    def step: after("ide_opened_file") | after("ide_selection") | lstrip;
+    step | until(. == step; step)' 2>/dev/null
+}
+
+# Claim the dictation of exactly this (trimmed) text. Of two hooks that see the same prompt only
+# one succeeds, because only one can remove the file.
+claim_voice_turn() {
+  local hash file stored_hash stored_ts now
+  if command -v shasum >/dev/null 2>&1; then
+    hash=$(printf '%s' "$1" | shasum -a 256)
+  else
+    hash=$(printf '%s' "$1" | openssl dgst -sha256 -r)
+  fi
+  hash="${hash%% *}"
+  case "$hash" in *[!0-9a-f]*) return 1 ;; esac
+  [ "${#hash}" -eq 64 ] || return 1
+  for file in "$VOICE_TURNS/$hash" "$VOICE_TURN"; do
+    stored_hash="" stored_ts=""
+    { IFS= read -r stored_hash; IFS= read -r stored_ts; } 2>/dev/null < "$file"
+    [ "$stored_hash" = "$hash" ] || continue
+    rm "$file" 2>/dev/null </dev/null || continue
+    # Bash re-evaluates variable contents inside $(( )), so an array subscript in this field
+    # would run command substitution: a signal holding `x[$(...)]` executes it. The files sit in
+    # a 0700 dir and are app-written, so nothing crosses a privilege boundary — but this is the
+    # documented cross-process IPC bus, which makes it an easy sink to forget.
+    case "$stored_ts" in ''|*[!0-9]*) stored_ts=0 ;; esac
+    now=$(date +%s)
+    [ "$stored_ts" -gt 0 ] && [ "$((now - stored_ts))" -gt "$FRESHNESS" ] && continue
+    return 0
+  done
+  return 1
 }
 
 # Spoken-summary length hint. Precedence: OW_TTS_STYLE env → tts_style file → legacy voice_detail.
@@ -106,11 +158,23 @@ resolve_depth_line() {
 # character, set for English too. The flavors stay subdued, so they don't detract from the
 # message. Personality only, no vocabulary steering; whatever code-switching happens is the
 # model's own.
-# This map is the source of truth for what the model is told (unknown/no voice → nothing).
+# This map is the source of truth for what the model is told (unknown voice → nothing).
 # `VoicePersona` in OpenWhispererKit mirrors it for display only, so Settings can disclose the
 # persona a voice carries; reword here first. HookTests' voicePersonaParityFailures() parses
 # these arms and fails if the two drift.
-# Resolved voice: per-project OW_TTS_VOICE env → global tts_voice file.
+
+# The voice a reply is spoken in: per-project OW_TTS_VOICE env → global tts_voice file → Heart,
+# the app's default. A repository's value goes into the instruction the model gets, so it counts
+# only when it looks like a voice id; anything else in it would be read by the model as text.
+resolve_voice() {
+  local voice="${OW_TTS_VOICE//[[:space:]]/}"
+  if [ "${#voice}" -gt 32 ] || [ -n "$(printf '%s' "$voice" | LC_ALL=C tr -d 'A-Za-z0-9_:')" ]; then voice=""; fi
+  if [ -z "$voice" ]; then
+    { IFS= read -r voice < "$APP_SUPPORT/tts_voice"; } 2>/dev/null
+    voice="${voice//[[:space:]]/}"
+  fi
+  printf '%s' "${voice:-pocket:heart}"
+}
 
 # The Pocket TTS voice a voice id is spoken in. Owner, 3 Nov 2026: Pocket TTS is the only engine;
 # Kokoro and Supertonic-3 were removed and nothing replaces them. The app moves a stored
@@ -180,9 +244,8 @@ voice_persona_key() {
 }
 
 resolve_flavor() {
-  local voice="$OW_TTS_VOICE"
-  [ -z "$voice" ] && voice=$(cat "$APP_SUPPORT/tts_voice" 2>/dev/null)
-  voice=$(printf '%s' "$voice" | tr -d '[:space:]')
+  local voice
+  voice=$(resolve_voice)
 
   # Explicit persona wins over the voice's own. Per-project OW_TTS_PERSONA env → global
   # tts_persona file → "auto" (follow the voice), which is also what an absent file means.
@@ -279,10 +342,9 @@ resolve_language_line() {
   pin=$(printf '%s' "$pin" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]' | cut -d- -f1 | cut -d_ -f1)
   [ "$pin" = "english" ] && pin="en"
 
-  local voice="$OW_TTS_VOICE"
-  [ -z "$voice" ] && voice=$(cat "$APP_SUPPORT/tts_voice" 2>/dev/null)
+  local voice
   # The voice the app speaks it in (an old Kokoro or Supertonic-3 id mapped), then its language.
-  voice=$(pocket_voice "$voice")
+  voice=$(pocket_voice "$(resolve_voice)")
   local vcode=""
   case "$voice" in
     pocket:??:jane) vcode=$(printf '%s' "$voice" | cut -d: -f2) ;;
@@ -322,12 +384,8 @@ resolve_language_line() {
 # logs that once. No speed since 3 Nov 2026: Pocket TTS has none, so OW_TTS_SPEED is not read and
 # the `speak` tool no longer offers one.
 resolve_speak_args() {
-  local voice="$OW_TTS_VOICE"
-  [ -z "$voice" ] && voice=$(cat "$APP_SUPPORT/tts_voice" 2>/dev/null)
-  voice=$(printf '%s' "$voice" | tr -d '[:space:]')
-  [ -z "$voice" ] && voice="pocket:heart"
-
-  local ovr=" voice=\"$voice\""
+  local ovr
+  ovr=" voice=\"$(resolve_voice)\""
   # Conditional wording in "needed" mode: an unconditional "Call it with…" directly after
   # "do NOT call the tool at all" reads as a contradictory imperative.
   if [ "$(resolve_mode)" = "needed" ]; then
@@ -349,12 +407,13 @@ build_nudge() {
   depth_line=$(resolve_depth_line)
 
   if [ "$mode" = "needed" ]; then
-    # "Only when I'm needed" cannot be decided here: this hook runs at prompt-submit,
-    # before the turn exists, and there is deliberately no Stop hook. So the gate is
-    # delegated to the model, which knows while composing whether the turn ends on the
-    # user. Same accepted trade as the rest of the handshake — no fallback either way.
+    # "Only when I'm needed" cannot be decided here: this hook runs at prompt-submit, before the
+    # turn exists, and there is deliberately no Stop hook. Nor can the model decide it at the
+    # start of the turn, before it knows that it will be blocked or fail. So the gate is
+    # delegated to the model, at its closing message. Same accepted trade as the rest of the
+    # handshake — no fallback either way.
     prefix="Speak this reply ONLY if it needs something from me."
-    core=$(printf 'First decide whether this turn ends on me: you are asking a question, you are blocked, you need my approval for something risky or destructive, or something failed and I have to choose what happens next. If so, your FIRST action must be to call the `speak` tool exactly once, passing %s that says plainly what you need from me and stands alone when heard.%s If instead the work simply succeeded and needs nothing from me, do NOT call the tool at all — staying silent is the correct outcome, and a spoken "all done" is exactly what this mode exists to avoid.' \
+    core=$(printf 'Do the work as usual. When you are about to write your closing message, or to stop and ask me something, decide whether the turn ends on me: you are asking a question, you are blocked, you need my approval for something risky or destructive, or something failed and I have to choose what happens next. If it does, call the `speak` tool exactly once before you write that message, passing %s that says plainly what you need from me and stands alone when heard.%s If the work simply succeeded and needs nothing from me, do NOT call the tool at all — staying silent is the correct outcome, and a spoken "all done" is exactly what this mode exists to avoid.' \
       "$len" "$depth_line")
   else
     if [ "$is_voice" -eq 1 ]; then

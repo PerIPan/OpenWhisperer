@@ -12,8 +12,8 @@ import SwiftUI
 /// pinned right as the app logo.
 struct OWTabBar: View {
     @Binding var selection: SettingsTab
-    /// Badges the General (logo) tab — the only in-window signal that a required
-    /// grant is missing when you're not already looking at General.
+    /// Badges the General (logo) tab — the only in-window signal that something needs the
+    /// user (`AttentionItem`) when you're not already looking at General.
     var needsAttention: Bool = false
 
     private var namedTabs: [SettingsTab] { SettingsTab.allCases.filter { !$0.usesAppLogo } }
@@ -113,7 +113,7 @@ private struct OWTabButton: View {
             withAnimation(.easeInOut(duration: 0.12)) { isHovered = hovering }
         }
         .help(tab.title)
-        .accessibilityLabel(tab.title)
+        .accessibilityLabel(needsAttention ? "\(tab.title), needs attention" : tab.title)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
 }

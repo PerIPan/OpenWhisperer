@@ -81,7 +81,9 @@ func oldVoiceFilesFailures() -> [String] {
     let lines = ["•  Whisper STT model — 1.5 GB", "•  Kokoro voices (removed engine) — 300 MB"]
     let withOld = OldVoiceFiles.deleteModelsMessage(lines: lines, freed: "1.8 GB", removedEngines: ["Kokoro", "Supertonic-3"])
     check("delete message lists what goes", withOld.hasPrefix("Frees 1.8 GB:\n\n" + lines.joined(separator: "\n")))
-    check("delete message: what comes back", withOld.contains("Whisper and Pocket TTS download again"))
+    check("delete message: what comes back, and when",
+          withOld.contains("The selected voice downloads again right away, or when the server starts if it is stopped. "
+              + "Whisper downloads again the next time Open Whisperer starts."))
     check("delete message: removed engines are gone for good",
           withOld.contains("Kokoro and Supertonic-3 files are removed for good and never downloaded again."))
     check("delete message: another FluidAudio app may share them",

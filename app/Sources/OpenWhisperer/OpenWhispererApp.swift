@@ -65,11 +65,17 @@ private struct MenuBarMenu: View {
     @ObservedObject private var overlay = TranscriptionOverlay.shared
     /// Observed so the checkmark tracks changes made in Settings → Advanced too.
     @ObservedObject private var dictation: DictationManager
+    @ObservedObject private var server: ServerManager
+    @ObservedObject private var accessibility: AccessibilityManager
+    @ObservedObject private var history: TranscriptionHistory
     @ObservedObject private var updates = UpdateChecker.shared
 
     init(appDelegate: AppDelegate) {
         self.appDelegate = appDelegate
         self.dictation = appDelegate.dictationManager
+        self.server = appDelegate.serverManager
+        self.accessibility = appDelegate.accessibilityManager
+        self.history = appDelegate.transcriptionHistory
     }
 
     var body: some View {
@@ -80,11 +86,13 @@ private struct MenuBarMenu: View {
             Divider()
         }
 
-        // Hands-free is the chosen mode but off: Apple's on-device speech model is missing or
-        // failing, and there is no server fallback. Settings → Dictation says how to fix it.
-        if let block = dictation.handsFreeBlock {
-            Button(block.menuTitle) {
-                SettingsWindow.show(tab: .dictation, appDelegate: appDelegate)
+        // What the icon's warning triangle stands for, each opening the tab with the way out.
+        let attention = AttentionItem.current(dictation: dictation, server: server, accessibility: accessibility)
+        if !attention.isEmpty {
+            ForEach(attention, id: \.menuTitle) { item in
+                Button(item.menuTitle) {
+                    SettingsWindow.show(tab: item.settingsTab, appDelegate: appDelegate)
+                }
             }
             Divider()
         }
@@ -99,6 +107,26 @@ private struct MenuBarMenu: View {
             get: { overlay.isVisible },
             set: { $0 ? overlay.show() : overlay.hide() }
         ))
+
+        // The one place where a dictation that was not typed can be found again; the refusal
+        // messages name it, so the title must stay "Recent Dictations".
+        Menu("Recent Dictations") {
+            if history.items.isEmpty {
+                Text("No dictations yet")
+            } else {
+                Text("Click one to copy it")
+                ForEach(Array(history.items.enumerated()), id: \.offset) { _, text in
+                    Button(TranscriptHistoryBuffer.menuLabel(text)) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                    }
+                }
+                Divider()
+                Button("Clear") { history.clear() }
+            }
+            Divider()
+            Text(TranscriptHistoryBuffer.footer)
+        }
 
         Button("Record Voice & Text") { RecordingWindow.show() }
 
@@ -124,7 +152,7 @@ private struct MenuBarMenu: View {
         // agent, or granting a permission you skipped, is exactly when you want it back.
         Button("Setup…") {
             FirstRunWindow.show(appDelegate: appDelegate) {
-                appDelegate.setupManager.runFirstLaunchSetup { _ in }
+                appDelegate.setupManager.markComplete()
             }
         }
 
@@ -133,11 +161,10 @@ private struct MenuBarMenu: View {
     }
 }
 
-/// The menu-bar icon. Shows an hourglass while a model is still loading (most visible on the
-/// very first launch), a speaker while a dictated turn is armed to be spoken (the will-speak
-/// indicator), a slashed speaker while spoken replies are muted, an exclamation badge when a
-/// required permission is missing or hands-free is off for want of Apple's on-device speech
-/// model, and the waveform otherwise. The badge is the only such signal visible with the window closed.
+/// The menu-bar icon (`MenuBarIcon`): an hourglass while a model is still loading (most visible on
+/// the very first launch), a speaker while a dictated turn is armed to be spoken (the will-speak
+/// indicator), a slashed speaker while spoken replies are muted, a warning triangle for anything in
+/// `AttentionItem`, and the waveform otherwise. With Settings closed it is the only such signal.
 private struct MenuBarStatusIcon: View {
     @ObservedObject var dictation: DictationManager
     @ObservedObject var server: ServerManager
@@ -148,16 +175,9 @@ private struct MenuBarStatusIcon: View {
         // stand-in voice), as Kokoro's load once held the server in .starting.
         let loading = (!dictation.sttModelReady && !dictation.sttFailed) || server.status == .starting
             || server.voiceState().isWorking
-        let needsAttention = !accessibility.isGranted || !dictation.recorder.micPermission
-            || dictation.handsFreeBlock != nil
-        if loading {
-            Image(systemName: "hourglass")
-        } else if needsAttention {
-            Image(systemName: "exclamationmark.triangle")
-        } else {
-            // Muted outranks the will-speak speaker: nothing will be spoken, so don't promise it.
-            Image(systemName: dictation.repliesMuted ? "speaker.slash"
-                  : (dictation.speakArmed ? "speaker.wave.2" : "waveform"))
-        }
+        let icon = MenuBarIcon.current(
+            attention: AttentionItem.current(dictation: dictation, server: server, accessibility: accessibility),
+            loading: loading, repliesMuted: dictation.repliesMuted, willSpeak: dictation.speakArmed)
+        Image(systemName: icon.symbol)
     }
 }

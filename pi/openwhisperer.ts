@@ -3,7 +3,7 @@
  *
  * Brings OpenWhisperer's voice mode to the Pi coding agent, which has no MCP:
  *   1. Registers a `speak` tool that plays text via OpenWhisperer's local TTS server (:8000).
- *   2. On a voice-dictated turn (prompt hash matches the app's `voice_turn` signal), injects a
+ *   2. On a voice-dictated turn (the prompt's hash is one of the app's `voice_turns`), injects a
  *      hidden per-turn nudge so the model calls `speak` first with a standalone spoken summary.
  *   3. Carries the same persona and reply-language layers as the bash hook: the two maps below
  *      mirror `resolve_flavor()` and `resolve_language_line()` in hooks/voice-shared.sh.
@@ -18,10 +18,14 @@ import { Type } from "typebox";
 import { Text } from "@earendil-works/pi-tui";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 const APP_SUPPORT = join(homedir(), "Library", "Application Support", "OpenWhisperer");
+// One file per dictation, named by the hash of its text; and the single file 2.1.1 and earlier
+// wrote instead, read for one more release. Mirrors hooks/voice-shared.sh.
+const VOICE_TURNS = join(APP_SUPPORT, "voice_turns");
 const VOICE_TURN = join(APP_SUPPORT, "voice_turn");
 // "Mute Spoken Replies" (menubar). Mirrors replies_muted() in hooks/voice-shared.sh.
 const TTS_MUTED = join(APP_SUPPORT, "tts_muted");
@@ -29,15 +33,29 @@ const MUTED_MESSAGE =
   "Not spoken: the user has muted spoken replies in OpenWhisperer. Do not retry; reply in text only.";
 // The port the app's TTS server last bound (Settings → Advanced), else 8000. Read per call, so a
 // port change reaches Pi without a /reload. Same 1024–65535 range as the app's TTSPort.
-function ttsPlayURL(): string {
-  let port = 8000;
+function ttsPort(): number {
   try {
     const n = Number.parseInt(readFileSync(join(APP_SUPPORT, "tts_port"), "utf8").trim(), 10);
-    if (Number.isInteger(n) && n >= 1024 && n <= 65535) port = n;
+    if (Number.isInteger(n) && n >= 1024 && n <= 65535) return n;
   } catch {}
-  return `http://localhost:${port}/v1/audio/play`;
+  return 8000;
 }
-const FRESHNESS_S = 900; // voice_turn TTL — matches voice-context.sh
+
+/** Whether something answers on that port. Mirrors speak_server_answers() in voice-shared.sh. */
+function speakServerAnswers(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = connect({ host: "127.0.0.1", port: ttsPort(), timeout: 1000 });
+    const done = (answers: boolean) => {
+      socket.destroy();
+      resolve(answers);
+    };
+    socket.once("connect", () => done(true));
+    socket.once("timeout", () => done(false));
+    socket.once("error", () => done(false));
+  });
+}
+
+const FRESHNESS_S = 900; // how long a dictation can be claimed — matches voice-shared.sh
 
 function readPref(envVar: string, file: string, fallback: string): string {
   const env = process.env[envVar]?.trim();
@@ -47,6 +65,21 @@ function readPref(envVar: string, file: string, fallback: string): string {
   } catch {
     return fallback;
   }
+}
+
+/**
+ * The voice a reply is spoken in — mirrors `resolve_voice()` in hooks/voice-shared.sh:
+ * OW_TTS_VOICE env → tts_voice file → Heart, the app's default. A repository's value counts only
+ * when it looks like a voice id.
+ */
+function resolveVoice(): string {
+  const project = (process.env.OW_TTS_VOICE ?? "").replace(/\s+/g, "");
+  if (/^[A-Za-z0-9_:]{1,32}$/.test(project)) return project;
+  try {
+    const chosen = readFileSync(join(APP_SUPPORT, "tts_voice"), "utf8").split("\n")[0].replace(/\s+/g, "");
+    if (chosen) return chosen;
+  } catch {}
+  return "pocket:heart";
 }
 
 function nudgeLen(style: string): string {
@@ -101,12 +134,6 @@ const PERSONAS: Array<{ keys: string[]; accent: string; persona: string; desc: s
 ];
 
 /**
- * The persona line for the active voice, or "" for an unknown/no voice. Resolved voice:
- * OW_TTS_VOICE env → tts_voice file. An explicit persona wins over the voice's own; the
- * override is tried first and the voice's prefix second, so an unrecognized override degrades
- * to the voice instead of stripping the persona.
- */
-/**
  * The Pocket TTS voice a voice id is spoken in — mirrors `pocket_voice()` in hooks/voice-shared.sh
  * and the app's VoiceMigration.pocketID(forLegacy:). Owner, 3 Nov 2026: Pocket TTS is the only
  * engine; Kokoro and Supertonic-3 were removed and nothing replaces them. A per-project
@@ -148,8 +175,13 @@ function personaKey(voice: string): string {
   return "";
 }
 
+/**
+ * The persona line for the active voice, or "" for a voice without one. An explicit persona wins
+ * over the voice's own; the override is tried first and the voice's prefix second, so an
+ * unrecognized override degrades to the voice instead of stripping the persona.
+ */
 function resolveFlavor(): string {
-  const voice = readPref("OW_TTS_VOICE", "tts_voice", "").replace(/\s+/g, "");
+  const voice = resolveVoice();
   const override = readPref("OW_TTS_PERSONA", "tts_persona", "").replace(/\s+/g, "").toLowerCase();
   const prefix = personaKey(voice);
   let choseOverride = Boolean(override) && override !== "auto";
@@ -201,7 +233,7 @@ function resolveLanguageLine(): string {
     );
   }
   // The voice the app speaks it in (an old Kokoro or Supertonic-3 id mapped), then its language.
-  const voice = pocketVoice(readPref("OW_TTS_VOICE", "tts_voice", ""));
+  const voice = pocketVoice(resolveVoice());
   const code = /^pocket:..:jane$/.test(voice) ? voice.split(":")[1] : "";
   if (!code || code === "en") return "";
   const language = LANGUAGES[code];
@@ -224,42 +256,26 @@ function debug(msg: string): void {
 }
 
 /**
- * True if `prompt` matches a fresh `voice_turn` signal — i.e. this turn was dictated.
- * Claims (deletes) the signal on a match so a later typed turn isn't also matched.
+ * Whether `prompt` was dictated: one of the app's signals holds its hash and is fresh. The signal
+ * is removed, so a later typed turn isn't matched too; of two readers only one can remove it.
  * The hash must match VoiceSignal.canonicalHash: sha256 of the whitespace-trimmed text.
  */
 function claimVoiceTurn(prompt: string): boolean {
-  if (!existsSync(VOICE_TURN)) return false;
-  let raw: string;
-  try {
-    raw = readFileSync(VOICE_TURN, "utf8");
-  } catch {
-    return false;
-  }
-  const lines = raw.split("\n");
-  const storedHash = (lines[0] ?? "").trim();
-  const storedTs = Number.parseInt((lines[1] ?? "").trim(), 10);
-  if (!storedHash) return false;
-
-  const now = Math.floor(Date.now() / 1000);
-  if (Number.isFinite(storedTs) && now - storedTs > FRESHNESS_S) {
+  const hash = createHash("sha256").update(prompt.trim()).digest("hex");
+  for (const file of [join(VOICE_TURNS, hash), VOICE_TURN]) {
+    let lines: string[];
     try {
-      rmSync(VOICE_TURN);
+      lines = readFileSync(file, "utf8").split("\n");
+      if (lines[0].trim() !== hash) continue;
+      rmSync(file);
     } catch {
-      /* ignore */
+      continue;
     }
-    return false;
+    const written = Number.parseInt((lines[1] ?? "").trim(), 10);
+    if (Number.isFinite(written) && Math.floor(Date.now() / 1000) - written > FRESHNESS_S) continue;
+    return true;
   }
-
-  const promptHash = createHash("sha256").update(prompt.trim()).digest("hex");
-  if (promptHash !== storedHash) return false;
-
-  try {
-    rmSync(VOICE_TURN); // atomic-enough claim for a single local user
-  } catch {
-    /* ignore */
-  }
-  return true;
+  return false;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -277,19 +293,18 @@ export default function (pi: ExtensionAPI) {
     async execute(_toolCallId, params) {
       debug(`speak tool called: ${JSON.stringify(params.text).slice(0, 80)}`);
       // Per-project voice: read here (the extension owns the call, so this is deterministic —
-      // no dependency on the model echoing args). Precedence: env → file. An old Kokoro or
-      // Supertonic-3 id goes as it is; the app speaks it in the closest Pocket voice. No speed
-      // since 3 Nov 2026: Pocket TTS has none, so OW_TTS_SPEED / tts_speed are not read.
-      const voice = readPref("OW_TTS_VOICE", "tts_voice", "");
+      // no dependency on the model echoing args). An old Kokoro or Supertonic-3 id goes as it is;
+      // the app speaks it in the closest Pocket voice. No speed since 3 Nov 2026: Pocket TTS has
+      // none, so OW_TTS_SPEED / tts_speed are not read.
+      const voice = resolveVoice();
       // Muted (menubar): say so instead of "Speaking." — same text as the MCP speak tool's
       // MCPServer.mutedMessage (HookTests holds them equal).
       if (existsSync(TTS_MUTED)) {
         return { content: [{ type: "text", text: MUTED_MESSAGE }] };
       }
-      const body: Record<string, unknown> = { input: params.text };
-      if (voice) body.voice = voice;
+      const body = { input: params.text, voice };
       let reply: { status?: unknown; message?: unknown } = {};
-      const url = ttsPlayURL();
+      const url = `http://localhost:${ttsPort()}/v1/audio/play`;
       try {
         const res = await fetch(url, {
           method: "POST",
@@ -346,9 +361,10 @@ export default function (pi: ExtensionAPI) {
     // Response mode: "always" speaks every turn; "needed" makes every turn a candidate but
     // hands the decision to the model; "voice" (default, and any stale "text") speaks only
     // dictated turns. Mirrors the mode table in hooks/voice-shared.sh.
-    // Muted wins over every mode; isVoice was computed (and the voice_turn claimed) first.
+    // Muted wins over every mode; isVoice was computed (and the dictation claimed) first. In the
+    // modes that speak typed turns the app may not be running: then there is no tool to call.
     const muted = existsSync(TTS_MUTED);
-    const speak = !muted && (mode === "always" || mode === "needed" ? true : isVoice);
+    const speak = !muted && (mode === "always" || mode === "needed" ? await speakServerAnswers() : isVoice);
 
     debug(`before_agent_start mode=${mode} isVoice=${isVoice} muted=${muted} speak=${speak}`);
     if (!speak) return;
@@ -364,16 +380,18 @@ export default function (pi: ExtensionAPI) {
       resolveLanguageLine();
 
     // "Only when I'm needed" cannot be decided here — this runs before the turn exists — so
-    // the gate is delegated to the model, exactly as the bash hooks do for the other agents.
+    // the gate is delegated to the model at its closing message, in the words of build_nudge()
+    // in hooks/voice-shared.sh (HookTests holds the two equal).
     const nudge =
       mode === "needed"
-        ? `Speak this reply ONLY if it needs something from me. First decide whether this turn ends on me: ` +
-          `you are asking a question, you are blocked, you need my approval for something risky or ` +
-          `destructive, or something failed and I have to choose what happens next. If so, your FIRST ` +
-          `action must be to call the \`openwhisperer_speak\` tool exactly once, passing ${len} that says ` +
-          `plainly what you need from me and stands alone when heard.${depth} If instead the work simply ` +
-          `succeeded and needs nothing from me, do NOT call the tool at all — staying silent is the ` +
-          `correct outcome, and a spoken "all done" is exactly what this mode exists to avoid.${tail}`
+        ? `Speak this reply ONLY if it needs something from me. Do the work as usual. When you are about ` +
+          `to write your closing message, or to stop and ask me something, decide whether the turn ends on ` +
+          `me: you are asking a question, you are blocked, you need my approval for something risky or ` +
+          `destructive, or something failed and I have to choose what happens next. If it does, call the ` +
+          `\`openwhisperer_speak\` tool exactly once before you write that message, passing ${len} that says ` +
+          `plainly what you need from me and stands alone when heard.${depth} If the work simply succeeded ` +
+          `and needs nothing from me, do NOT call the tool at all — staying silent is the correct outcome, ` +
+          `and a spoken "all done" is exactly what this mode exists to avoid.${tail}`
         : `${isVoice ? "This turn was dictated by voice. " : ""}Before writing your on-screen reply, your ` +
           `FIRST action must be to call the \`openwhisperer_speak\` tool exactly once, passing ${len} that ` +
           `summarizes your answer and stands alone when heard.${depth} Do not skip the speak call.${tail}`;

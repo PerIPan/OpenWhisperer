@@ -168,6 +168,58 @@ func pocketFailures() -> [String] {
     said("A $3B market.", "A 3 billion dollars market.", "money: billions")
     said("Plans are $10-20 a seat.", "Plans are 10 to 20 dollars a seat.", "money range")
     said("It was $1,000.50 exactly.", "It was 1,000 dollars and 50 cents exactly.", "money: thousands and cents")
+    // 24 Dec 2026, measured: what was heard is in the reason.
+    said("It costs $3.5 per million tokens, down from $15.", "It costs 3.5 dollars per million tokens, down from 15 dollars.",
+         "money, one decimal: was \"$3\"")
+    said("It costs $0.075 per request.", "It costs 0.075 dollars per request.", "money, three decimals: was \"$0.\", the rest lost")
+    said("It is $5.999.", "It is 5.999 dollars.", "money, three decimals at the end")
+    said("The total was $1,250.5 last month.", "The total was 1,250.5 dollars last month.", "money: thousands and one decimal")
+    said("We raised $20 million.", "We raised 20 million dollars.", "money, scale word: was \"20 dollars million\"")
+    said("It sold for $1.25 Billion.", "It sold for 1.25 billion dollars.", "money, scale word and decimals")
+    said("About $1.50 million.", "About 1.5 million dollars.", "money, scale: no closing zero")
+    said("A $5-million deal.", "A 5 million dollars deal.", "money, hyphen and scale word")
+    said("It grew to $1.2T.", "It grew to 1.2 trillion dollars.", "money, trillions: was \"1.5%\"")
+    said("Budgets of $10-20 million.", "Budgets of 10 to 20 million dollars.", "money range, scale word")
+    said("It pays $10k-$20k a year.", "It pays 10 thousand to 20 thousand dollars a year.", "money range, two scales")
+    said("Plans are $3.50-4.50 a seat.", "Plans are 3 dollars and 50 cents to 4 dollars and 50 cents a seat.",
+         "money range, cents: \"3.50 to 4.50 dollars\" was 350 to 450")
+    said("Sold $20 T-shirts and $20 more.", "Sold 20 dollars T-shirts and 20 dollars more.", "a word is not a scale")
+    said("Pass $1 and $2 to the script; $0 is its name.", "Pass dollar 1 and dollar 2 to the script; dollar 0 is its name.",
+         "shell arguments: \"and $2\" was lost")
+    said("The price went from $1 to $2.", "The price went from 1 dollar to 2 dollars.", "prices are not arguments")
+    said("It went from $1 to $2.", "It went from 1 dollar to 2 dollars.", "amounts without a word about scripts")
+    said("The script costs $5 a month.", "The script costs 5 dollars a month.", "a script with a price")
+    for (line, spoken) in [
+        ("The script saved you $5 today.", "The script saved you 5 dollars today."),
+        ("Bash scripts ran in CI and used $2 of credits.", "Bash scripts ran in CI and used 2 dollars of credits."),
+        ("The parameter sweep used $8 of compute.", "The parameter sweep used 8 dollars of compute."),
+        ("The script takes $8 of compute.", "The script takes 8 dollars of compute."),
+        ("The variable rate went from $5 to $7.", "The variable rate went from 5 dollars to 7 dollars."),
+        ("The script takes the rate from $5 to $7.", "The script takes the rate from 5 dollars to 7 dollars."),
+        ("The function takes two arguments and refunds $5.", "The function takes two arguments and refunds 5 dollars."),
+    ] {
+        said(line, spoken, "money in a line with a word about scripts")
+    }
+    for (line, spoken) in [
+        ("The script reads the path from $1.", "The script reads the path from dollar 1."),
+        ("The script takes $1 and $2.", "The script takes dollar 1 and dollar 2."),
+        ("If $1 is empty, the script stops.", "If dollar 1 is empty, the script stops."),
+        ("The shell function uses $1 as the name.", "The shell function uses dollar 1 as the name."),
+        ("The argument $2 is ignored.", "The argument dollar 2 is ignored."),
+        ("awk prints $2.", "awk prints dollar 2."),
+    ] {
+        said(line, spoken, "a script's argument")
+    }
+    said("The script needs $10.", "The script needs 10 dollars.", "two digits are not an argument")
+    said("5 - 3 = 2 and 10 - 4 is 6.", "5 minus 3 equals 2 and 10 minus 4 is 6.", "subtraction: was \"5 3, 2\"")
+    said("3 - 5 = -2.", "3 minus 5 equals minus 2.", "subtraction below zero")
+    said("The script saved $40 and $5.", "The script saved 40 dollars and 5 dollars.", "an amount among amounts is not an argument")
+    said("The script moved $5 million.", "The script moved 5 million dollars.", "an amount with a scale is not an argument")
+    said("Lines 10 - 20 are new.", "Lines 10 to 20 are new.", "a spaced range")
+    said("Pages 10-20 is 11 pages.", "Pages 10 to 20 is 11 pages.", "a range before \"is\"")
+    said("The clip is 5:00 minutes long.", "The clip is 5 minutes long.", "duration: was \"5 Zowern minutes\"")
+    said("It lasts 2:00 hours.", "It lasts 2 hours.", "duration: was \"2,000 hours\"")
+    said("Deploy at 14:00 hours.", "Deploy at 14 hundred hours.", "a 24-hour time, not a duration")
     said("WHO is it?", "W-H-O is it?", "WHO: was \"Oh is it?\"")
     said("Ask who did it.", "Ask who did it.", "lowercase who untouched")
     said("Check the TODO list and two TODOs.", "Check the to-do list and two to-dos.", "TODO: was \"total\"")

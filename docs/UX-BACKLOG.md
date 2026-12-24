@@ -64,7 +64,7 @@ behavior, structure, or user-facing copy and deserve their own pass + sign-off.
   screens, collision risk with a full menu bar, and per-screen duplication. Don't re-propose
   without new facts. The successor direction is the **minimal overlay** (wave + status dot, no
   text) — spec `2026-07-13-minimal-overlay-design.md`. Salvage pointers in the rejected spec.
-- **Manage storage → Remove downloaded models.** No in-app way to delete the models today (~1.7 GB:
+- **DONE (Settings → Advanced → Delete downloaded models). Manage storage → Remove downloaded models.** Was: no in-app way to delete the models (~1.7 GB:
   WhisperKit STT at `~/Documents/huggingface/models/argmaxinc/` + `…/openai/` ≈ 1.5 GB; FluidAudio
   Kokoro at `~/.cache/fluidaudio` ≈ 196 MB). Add a Server/Diagnostics-card row showing the on-disk
   size with a "Remove downloaded models" button (deletes the model folders; next use re-downloads

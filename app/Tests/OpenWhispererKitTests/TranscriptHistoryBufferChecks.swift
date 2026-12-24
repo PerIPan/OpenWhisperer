@@ -1,8 +1,8 @@
 import OpenWhispererKit
 
 /// Checks for `TranscriptHistoryBuffer` — the session-only history behind the menubar
-/// dropdown's "Recent Transcriptions" section. Cap and order here MUST match what the
-/// menu assumes (50 kept, newest first, 50-char labels).
+/// dropdown's "Recent Dictations" submenu. Cap and order here MUST match what the
+/// menu assumes (10 kept, newest first, 50-char labels).
 func transcriptHistoryBufferFailures() -> [String] {
     var failures: [String] = []
 
@@ -27,12 +27,18 @@ func transcriptHistoryBufferFailures() -> [String] {
     buf.append("   \n\t")
     expect(buf.items.isEmpty, "ignoresEmpty", "got \(buf.items)")
 
-    // Cap: 55 appends keep the 50 newest.
+    // Cap: 15 appends keep the 10 newest.
     buf = TranscriptHistoryBuffer()
-    for i in 1...55 { buf.append("entry \(i)") }
-    expect(buf.items.count == 50, "capCount", "got \(buf.items.count)")
-    expect(buf.items.first == "entry 55", "capNewest", "got \(buf.items.first ?? "nil")")
+    for i in 1...15 { buf.append("entry \(i)") }
+    expect(buf.items.count == 10, "capCount", "got \(buf.items.count)")
+    expect(buf.items.first == "entry 15", "capNewest", "got \(buf.items.first ?? "nil")")
     expect(buf.items.last == "entry 6", "capOldest", "got \(buf.items.last ?? "nil")")
+
+    // The same words twice are two dictations.
+    buf = TranscriptHistoryBuffer()
+    buf.append("again")
+    buf.append("again")
+    expect(buf.items == ["again", "again"], "keepsRepeats", "got \(buf.items)")
 
     // Clear empties.
     buf.clear()

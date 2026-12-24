@@ -4,11 +4,11 @@ import OpenWhispererKit
 /// Which coding agents can speak. All four are listed with their own status and
 /// Connect button — you can run several agents, so a single-select picker misled.
 struct AgentsTab: View {
-    /// Connection state per platform, refreshed on appear and after each connect.
-    @State private var connected: [Platform: Bool] = [:]
-    /// Result of the most recent connect, kept until the next one (failures must not
-    /// vanish on a timer).
-    @State private var lastResult: (platform: Platform, ok: Bool, message: String)?
+    /// Connection state per platform, refreshed on appear and after each change.
+    @State private var connections: [Platform: AgentConnection] = [:]
+    /// Result of the most recent connect or disconnect, kept until the next one (failures must
+    /// not vanish on a timer). `step` is what is left to do by hand.
+    @State private var lastResult: (ok: Bool, message: String, step: String?)?
     /// Mirrors the stored voice so "Automatic" can name what it resolves to. Reloaded on
     /// appear, since the voice is changed on a different tab.
     @State private var selectedVoice = TTSVoiceRouter.defaultVoice
@@ -19,7 +19,7 @@ struct AgentsTab: View {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
                     OWCardHeader(title: "Coding agents", icon: "wand.and.stars",
-                                 help: "Connect an agent so its replies are spoken aloud. Connecting writes that agent's hook and speak tool; you can connect as many as you use.")
+                                 help: "Connect an agent so its replies are spoken aloud. Connecting adds a hook and a speak tool to that agent's own settings, and Disconnect removes them. Only each agent's standard folder is used. An agent that runs with another settings folder, such as one set in CLAUDE_CONFIG_DIR or CODEX_HOME, gets no voice until the same lines are added there by hand: the question mark next to its name shows them.")
 
                     ForEach(Array(Platform.allCases.enumerated()), id: \.element) { index, platform in
                         if index > 0 { OWInternalDivider() }
@@ -79,7 +79,7 @@ struct AgentsTab: View {
                         }
                         // The post-connect step is a hard blocker, so it stays on screen
                         // instead of living in a tooltip.
-                        if result.ok, let step = nextStep(for: result.platform) {
+                        if let step = result.step {
                             Text(step)
                                 .font(OWFont.caption())
                                 .foregroundColor(OWColor.inkSoft)
@@ -96,7 +96,8 @@ struct AgentsTab: View {
     }
 
     private func agentRow(_ platform: Platform) -> some View {
-        let isConnected = connected[platform] ?? false
+        let connection = connections[platform] ?? .notConnected
+        let isConnected = connection == .connected
         return HStack(spacing: 8) {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
@@ -121,16 +122,28 @@ struct AgentsTab: View {
                     .help("How it works")
                     .accessibilityLabel("How \(platform.label) works")
                 }
-                Text(isConnected ? "Connected" : "Not connected")
+                Text(connection.statusText)
                     .font(OWFont.caption())
-                    .foregroundColor(isConnected ? OWColor.inkSoft : OWColor.inkFaint)
+                    .foregroundColor(isConnected ? OWColor.inkSoft : (connection == .notConnected ? OWColor.inkFaint : OWColor.warn))
+                    .fixedSize(horizontal: false, vertical: true)
+                if platform == .codexCLI, ConfigManager.codexHookRepaired {
+                    Text("The hook pointed to a file that is gone, and now points to this app. Codex asks once more to approve it.")
+                        .font(OWFont.caption())
+                        .foregroundColor(OWColor.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
             Spacer(minLength: 6)
 
             Button(isConnected ? "Reconnect" : "Connect") { connect(platform) }
                 .buttonStyle(OWRowButtonStyle(tinted: isConnected, urgent: !isConnected))
-                .frame(width: 104)
+                .accessibilityLabel("\(isConnected ? "Reconnect" : "Connect") \(platform.label)")
+            if connection.hasEntries {
+                Button("Disconnect") { disconnect(platform) }
+                    .buttonStyle(OWRowButtonStyle())
+                    .accessibilityLabel("Disconnect \(platform.label)")
+            }
         }
     }
 
@@ -157,19 +170,21 @@ struct AgentsTab: View {
 
     private func connect(_ platform: Platform) {
         let result = ConfigManager.applyHook(for: platform)
-        lastResult = (platform, result.success, result.message)
+        lastResult = (result.success, result.message, result.success ? nextStep(for: platform) : nil)
         // Keep `selected_platform` pointing at the most recently connected agent —
         // it's what first-run instructions default to.
         if result.success { platform.save() }
         refreshAll()
     }
 
+    private func disconnect(_ platform: Platform) {
+        let result = ConfigManager.disconnect(platform)
+        lastResult = (result.success, "\(platform.label): \(result.message)", nil)
+        refreshAll()
+    }
+
     private func refreshAll() {
-        var next: [Platform: Bool] = [:]
-        for platform in Platform.allCases {
-            next[platform] = ConfigManager.checkHookConfigured(for: platform)
-        }
-        connected = next
+        connections = Dictionary(uniqueKeysWithValues: Platform.allCases.map { ($0, ConfigManager.connection(for: $0)) })
     }
 
     /// The manual step each agent needs after being connected.
@@ -189,13 +204,13 @@ struct AgentsTab: View {
     private func connectHelp(for platform: Platform) -> String {
         switch platform {
         case .claudeCode:
-            return "Writes the UserPromptSubmit hook into ~/.claude/settings.json and the speak MCP server into ~/.claude.json. Re-applies cleanly on rebuild."
+            return "Adds a hook to ~/.claude/settings.json and the speak tool to ~/.claude.json. Everything else in those files is kept."
         case .codexCLI:
-            return "Writes the speak MCP server into ~/.codex/config.toml and the UserPromptSubmit hook into ~/.codex/hooks.json. Re-applies cleanly on rebuild."
+            return "Adds the speak tool to ~/.codex/config.toml and a hook to ~/.codex/hooks.json. Everything else in those files is kept."
         case .pi:
-            return "Copies the Open Whisperer extension into ~/.pi/agent/extensions/ (Pi is MCP-free)."
+            return "Copies one file, openwhisperer.ts, into ~/.pi/agent/extensions/."
         case .antigravity:
-            return "Writes the speak MCP server into ~/.gemini/config/mcp_config.json and the PreInvocation hook into ~/.gemini/config/hooks.json."
+            return "Adds the speak tool to ~/.gemini/config/mcp_config.json and a hook to ~/.gemini/config/hooks.json. Everything else in those files is kept."
         }
     }
 }

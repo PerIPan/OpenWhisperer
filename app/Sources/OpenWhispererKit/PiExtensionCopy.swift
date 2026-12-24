@@ -1,7 +1,7 @@
 import Foundation
 
 /// The Pi extension Pi runs is a copy (`~/.pi/agent/extensions/openwhisperer.ts`), made by Connect
-/// (`ConfigManager.applyToPi`). An app upgrade did not refresh it, so an old copy went on telling
+/// (`AgentSetup.connect`). An app upgrade did not refresh it, so an old copy went on telling
 /// the model what an old app did — the 31-language map, the first-character personas, a speed —
 /// and hook/Pi parity held only for the bundled file. At launch the app replaces a stale copy.
 public enum PiExtensionCopy {

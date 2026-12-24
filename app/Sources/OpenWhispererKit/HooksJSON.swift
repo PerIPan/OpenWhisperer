@@ -7,22 +7,8 @@ import Foundation
 /// and foreign hooks inside a group we share all come through untouched. Pure Foundation so the
 /// merge is unit-testable under Command Line Tools.
 public enum HooksJSON {
-    /// Substrings that identify any Open Whisperer hook command, across every name the hook has
-    /// had. `CodexConfigTOML` uses the same list to recognise our inline tables.
-    public static let ownHookMarkers = [
-        "tts-hook.sh",
-        "voice-context.sh",
-        "Open Whisperer",
-        "OpenWhisperer",
-        "mlx-openai-whisper",
-    ]
-
-    public static func isOwnHook(_ command: String) -> Bool {
-        ownHookMarkers.contains { command.contains($0) }
-    }
-
     private static func isOwnEntry(_ entry: [String: Any]) -> Bool {
-        (entry["command"] as? String).map(isOwnHook) ?? false
+        (entry["command"] as? String).map(HookCommand.isOwn) ?? false
     }
 
     /// Drop our hooks under `event`. A group that held only ours goes with them; a group we
@@ -45,23 +31,56 @@ public enum HooksJSON {
         return root
     }
 
-    /// Register `hook` under `event` in a group of its own, replacing any earlier entry of ours
-    /// (a stale bundle path, an older hook name). Idempotent.
+    /// Register `hook` under `event`. An earlier entry of ours is rewritten where it stands: Codex
+    /// ties its trust in a hook to the hook's position in the file, so moving ours would make it
+    /// ask again about every other tool's hook after it. Keys the user added to the entry stay,
+    /// further entries of ours go, and a first one gets a group of its own at the end. Idempotent.
     public static func upsertingOwnHook(in root: [String: Any], event: String, hook: [String: Any]) -> [String: Any] {
-        var root = removingOwnHooks(from: root, event: event)
+        var root = root
         var hooks = root["hooks"] as? [String: Any] ?? [:]
         var groups = hooks[event] as? [[String: Any]] ?? []
-        groups.append(["hooks": [hook]])
+        var placed = false
+        groups = groups.compactMap { group in
+            guard let inner = group["hooks"] as? [[String: Any]], inner.contains(where: isOwnEntry) else { return group }
+            let kept: [[String: Any]] = inner.compactMap { entry in
+                guard isOwnEntry(entry) else { return entry }
+                if placed { return nil }
+                placed = true
+                var updated = entry.merging(hook) { old, _ in old }
+                updated["type"] = hook["type"]
+                updated["command"] = hook["command"]
+                // With `args` the command is a program's path and not a shell line.
+                updated.removeValue(forKey: "args")
+                return updated
+            }
+            if kept.isEmpty { return nil }
+            var group = group
+            group["hooks"] = kept
+            return group
+        }
+        if !placed { groups.append(["hooks": [hook]]) }
         hooks[event] = groups
         root["hooks"] = hooks
         return root
     }
 
+    /// Whether `event` can be edited: its groups are absent or in the shape above. In any other
+    /// shape an edit would drop what is there, so the caller must refuse.
+    public static func canEdit(_ root: [String: Any], event: String) -> Bool {
+        guard let hooks = root["hooks"] else { return true }
+        guard let hooks = hooks as? [String: Any] else { return false }
+        return hooks[event] == nil || hooks[event] is [[String: Any]]
+    }
+
     public static func containsOwnHook(_ root: [String: Any], event: String) -> Bool {
-        guard let groups = (root["hooks"] as? [String: Any])?[event] as? [[String: Any]] else { return false }
-        return groups.contains { group in
-            ((group["hooks"] as? [[String: Any]]) ?? []).contains(where: isOwnEntry)
-        }
+        ownCommand(in: root, event: event) != nil
+    }
+
+    /// The command of our first entry under `event`, or `nil` when there is none.
+    public static func ownCommand(in root: [String: Any], event: String) -> String? {
+        let groups = (root["hooks"] as? [String: Any])?[event] as? [[String: Any]] ?? []
+        return groups.flatMap { ($0["hooks"] as? [[String: Any]]) ?? [] }
+            .first(where: isOwnEntry)?["command"] as? String
     }
 
     /// The object a JSON config file holds, read for a read-modify-write. No file (`nil`) and a

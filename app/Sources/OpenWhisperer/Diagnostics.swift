@@ -48,13 +48,23 @@ enum Diagnostics {
             guard model == selectedModel || state != .notStarted else { continue }
             lines.append(PocketReadiness.statusLine(for: model, state: state, now: Date()))
         }
+        for id in server.voiceFileStates.filter({ $0.value.isProblem }).keys.sorted() {
+            lines.append(server.voiceStatusLine(for: id))
+        }
         if let moved = try? String(contentsOf: Paths.voiceMovedNote, encoding: .utf8) {
             lines.append("Voice moved at upgrade: \(moved.trimmingCharacters(in: .whitespacesAndNewlines)) (Kokoro and Supertonic-3 removed)")
         }
         lines.append("Server: \(server.status) on port \(server.port)")
+        if !server.lastError.isEmpty { lines.append("Server's last error: \(server.lastError)") }
         let oldVoiceFiles = ModelStorage.removedEnginesSize()
         if oldVoiceFiles > 0 {
             lines.append("Kokoro and Supertonic-3 files: \(ModelStorage.format(oldVoiceFiles)) in ~/.cache/fluidaudio/Models, unused — Settings → Advanced → Remove old voice files deletes them")
+        }
+        lines.append("")
+
+        lines.append("— Agents —")
+        for platform in Platform.allCases {
+            lines.append("\(platform.label): \(ConfigManager.agentSetup.diagnosticLine(of: platform.agent))")
         }
         lines.append("")
 
@@ -66,10 +76,9 @@ enum Diagnostics {
         }
         lines.append("")
 
-        lines.append(logTail(name: "server.log", url: Paths.serverLog))
         lines.append(logTail(name: "paste_debug.log",
                              url: Paths.appSupport.appendingPathComponent("paste_debug.log")))
-        return lines.joined(separator: "\n")
+        return lines.joined(separator: "\n").replacingOccurrences(of: NSHomeDirectory(), with: "~")
     }
 
     @MainActor
@@ -98,10 +107,8 @@ enum Diagnostics {
         let size = (try? handle.seekToEnd()) ?? 0
         let readFrom = size > 16_384 ? size - 16_384 : 0
         try? handle.seek(toOffset: readFrom)
-        guard let data = try? handle.readToEnd(),
-              let text = String(data: data, encoding: .utf8) else {
-            return "— \(name) — (unreadable)"
-        }
+        // Lossy: the cap can cut a character in two.
+        let text = DiagLogTrim.withoutHeardText(String(decoding: (try? handle.readToEnd()) ?? Data(), as: UTF8.self))
         let tail = text.split(separator: "\n").suffix(maxLines).joined(separator: "\n")
         return "— \(name) (last \(maxLines) lines) —\n\(tail)"
     }

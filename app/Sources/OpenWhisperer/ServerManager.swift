@@ -1,20 +1,14 @@
 import Foundation
 import Combine
+import Network
 import OpenWhispererKit
 
 /// Hosts the in-process native TTS: `TTSEngines` (Pocket TTS, the only engine since 3 Nov 2026)
 /// behind a tiny embedded HTTP server (`TTSHTTPServer`) on :8000. Ported from the former out-of-process Python
 /// `unified_server.py` (now deleted). STT is native in-app (`SpeechTranscriber`) and needs no server.
 class ServerManager: ObservableObject {
-    enum ServerStatus: String {
-        case stopped = "Stopped"
-        case starting = "Starting..."
-        case running = "Running"
-        case error = "Error"
-    }
-
-    @Published var status: ServerStatus = .stopped
-    /// Edited in Settings → Advanced while stopped; committed (stored + agents re-pointed) only
+    @Published var status: VoiceServerStatus = .stopped
+    /// Edited in Settings → Advanced unless the server is starting or running; committed (stored + agents re-pointed) only
     /// once the server has actually bound it — see `startAll()`.
     @Published var port: Int = TTSPort.stored
     /// Computed, never stored: "Translate to English" swaps the checkpoint, and a value
@@ -24,12 +18,15 @@ class ServerManager: ObservableObject {
     var ttsModel: String {
         "Pocket TTS, \(PocketReadiness.languageName(selectedVoice.model.language))"
     }
+    /// Why the last start failed, as the user reads it. Empty unless `status` is `.error`.
     @Published var lastError: String = ""
 
     /// Each Pocket model's state, by model name, kept current from `PocketSpeaker`'s board. The
     /// server is "Running" once its port is bound; whether replies are spoken is this (owner,
     /// 3 Nov 2026: no other voice stands in while a model downloads, fails or rests).
     @Published private(set) var voiceModelStates: [String: PocketModelState] = [:]
+    /// Each voice's own file's state, by voice id; none until a fetch or check of it has ended.
+    @Published private(set) var voiceFileStates: [String: PocketModelState] = [:]
 
     /// The voice chosen in Settings (`tts_voice`; Heart when unset), as Pocket speaks it.
     var selectedVoice: PocketVoice {
@@ -41,15 +38,20 @@ class ServerManager: ObservableObject {
         (voiceModelStates[model.name] ?? tts.status.state(of: model)).asOf(Date())
     }
 
-    /// The state of the model `id`'s voice speaks on (the selected voice's when nil).
+    private func fileState(of voice: PocketVoice) -> PocketModelState {
+        (voiceFileStates[voice.id] ?? .ready).asOf(Date())
+    }
+
+    /// The state of `id`'s voice, its model and its own file (the selected voice's when nil).
     func voiceState(for id: String? = nil) -> PocketModelState {
-        state(of: id.map { TTSVoiceRouter.voice(for: $0) }?.model ?? selectedVoice.model)
+        let voice = id.map { TTSVoiceRouter.voice(for: $0) } ?? selectedVoice
+        return PocketReadiness.voiceState(model: state(of: voice.model), file: fileState(of: voice), server: status)
     }
 
     /// "English voice model: downloading, 120 of 219 MB" for `id`'s voice (the selected one when nil).
     func voiceStatusLine(for id: String? = nil) -> String {
-        let model = id.map { TTSVoiceRouter.voice(for: $0) }?.model ?? selectedVoice.model
-        return PocketReadiness.statusLine(for: model, state: voiceState(for: id), now: Date())
+        let voice = id.map { TTSVoiceRouter.voice(for: $0) } ?? selectedVoice
+        return PocketReadiness.statusLine(for: voice, model: state(of: voice.model), file: fileState(of: voice), now: Date())
     }
 
     private let tts = TTSEngines()
@@ -64,6 +66,8 @@ class ServerManager: ObservableObject {
     private var ttsReady = false
     /// Which `startAll` a late listener/prepare callback belongs to; a stale one is ignored.
     private var startGeneration = 0
+    /// Reads the voice states again when a resting model's pause is over (`lookAgainAfterRest`).
+    private var restEnd: DispatchWorkItem?
 
     init() {
         playback = TTSPlaybackController(tts: tts)
@@ -77,10 +81,21 @@ class ServerManager: ObservableObject {
 
     private func refreshVoiceStates() {
         voiceModelStates = Dictionary(uniqueKeysWithValues: PocketTTS.models.map { ($0.name, tts.status.state(of: $0)) })
+        voiceFileStates = tts.status.fileStates
+        lookAgainAfterRest()
     }
 
-    var isRunning: Bool { status == .running }
-    var statusLabel: String { status.rawValue }
+    /// The board announces only changes, and a rest that ends is none: without a second look the
+    /// menubar's warning stayed until something else redrew it. By the wall clock, as the rest is
+    /// counted: a Mac asleep meanwhile looks again as it wakes.
+    private func lookAgainAfterRest() {
+        restEnd?.cancel()
+        restEnd = nil
+        guard let until = PocketModelState.nextRestEnd(voiceModelStates.values) else { return }
+        let look = DispatchWorkItem { [weak self] in self?.refreshVoiceStates() }
+        restEnd = look
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + until.timeIntervalSinceNow, execute: look)
+    }
 
     /// Start the embedded server and the TTS model's background fetch. `.starting` until the
     /// listener is bound, then `.running`; `.error` (with `lastError`) on a bind failure.
@@ -119,16 +134,13 @@ class ServerManager: ObservableObject {
                             // are untouched, so a relaunch comes back on the last good port.
                             self.httpServer?.stop()
                             self.httpServer = nil
-                            self.status = .error
-                            self.lastError = "Failed to bind port \(requestedPort): \(error.localizedDescription)"
+                            self.fail(port: requestedPort, error)
                         }
                     }
                 }
                 httpServer = server
             } catch {
-                status = .error
-                lastError = "Failed to bind port \(requestedPort): \(error.localizedDescription)"
-                NSLog("TTS server failed to start: \(error)")
+                fail(port: requestedPort, error)
                 return
             }
 
@@ -139,6 +151,14 @@ class ServerManager: ObservableObject {
             settleStatus()
         }
         if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+    }
+
+    private func fail(port: Int, _ error: Error) {
+        var inUse = false
+        if case .posix(.EADDRINUSE)? = error as? NWError { inUse = true }
+        lastError = VoiceServerStatus.startFailure(port: port, inUse: inUse, reason: error.localizedDescription)
+        status = .error
+        NSLog("TTS server failed to start: \(error)")
     }
 
     /// `.running` only once both halves are up; a failure has already set `.error` and wins.
@@ -155,12 +175,8 @@ class ServerManager: ObservableObject {
         httpServer = nil
         listenerReady = false
         ttsReady = false
+        lastError = ""
         status = .stopped
-    }
-
-    func restartAll() {
-        stopAll()
-        startAll()
     }
 
     /// Start fetching the model a newly chosen voice speaks on (Settings → Voice), so choosing
@@ -170,10 +186,25 @@ class ServerManager: ObservableObject {
         refreshVoiceStates()
     }
 
-    /// Settings' "Try Again": load the selected voice's model now, whatever the wait after a failed
-    /// fetch or the rest after failed lines says.
+    /// Settings' "Try Again": load the selected voice's model and file now, whatever the wait after a
+    /// failed fetch or the rest after failed lines says.
     func retryVoice() {
         tts.retry()
+    }
+
+    /// Settings → Advanced → Delete models. The voice forgets what it had checked before its files
+    /// go, and a server that was on starts again, which fetches the selected voice again. So does one
+    /// that had failed to start: its reason ("Port 8000 is used by another program.") must not
+    /// disappear with the models. Returns whether it was started again.
+    @MainActor
+    func deleteModels() async -> Bool {
+        let wasOn = status != .stopped
+        stopAll()
+        await playback.bargeIn()
+        await tts.forgetFiles()
+        ModelStorage.deleteAll()
+        if wasOn { startAll() }
+        return wasOn
     }
 }
 
@@ -181,18 +212,6 @@ class ServerManager: ObservableObject {
 private final class WeakManager: @unchecked Sendable {
     weak var value: ServerManager?
     init(_ value: ServerManager) { self.value = value }
-}
-
-// MARK: - FileHandle Helper
-
-extension FileHandle {
-    static func forWritingOrCreate(at url: URL) -> FileHandle {
-        let fm = FileManager.default
-        if !fm.fileExists(atPath: url.path) {
-            fm.createFile(atPath: url.path, contents: nil)
-        }
-        return (try? FileHandle(forWritingTo: url)) ?? FileHandle.nullDevice
-    }
 }
 
 extension TTSPort {

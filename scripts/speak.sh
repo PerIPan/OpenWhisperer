@@ -13,9 +13,10 @@
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# The port the app's server last bound (Settings → Advanced), else 8000.
+# The port the app's server last bound (Settings → Advanced), else 8000. As in hooks/voice-shared.sh.
 TTS_PORT=$(tr -d '[:space:]' 2>/dev/null < "$HOME/Library/Application Support/OpenWhisperer/tts_port")
-case "$TTS_PORT" in ''|*[!0-9]*) TTS_PORT=8000 ;; esac
+case "$TTS_PORT" in ''|*[!0-9]*|??????*) TTS_PORT=8000 ;; esac
+[ "$TTS_PORT" -ge 1024 ] && [ "$TTS_PORT" -le 65535 ] || TTS_PORT=8000
 TTS_URL="${TTS_URL:-http://localhost:$TTS_PORT/v1/audio/speech}"
 # Unset: no voice in the request, so the app uses the one chosen in Settings (Heart by default).
 # A Pocket voice id (pocket:heart, pocket:de:jane); an old Kokoro or Supertonic-3 id (both engines

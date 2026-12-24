@@ -11,6 +11,9 @@ import Foundation
 public enum PocketModelState: Sendable, Equatable {
     /// Not asked for yet: a six-language model before its voice is chosen or a line is written in it.
     case notStarted
+    /// Not loaded, and nothing loads it until the voice server starts: the models were deleted while
+    /// the server was off. Only `PocketReadiness.voiceState` says so; to a model it is `notStarted`.
+    case waitingForServer
     /// Being fetched: bytes so far of the model's total (weights and tokenizer).
     case downloading(received: Int64, total: Int64)
     /// On disk; its sha256 is being checked.
@@ -32,6 +35,15 @@ public enum PocketModelState: Sendable, Equatable {
     public func asOf(_ now: Date) -> PocketModelState {
         if case .resting(let until) = self, until <= now { return .ready }
         return self
+    }
+
+    /// When the first of `states` that rests is over (`asOf`); nil when none rests. Nothing announces
+    /// that moment, so whoever shows the states must look again then.
+    public static func nextRestEnd(_ states: some Sequence<PocketModelState>) -> Date? {
+        states.compactMap { state -> Date? in
+            guard case .resting(let until) = state else { return nil }
+            return until
+        }.min()
     }
 
     /// On its way to ready without anything wrong: not started, downloading, checking.
@@ -70,7 +82,7 @@ public enum PocketReadiness {
     public static func statusLine(for model: PocketModel, state: PocketModelState, now: Date) -> String {
         let subject = "\(languageName(model.language)) voice model"
         switch state {
-        case .notStarted:
+        case .notStarted, .waitingForServer:
             return "\(subject): not loaded yet"
         case .downloading(let received, let total):
             return "\(subject): downloading, \(megabytes(min(received, total))) of \(megabytes(total)) MB"
@@ -95,7 +107,7 @@ public enum PocketReadiness {
         switch state {
         case .ready:
             return nil
-        case .notStarted:
+        case .notStarted, .waitingForServer:
             why = "\(voice) is not loaded yet; loading has started"
         case .downloading(let received, let total):
             why = "\(voice) is still downloading (\(megabytes(min(received, total))) of \(megabytes(total)) MB)"
@@ -119,6 +131,46 @@ public enum PocketReadiness {
         let list = names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
         return "Not spoken: Open Whisperer has no voice for this language; only \(list) are spoken. "
             + "Do not retry; reply in text only."
+    }
+
+    // MARK: - A voice: its model and its own file
+
+    /// Where a voice stands: its model, or its own file when that could not be fetched. Through
+    /// 2.1.1 only the model counted, so with Jane's file blocked Settings said ready and `speak`
+    /// answered "Speaking." while every reply was silent. A file merely on its way is no reason:
+    /// a line waits for it. With the server off, a model nobody asked for is not on its way: it
+    /// must not hold the menubar hourglass and "Preparing models…" until the server starts.
+    public static func voiceState(model: PocketModelState, file: PocketModelState,
+                                  server: VoiceServerStatus) -> PocketModelState {
+        if fileIsTheProblem(model: model, file: file) { return file }
+        let serverIsOff = server == .stopped || server == .error
+        return model == .notStarted && serverIsOff ? .waitingForServer : model
+    }
+
+    private static func fileIsTheProblem(model: PocketModelState, file: PocketModelState) -> Bool {
+        file.isProblem && !model.isProblem
+    }
+
+    /// `statusLine(for:state:now:)` for a voice: "Jane's German voice file: failed (offline); trying
+    /// again in 5 min" when that is what is wrong, else its model's line.
+    public static func statusLine(for voice: PocketVoice, model: PocketModelState, file: PocketModelState, now: Date) -> String {
+        guard fileIsTheProblem(model: model, file: file), case .failed(let reason, let retryAt) = file else {
+            return statusLine(for: voice.model, state: model, now: now)
+        }
+        return "\(fileName(voice)): failed (\(reason)); trying again \(when(retryAt, now: now))"
+    }
+
+    /// `notSpokenMessage(for:state:now:)` for a voice, its own file included.
+    public static func notSpokenMessage(for voice: PocketVoice, model: PocketModelState, file: PocketModelState, now: Date) -> String? {
+        guard fileIsTheProblem(model: model, file: file), case .failed(let reason, _) = file else {
+            return notSpokenMessage(for: voice.model, state: model, now: now)
+        }
+        return "Not spoken: \(fileName(voice)) could not be loaded (\(reason)). Do not retry; reply in text only."
+    }
+
+    /// "Jane's voice file", "Jane's German voice file".
+    private static func fileName(_ voice: PocketVoice) -> String {
+        "\(voice.displayName)'s \(voice.followsText ? languageName(voice.language) + " " : "")voice file"
     }
 
     /// Bytes in decimal megabytes, rounded.

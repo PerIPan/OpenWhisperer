@@ -1,4 +1,5 @@
 import AppKit
+import OpenWhispererKit
 import SwiftUI
 
 /// Owns which tab is showing. Lives outside the SwiftUI view so re-opening an
@@ -42,7 +43,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let root = SettingsView()
                 .environmentObject(selection)
                 .environmentObject(appDelegate.serverManager)
-                .environmentObject(appDelegate.setupManager)
                 .environmentObject(appDelegate.dictationManager)
                 .environmentObject(appDelegate.accessibilityManager)
 
@@ -54,6 +54,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             w.styleMask = [.titled, .closable]   // fixed size: no .resizable
             w.isReleasedWhenClosed = false
             w.delegate = owner
+            ThemeManager.style(w)
             w.center()
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -62,12 +63,11 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Land on General when something needs attention (a missing grant lives there),
-    /// otherwise the first tab — Dictation.
+    /// Land on the tab with the way out when something needs attention, otherwise the first
+    /// tab — Dictation.
     static func preferredTab(for appDelegate: AppDelegate) -> SettingsTab {
-        let needsGrant = !appDelegate.accessibilityManager.isGranted
-            || !appDelegate.dictationManager.recorder.micPermission
-        return needsGrant ? .general : .dictation
+        AttentionItem.current(dictation: appDelegate.dictationManager, server: appDelegate.serverManager,
+                              accessibility: appDelegate.accessibilityManager).first?.settingsTab ?? .dictation
     }
 
     func windowWillClose(_ notification: Notification) {

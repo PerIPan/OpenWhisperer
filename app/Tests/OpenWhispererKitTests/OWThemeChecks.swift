@@ -37,15 +37,6 @@ func owThemeFailures() -> [String] {
         }
     }
 
-    // Only the dark theme asks AppKit for dark chrome; cream follows the system via a nil
-    // appearance, so flagging it here would force it permanently dark.
-    for theme in OWTheme.allCases {
-        let expected = (theme == .dark)
-        if theme.prefersDarkChrome != expected {
-            failures.append("OWTheme.\(theme.rawValue).prefersDarkChrome should be \(expected)")
-        }
-    }
-
     // Every palette must be legible: page and ink can't collide, and no token may be left at
     // an unset-looking default. A theme that shipped with page == ink would be unreadable.
     for theme in OWTheme.allCases {
@@ -68,21 +59,33 @@ func owThemeFailures() -> [String] {
                         + "(\(String(format: "%.2f", luminanceGap(p.accent, p.onAccent))))")
             }
 
-            // `accentDeep` is used as link text ("Grant") directly on `surface`, and `warn` as a
-            // status colour on `page`. Both are real text/UI colours, so hold them to WCAG
-            // ratios rather than the cruder luminance gap above — a too-pale gold link on a
-            // white card shipped once and only turned up in review.
-            if contrastRatio(p.accentDeep, p.surface) < 4.5 {
-                failures.append(
-                    "OWTheme.\(theme.rawValue) [\(name)]: accentDeep on surface is "
-                        + "\(String(format: "%.2f", contrastRatio(p.accentDeep, p.surface))):1, "
-                        + "below the 4.5:1 needed for body text")
-            }
-            if contrastRatio(p.warn, p.page) < 3.0 {
-                failures.append(
-                    "OWTheme.\(theme.rawValue) [\(name)]: warn on page is "
-                        + "\(String(format: "%.2f", contrastRatio(p.warn, p.page))):1, "
-                        + "below the 3:1 needed for a UI indicator")
+            // Text the user has to read, held to WCAG AA's 4.5:1 where it is really drawn: a
+            // card, the window or Wave overlay behind it, and a button's or row's own tint.
+            // `accentDeep` is "Grant" and "Speaking...", `inkFaint` the grey explanations,
+            // `warn` the warnings and "Transcribing...", `recording` "Recording..." and errors.
+            let tint = OWTheme.tintOpacity
+            let readable: [(String, UInt32, String, UInt32)] = [
+                ("inkSoft", p.inkSoft, "surface", p.surface),
+                ("inkSoft", p.inkSoft, "page", p.page),
+                ("inkSoft", p.inkSoft, "a button", mix(p.pillFill, over: p.surface, 0.7)),
+                ("inkFaint", p.inkFaint, "surface", p.surface),
+                ("inkFaint", p.inkFaint, "page", p.page),
+                ("accentDeep", p.accentDeep, "surface", p.surface),
+                ("accentDeep", p.accentDeep, "page", p.page),
+                ("accentDeep", p.accentDeep, "its own tint", mix(p.accentDeep, over: p.surface, tint)),
+                ("warn", p.warn, "surface", p.surface),
+                ("warn", p.warn, "page", p.page),
+                ("warn", p.warn, "its own tint", mix(p.warn, over: p.surface, tint)),
+                ("recording", p.recording, "surface", p.surface),
+                ("recording", p.recording, "page", p.page),
+            ]
+            for (text, color, place, background) in readable {
+                let ratio = contrastRatio(color, background)
+                if ratio < 4.5 {
+                    failures.append(
+                        "OWTheme.\(theme.rawValue) [\(name)]: \(text) on \(place) is "
+                            + "\(String(format: "%.2f", ratio)):1, below the 4.5:1 needed for text")
+                }
             }
         }
     }
@@ -96,6 +99,14 @@ func owThemeFailures() -> [String] {
     }
 
     return failures
+}
+
+/// `color` drawn at `opacity` over an opaque `background`, as 0xRRGGBB.
+private func mix(_ color: UInt32, over background: UInt32, _ opacity: Double) -> UInt32 {
+    [16, 8, 0].reduce(UInt32(0)) { result, shift in
+        let c = Double((color >> UInt32(shift)) & 0xFF), b = Double((background >> UInt32(shift)) & 0xFF)
+        return result | UInt32((c * opacity + b * (1 - opacity)).rounded()) << UInt32(shift)
+    }
 }
 
 /// Relative-luminance difference between two 0xRRGGBB colours, 0…1.

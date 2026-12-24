@@ -36,6 +36,25 @@ final class ThemeManager: ObservableObject {
         isInitialised = true
     }
 
+    /// Give a window the app makes the theme's appearance and page colour. Every window calls this
+    /// before it is shown: without it, a fixed light theme on a Mac in Dark Mode draws the system's
+    /// white text on its white cards. `HookTests` checks that each file making a window calls it.
+    ///
+    /// Solid, deliberately not glass. Translucency was tried on 2026-07-31 and reverted:
+    /// `NSVisualEffectView` needs `isOpaque = false` plus a clear background to blur what is
+    /// behind it, which also removes the window's visible edge and its drag region, and leaves
+    /// the titlebar showing raw desktop because the effect view covers only the content area.
+    /// Doing it properly needs `.fullSizeContentView` and a manual titlebar inset — and the
+    /// menubar dropdown is a system-drawn `NSMenu` that could never be matched anyway.
+    static func style(_ window: NSWindow) {
+        window.appearance = shared.windowAppearance
+        // The overlay is not opaque: its faceplate is the background, and a page colour behind
+        // its rounded corners would show as a square.
+        if window.isOpaque {
+            window.backgroundColor = .ow(activePalettes.light.page, activePalettes.dark.page)
+        }
+    }
+
     /// The AppKit appearance a theme's own windows should draw with, or `nil` to follow the
     /// system. A fixed theme needs this so its titlebar, focus rings and scrollbars match the
     /// palette rather than whatever macOS is set to.
@@ -54,13 +73,11 @@ final class ThemeManager: ObservableObject {
     /// Forcing it light against a dark menu bar drew a white block behind the icon.
     private func apply() {
         Self.activePalettes = theme.palettes
-        let background = NSColor.ow(theme.palettes.light.page, theme.palettes.dark.page)
-        for window in NSApp?.windows ?? [] where Self.isOwnWindow(window) {
-            window.appearance = windowAppearance
-            window.backgroundColor = background
-        }
+        // During `init` no window of ours exists yet, and `style` would re-enter `shared`.
+        guard isInitialised else { return }
+        for window in NSApp?.windows ?? [] where Self.isOwnWindow(window) { Self.style(window) }
         // The overlay's faceplate is a CALayer colour, which SwiftUI never re-evaluates.
-        if isInitialised { TranscriptionOverlay.shared.refreshTheme() }
+        TranscriptionOverlay.shared.refreshTheme()
     }
 
     /// Whether a window is one of ours to restyle. Excludes the status-item window and the

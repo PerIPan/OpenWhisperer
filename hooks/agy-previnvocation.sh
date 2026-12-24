@@ -21,7 +21,7 @@ INVOCATION_NUM=$(printf '%s' "$INPUT" | jq -r '.invocationNum // empty')
 [ "$INVOCATION_NUM" = "0" ] || { echo '{}'; exit 0; }
 
 MODE=$(resolve_mode)
-[ "$MODE" = "voice" ] && [ ! -f "$VOICE_TURN" ] && { echo '{}'; exit 0; }
+[ "$MODE" = "voice" ] && ! voice_turn_pending && { echo '{}'; exit 0; }
 
 TRANSCRIPT_PATH=$(printf '%s' "$INPUT" | jq -r '.transcriptPath // empty')
 PROMPT=""
@@ -36,14 +36,7 @@ fi
 
 IS_VOICE=$(match_and_claim_voice_turn "$PROMPT")
 
-SPEAK=0
-case "$MODE" in
-  always) SPEAK=1 ;;
-  needed) SPEAK=1 ;;   # candidate on every turn; build_nudge makes the model gate it
-  *)      [ "$IS_VOICE" -eq 1 ] && SPEAK=1 ;;
-esac
-replies_muted && SPEAK=0   # menubar mute wins over every Response mode
-[ "$SPEAK" -eq 1 ] || { echo '{}'; exit 0; }
+reply_is_spoken "$MODE" "$IS_VOICE" || { echo '{}'; exit 0; }
 
 NUDGE=$(build_nudge "$IS_VOICE")
 
