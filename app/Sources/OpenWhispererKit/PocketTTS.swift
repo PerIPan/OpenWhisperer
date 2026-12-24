@@ -289,12 +289,26 @@ public enum PocketTTS {
     /// the real path, and `/var` → `/private/var` style links would otherwise slip past it.
     public static func arguments(program: String, config: String, voice: String,
                                  pocketFolder: String, app: String, home: String) -> [String] {
+        sandboxed(program: program, pocketFolder: pocketFolder, app: app, home: home) + [
+            "generate", "-q", "--quantize", "--config", config, "--voice", voice,
+            "--text", "-", "--output-path", "-",
+        ]
+    }
+
+    /// argv for the first start of a program file: it prints its version and ends. macOS checks a
+    /// program the first time it runs, and a line's own limit has no room for that. Measured on
+    /// 24 Dec 2026 on five fresh copies: 0.4 to 0.8 s for a first line, 0.2 to 0.4 s after this.
+    public static func firstStartArguments(program: String, pocketFolder: String, app: String, home: String) -> [String] {
+        sandboxed(program: program, pocketFolder: pocketFolder, app: app, home: home) + ["--version"]
+    }
+    /// The longest that start may take. Past it the program is stopped, and the voice is tried anyway.
+    public static let firstStartSeconds: TimeInterval = 15
+
+    private static func sandboxed(program: String, pocketFolder: String, app: String, home: String) -> [String] {
         [
             sandboxExec, "-p", sandboxProfile,
             "-D", "HOME_DIR=\(home)", "-D", "POCKET=\(pocketFolder)", "-D", "APP=\(app)",
-            "-D", "PROGRAM_FILE=\(program)",
-            program, "generate", "-q", "--quantize", "--config", config, "--voice", voice,
-            "--text", "-", "--output-path", "-",
+            "-D", "PROGRAM_FILE=\(program)", program,
         ]
     }
 

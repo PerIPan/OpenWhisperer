@@ -8,9 +8,11 @@ struct AdvancedTab: View {
     @EnvironmentObject var serverManager: ServerManager
     @EnvironmentObject var dictationManager: DictationManager
 
-    @State private var serverReachable = false
+    /// Whether the port answered, or nil until it has. Asked only while the server runs.
+    @State private var serverReachable: Bool?
     @State private var showStoppedBanner = false
-    @State private var deletedModelsBanner = false
+    /// What to say after "Delete models"; nil when there is nothing to say.
+    @State private var deletedModelsBanner: String?
     @State private var diagnosticsCopied = false
     /// Bytes the removed Kokoro and Supertonic-3 engines (3 Nov 2026) still take on disk; their
     /// row shows only while this is above zero. Measured off the main thread on appear.
@@ -22,7 +24,7 @@ struct AdvancedTab: View {
             OWCard {
                 VStack(alignment: .leading, spacing: 8) {
                     OWCardHeader(title: "Models", icon: "cpu",
-                                 help: "The on-device speech models. They re-download automatically after deletion.")
+                                 help: "The on-device speech models. After a deletion the selected voice downloads again at once, and Whisper the next time Open Whisperer starts.")
 
                     VStack(spacing: 0) {
                         ModernStatusRow(
@@ -31,8 +33,16 @@ struct AdvancedTab: View {
                                 ? SpeechTranscriber.activeChoice.displayName
                                 : (dictationManager.sttStatus ?? "Loading…"),
                             port: "local",
-                            status: dictationManager.sttModelReady ? .running : .starting
+                            status: dictationManager.sttFailed ? .error
+                                : (dictationManager.sttModelReady ? .running : .starting)
                         )
+                        if dictationManager.sttFailed {
+                            Button(action: { dictationManager.retrySTT() }) {
+                                Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(OWRowButtonStyle(tinted: true))
+                            .padding(.bottom, 6)
+                        }
                         OWInternalDivider()
                         ModernStatusRow(
                             label: "Spoken replies",
@@ -60,7 +70,7 @@ struct AdvancedTab: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    // Destructive: must not look identical to "Server Log".
+                    // Destructive: must not look identical to "Events Log".
                     Button(action: deleteModels) {
                         Label("Delete downloaded models…", systemImage: "trash")
                             .frame(maxWidth: .infinity)
@@ -68,10 +78,10 @@ struct AdvancedTab: View {
                     }
                     .buttonStyle(OWRowButtonStyle())
 
-                    if deletedModelsBanner {
-                        Text("Models deleted — they'll re-download on next use")
+                    if let deletedModelsBanner {
+                        Text(deletedModelsBanner)
                             .font(OWFont.body(11))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(OWColor.inkSoft)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .transition(.opacity)
                     }
@@ -96,7 +106,7 @@ struct AdvancedTab: View {
                     if oldVoiceFilesRemovedBanner {
                         Text("Old voice files removed")
                             .font(OWFont.body(11))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(OWColor.inkSoft)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .transition(.opacity)
                     }
@@ -108,9 +118,9 @@ struct AdvancedTab: View {
                     OWCardHeader(title: "Server", icon: "server.rack",
                                  help: "The loopback text-to-speech server (localhost only). Dictation runs separately from this.")
 
-                    let serverStopped = serverManager.status == .stopped
+                    let portIsEditable = serverManager.status.portIsEditable
                     HStack(spacing: 6) {
-                        if serverStopped || serverManager.status == .error {
+                        if portIsEditable {
                             Button(action: { serverManager.startAll() }) {
                                 Label("Start Server", systemImage: "play.fill").frame(maxWidth: .infinity)
                             }
@@ -125,29 +135,27 @@ struct AdvancedTab: View {
                             }
                             .buttonStyle(OWRowButtonStyle())
                         }
-                        PortField(label: "", port: $serverManager.port, disabled: !serverStopped)
+                        PortField(label: "", port: $serverManager.port, disabled: !portIsEditable)
                     }
 
                     if showStoppedBanner {
                         Text("Server stopped")
                             .font(OWFont.body(11))
-                            .foregroundColor(.secondary)
+                            .foregroundColor(OWColor.inkSoft)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .transition(.opacity)
                     }
 
-                    // Tri-state: a stopped server is off on purpose, not an error.
-                    if serverManager.status == .stopped {
-                        ModernDiagnosticRow(label: "Stopped", ok: false, notInstalled: true)
-                    } else {
-                        ModernDiagnosticRow(label: "Reachable on :\(serverManager.port)",
-                                            ok: serverReachable)
-                    }
+                    OWStatusLine(line: serverManager.status.line(
+                        port: serverManager.port, reachable: serverReachable, failure: serverManager.lastError))
 
                     if serverManager.status != .stopped {
-                        Text("Stop the server to change the port. Connected agents follow it when the server starts again.")
+                        Text(serverManager.status == .error
+                             ? "Spoken replies are off until the server runs. Enter another port and click Start Server. Connected agents follow it."
+                             : "Stop the server to change the port. Connected agents follow it when the server starts again.")
                             .font(OWFont.caption())
                             .foregroundColor(OWColor.inkFaint)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
@@ -155,14 +163,9 @@ struct AdvancedTab: View {
             OWCard {
                 VStack(alignment: .leading, spacing: 8) {
                     OWCardHeader(title: "Diagnostics", icon: "stethoscope",
-                                 help: "Logs and a support-ready report you can paste into an issue.")
+                                 help: "The events log, and a report you can paste into an issue.")
 
                     HStack(spacing: 6) {
-                        Button(action: { ConfigManager.showLog(name: "Server", url: Paths.serverLog) }) {
-                            Label("Server Log", systemImage: "doc.text").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(OWRowButtonStyle())
-
                         Button(action: {
                             ConfigManager.showLog(
                                 name: "Events",
@@ -187,8 +190,7 @@ struct AdvancedTab: View {
                 }
             }
         }
-        // A real loopback probe (not just the manager's status flag) — the server can be
-        // "running" but unreachable if the port is taken or it failed to bind.
+        // A real loopback probe, not just the manager's status flag.
         .onAppear {
             probeServer()
             measureOldVoiceFiles()
@@ -239,13 +241,14 @@ struct AdvancedTab: View {
 
     /// "Pocket TTS, English", and the model's state while it isn't ready.
     private var spokenRepliesSubtitle: String {
+        if serverManager.status == .error { return serverManager.lastError }
         let state = serverManager.voiceState()
         return state.isReady ? serverManager.ttsModel : serverManager.voiceStatusLine()
     }
 
     /// The server's own status, except that a running server whose voice model isn't ready yet
     /// (or failed) doesn't show as running: no reply is spoken until it is.
-    private var spokenRepliesStatus: ServerManager.ServerStatus {
+    private var spokenRepliesStatus: VoiceServerStatus {
         guard serverManager.status == .running else { return serverManager.status }
         let state = serverManager.voiceState()
         if state.isProblem { return .error }
@@ -269,6 +272,8 @@ struct AdvancedTab: View {
     }
 
     private func probeServer() {
+        serverReachable = nil
+        guard serverManager.status == .running else { return }
         ConfigManager.testTTS(port: serverManager.port) { ok in
             DispatchQueue.main.async { serverReachable = ok }
         }
@@ -291,12 +296,16 @@ struct AdvancedTab: View {
             alert.buttons[1].keyEquivalent = "\r"
         }
         NSApp.activate(ignoringOtherApps: true)
-        if total > 0, alert.runModal() == .alertFirstButtonReturn {
-            serverManager.stopAll()
-            ModelStorage.deleteAll()
+        let choice = alert.runModal()   // shown in both cases: "nothing to delete" is an answer too
+        guard total > 0, choice == .alertFirstButtonReturn else { return }
+        Task { @MainActor in
+            let serverIsBack = await serverManager.deleteModels()
             oldVoiceFilesBytes = ModelStorage.removedEnginesSize()
-            deletedModelsBanner = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { deletedModelsBanner = false }
+            deletedModelsBanner = serverIsBack
+                ? "Models deleted. The selected voice is downloading again."
+                : "Models deleted. The selected voice downloads again when the server starts."
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            deletedModelsBanner = nil
         }
     }
 }

@@ -37,9 +37,6 @@ extension Color {
 
 // MARK: - Design tokens
 
-// Warm "Open Whisperer" palette (openwhisperer.com). Tokens are light/dark dynamic —
-// via the `Color.ow(light, dark)` helper above. Used by the branded menubar popover
-// (the tabbed Settings window) and the transcription overlay.
 /// Live colour tokens for the selected theme.
 ///
 /// Every token is a computed `var`, not a `let`: the palette changes at runtime when the user
@@ -56,15 +53,12 @@ enum OWColor {
     // Surfaces
     static var page: Color { token(\.page) }
     static var surface: Color { token(\.surface) }
-    static var cardBackground: Color { surface }              // legacy alias (OWCard)
     // Lines
     static var line: Color { token(\.line) }
-    static var divider: Color { line }                        // legacy alias
     // Text ramp
     static var ink: Color { token(\.ink) }
     static var inkSoft: Color { token(\.inkSoft) }
     static var inkFaint: Color { token(\.inkFaint) }
-    static var muted: Color { inkSoft }                       // legacy alias
     // Accent
     static var accent: Color { token(\.accent) }
     static var accentDeep: Color { token(\.accentDeep) }
@@ -75,7 +69,6 @@ enum OWColor {
     static var pickerBg: Color { token(\.pickerBg) }
     static var pickerBorder: Color { token(\.pickerBorder) }
     static var checkboxBorder: Color { token(\.checkboxBorder) }
-    static var pillBackground: Color { pillFill }             // legacy alias
     // Status semantics — warm equivalents of system red/amber/green so dots + badges don't
     // clash with the palette (the system colors are especially jarring in dark mode).
     static var recording: Color { token(\.recording) }
@@ -109,35 +102,6 @@ func registerBundledFonts() {
 }
 
 
-/// Tints the popover's window chrome to the warm cream/dark background so the branded
-/// MenuBarExtra(.window) has no default material edge. Restored 2026-07-19 with the popover UI.
-struct OWWindowBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async { Self.apply(to: view.window) }
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async { Self.apply(to: nsView.window) }
-    }
-
-    /// Solid, deliberately not glass. Translucency was tried on 2026-07-31 and reverted:
-    /// `NSVisualEffectView` needs `isOpaque = false` plus a clear background to blur what is
-    /// behind it, which also removes the window's visible edge and its drag region, and leaves
-    /// the titlebar showing raw desktop because the effect view covers only the content area.
-    /// Doing it properly needs `.fullSizeContentView` and a manual titlebar inset — and the
-    /// menubar dropdown is a system-drawn `NSMenu` that could never be matched anyway.
-    private static func apply(to window: NSWindow?) {
-        guard let window else { return }
-        let palettes = ThemeManager.activePalettes
-        window.backgroundColor = .ow(palettes.light.page, palettes.dark.page)
-        // Also on creation, so a window opened *after* the theme was chosen matches it.
-        window.appearance = ThemeManager.shared.windowAppearance
-    }
-}
-
-
 // MARK: - Brand fonts
 
 enum OWFont {
@@ -165,9 +129,6 @@ enum OWFont {
     }
     static func serif(_ size: CGFloat = 15) -> Font {
         .custom("Fraunces SemiBold", size: scaled(size))
-    }
-    static func sectionLabel(_ size: CGFloat = 11) -> Font {
-        .custom("Outfit", size: scaled(size)).weight(.semibold)
     }
     static func body(_ size: CGFloat = 13) -> Font {
         .custom("Outfit", size: scaled(size))

@@ -29,12 +29,6 @@ actor SpeechTranscriber {
     /// WhisperKit variant id of the active checkpoint. Was a `static let` pinned to turbo.
     static var modelName: String { activeChoice.modelName }
 
-    /// Prompt-token budget for the vocabulary glossary. WhisperKit hard-trims
-    /// prompts to 111 tokens (maxTokenContext/2 - 1) with keep-LAST semantics;
-    /// capping at 96 keep-FIRST ourselves leaves slack for BPE boundary drift
-    /// between per-term and joined encodings.
-    private static let promptTokenBudget = 96
-
     /// Encode the user's vocabulary glossary (Paths.sttVocabulary) as prompt
     /// tokens, keeping leading terms within the budget. Every failure path
     /// (missing file, no tokenizer, empty list, zero fitting terms) degrades
@@ -55,9 +49,9 @@ actor SpeechTranscriber {
         let counts = terms.map { textTokens($0).count }
         let separatorCount = textTokens(", ").count
         let kept = VocabularyPrompt.fittingPrefixCount(
-            tokenCounts: counts, separatorCount: separatorCount, budget: promptTokenBudget)
+            tokenCounts: counts, separatorCount: separatorCount, budget: VocabularyPrompt.tokenBudget)
         guard kept > 0 else {
-            NSLog("SpeechTranscriber: vocabulary dropped entirely — first term alone exceeds the \(promptTokenBudget)-token budget")
+            NSLog("SpeechTranscriber: vocabulary dropped entirely — first term alone exceeds the \(VocabularyPrompt.tokenBudget)-token budget")
             return nil
         }
         if kept < terms.count {
@@ -107,13 +101,13 @@ actor SpeechTranscriber {
         downloadProgressHandler = handler
     }
 
-    /// True when a checkpoint is already downloaded on disk. The first load of each also pays a
-    /// one-time Neural-Engine compile (~2 min, measured). Used to choose the right "this is
-    /// taking a while because…" message, and to decide whether enabling translation needs to
-    /// ask the user for a download first. Sizes differ per checkpoint — see
+    /// True when a checkpoint is already downloaded on disk, whole. The first load of each also
+    /// pays a one-time compile (~2 min on the Neural Engine, measured). Used to choose the right
+    /// "this is taking a while because…" message, and to decide whether enabling translation
+    /// needs to ask the user for a download first. Sizes differ per checkpoint — see
     /// `STTModelChoice.approximateDownloadDescription`.
     static func isModelCached(_ choice: STTModelChoice) -> Bool {
-        FileManager.default.fileExists(atPath: cachedModelFolder(for: choice).path)
+        STTModelChoice.isDownloaded(in: cachedModelFolder(for: choice))
     }
 
     static var isModelCached: Bool { isModelCached(activeChoice) }
@@ -150,8 +144,7 @@ actor SpeechTranscriber {
             // Overtaken while waiting. Falling through here would drop the model another
             // caller just installed and start compiling a checkpoint the user has already
             // cancelled — leaving the flags reading "ready" while nothing is resident, and
-            // every dictation blocking behind a load nobody asked for until the 35 s
-            // watchdog kills it.
+            // every dictation blocking behind a load nobody asked for.
             if supersedable, let newest = newestSupersedableRequest, newest != want {
                 throw CancellationError()
             }
@@ -199,25 +192,42 @@ actor SpeechTranscriber {
         }
     }
 
+    /// Whether this Mac must run the checkpoint's audio encoder on the GPU
+    /// (`STTModelChoice.encoderNeedsGPU` says why).
+    private static func encoderNeedsGPU(_ choice: STTModelChoice) -> Bool {
+        var size = 0
+        sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0)
+        var chip = [CChar](repeating: 0, count: size + 1)
+        sysctlbyname("machdep.cpu.brand_string", &chip, &size, nil, 0)
+        return choice.encoderNeedsGPU(
+            chip: String(cString: chip),
+            macOS: ProcessInfo.processInfo.operatingSystemVersion.majorVersion)
+    }
+
     /// Loads WhisperKit, preferring the on-disk cache so a blocked/slow Hub or Xet CDN
-    /// can't break an already-downloaded model: when the model folder exists we load
+    /// can't break an already-downloaded model: when the model is on disk we load
     /// `download: false` with explicit `modelFolder`/`tokenizerFolder`, which avoids the
     /// network round-trip entirely. Falls back to a normal download when the model isn't
     /// cached yet (or the cache is incomplete/unloadable).
+    ///
+    /// Every config here must carry `computeOptions`: on an M6 WhisperKit's own default starts
+    /// a compile that fills the disk (`HookTests` holds it so).
     private static func loadWhisperKit(choice: STTModelChoice,
                                        progress: (@Sendable (Double) -> Void)? = nil) async throws -> WhisperKit {
         let modelName = choice.modelName
-        let cachedModelFolder = cachedModelFolder(for: choice)
-        if FileManager.default.fileExists(atPath: cachedModelFolder.path) {
+        let gpu = encoderNeedsGPU(choice)
+        let compute = ModelComputeOptions(audioEncoderCompute: gpu ? .cpuAndGPU : nil)
+        if isModelCached(choice) {
             do {
                 let config = WhisperKitConfig(
                     model: modelName,
                     downloadBase: hubBase,
-                    modelFolder: cachedModelFolder.path,
+                    modelFolder: cachedModelFolder(for: choice).path,
                     tokenizerFolder: hubBase.appendingPathComponent("models/openai/whisper-large-v3"),
+                    computeOptions: compute,
                     download: false
                 )
-                return try await WhisperKit(config)
+                return try await load(config, warmUp: gpu)
             } catch {
                 NSLog("SpeechTranscriber: offline load failed (\(error)); retrying with download")
             }
@@ -236,49 +246,111 @@ actor SpeechTranscriber {
                 NSLog("SpeechTranscriber: pre-download failed (\(error)); falling back to load-time download")
             }
         }
-        let config = WhisperKitConfig(model: modelName, downloadBase: hubBase)
-        return try await WhisperKit(config)
+        // `load: true`: without a model folder WhisperKit only downloads, and the first
+        // dictation would do the loading, on the watchdog's time.
+        let config = WhisperKitConfig(model: modelName, downloadBase: hubBase,
+                                      computeOptions: compute, load: true)
+        return try await load(config, warmUp: gpu)
+    }
+
+    /// `warmUp`: the encoder's first run on the GPU takes about 7 s longer (measured on an M6),
+    /// in every process. Spend it here, not on the first dictation.
+    private static func load(_ config: WhisperKitConfig, warmUp: Bool) async throws -> WhisperKit {
+        let wk = try await WhisperKit(config)
+        if warmUp {
+            let _: [TranscriptionResult]? = try? await wk.transcribe(
+                audioArray: [Float](repeating: 0, count: 16_000),
+                decodeOptions: DecodingOptions(language: "en", withoutTimestamps: true))
+        }
+        return wk
     }
 
     /// Transcribe 16 kHz mono normalized Float PCM ([-1, 1)). `language` nil/"auto"
-    /// means autodetect. Loads the model on first use if `prepare()` hasn't run yet.
+    /// means autodetect. Loads the model on first use if `prepare()` hasn't run yet, then calls
+    /// `modelReady` before decoding.
     ///
     /// `translate` switches the decoder to Whisper's translate task, which is
     /// X->English **only** — the model has no target-language parameter, so this is a
     /// flag rather than a picker. `language` keeps meaning the *source*.
-    func transcribe(samples: [Float], language: String?, translate: Bool = false) async throws -> String {
+    func transcribe(samples: [Float], language: String?, translate: Bool = false,
+                    modelReady: @Sendable () async -> Void = {}) async throws -> Transcript {
         // Route to the checkpoint that can actually do what was asked. `prepare` returns
         // immediately when that model is already loaded, and swaps when it isn't.
         let wk = try await prepare(STTModelChoice.forTranslate(translate))
-
-        // Pad very short audio with silence to ensure WhisperKit's feature extractor
-        // and decoding options can process it reliably (prevents empty transcripts).
-        var processedSamples = samples
-        let minSamples = 24000 // 1.5 seconds at 16kHz
-        if processedSamples.count < minSamples {
-            let paddingCount = minSamples - processedSamples.count
-            processedSamples.append(contentsOf: [Float](repeating: 0.0, count: paddingCount))
-        }
+        await modelReady()
 
         let lang = (language?.isEmpty == false && language != "auto") ? language : nil
+        let prompt = Self.glossaryPromptTokens(tokenizer: wk.tokenizer)
         // detectLanguage: WhisperKit's default (false while usePrefillPrompt is on)
         // prefills <|en|> for a nil language — "Auto-detect" would force English.
         // withoutTimestamps: dictation needs no timestamps. suppressBlank: matches
-        // the OpenAI reference decoder (WhisperKit defaults it off). .vad: better
-        // window seams on >30 s dictations; no effect on short clips.
-        let options = DecodingOptions(
+        // the OpenAI reference decoder (WhisperKit defaults it off).
+        var options = DecodingOptions(
             task: translate ? .translate : .transcribe,
             language: lang,
             detectLanguage: lang == nil,
             withoutTimestamps: true,
-            promptTokens: Self.glossaryPromptTokens(tokenizer: wk.tokenizer),
-            suppressBlank: true,
-            chunkingStrategy: .vad
+            promptTokens: prompt,
+            suppressBlank: true
         )
-        let results = try await wk.transcribe(audioArray: processedSamples, decodeOptions: options)
-        return results
-            .map(\.text)
-            .joined(separator: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let limit = SpeechChunks.maxSeconds(language: lang, hasGlossary: prompt != nil)
+        // A part that is only a pause becomes words too ("Υπότιτλοι AUTHORWAVE"), in mid-text.
+        var parts = SpeechChunks.ranges(of: samples, maxSeconds: limit).map { Array(samples[$0]) }
+            .filter(SpeechGate.hasSpeech)
+        // One language for the whole dictation: a part of a few seconds is easily taken for
+        // English ("Κάνε push το branch" came back as "Can it push the branch?").
+        if lang == nil, parts.count > 1,
+           let detected = try? await wk.detectLangauge(audioArray: Array(parts.joined().prefix(480_000))) {
+            options.language = detected.language
+            options.detectLanguage = false
+        }
+        var decoded = await Self.decode(parts, with: wk, options: options)
+        for index in parts.indices.reversed() where decoded[index].reachedLimit {
+            guard let halves = SpeechChunks.halves(of: parts[index]) else { continue }
+            let part = parts[index]
+            NSLog("SpeechTranscriber: \(part.count) samples reached the model's token limit; decoding them again in \(halves.count) parts")
+            let again = halves.map { Array(part[$0]) }
+            decoded.replaceSubrange(index...index, with: await Self.decode(again, with: wk, options: options))
+            parts.replaceSubrange(index...index, with: again)
+        }
+
+        let errors = decoded.compactMap(\.error)
+        if let first = errors.first {
+            NSLog("SpeechTranscriber: \(errors.count) of \(decoded.count) parts failed: \(first)")
+            if errors.count == decoded.count { throw first }
+        }
+        let cut = decoded.filter(\.reachedLimit).count
+        if cut > 0 {
+            NSLog("SpeechTranscriber: \(cut) of \(decoded.count) parts end at the model's token limit; text may be missing there")
+        }
+        return Transcript(pieces: decoded.map(\.text))
+    }
+
+    private struct DecodedPart {
+        /// Nil when the part failed.
+        var text: String?
+        var error: Error?
+        /// The model stopped for want of room, not at the end of the speech.
+        var reachedLimit = false
+    }
+
+    /// One result per part, in order; each part fits the model's window.
+    private static func decode(_ parts: [[Float]], with wk: WhisperKit,
+                               options: DecodingOptions) async -> [DecodedPart] {
+        let results = await wk.transcribeWithOptions(
+            audioArrays: parts, decodeOptionsArray: parts.map { _ in options })
+        return results.map { result in
+            switch result {
+            case .success(let windows):
+                let tokens = windows.flatMap(\.segments).map(\.tokens.count).max() ?? 0
+                return DecodedPart(
+                    text: windows.map(\.text).joined(separator: " "),
+                    reachedLimit: SpeechChunks.reachedLimit(
+                        tokens: tokens, promptTokens: options.promptTokens?.count ?? 0))
+            case .failure(let error):
+                return DecodedPart(error: error)
+            }
+        }
     }
 }

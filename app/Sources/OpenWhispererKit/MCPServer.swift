@@ -77,6 +77,14 @@ public struct MCPServer {
                     ],
                     "required": ["text"],
                 ],
+                // Codex asks for approval before a tool that says neither of these two.
+                "annotations": [
+                    "title": "Speak", "readOnlyHint": false, "destructiveHint": false,
+                    "idempotentHint": false, "openWorldHint": false,
+                ],
+                // Claude Code leaves MCP tools out of the model's context until it searches for
+                // them; the nudge asks for `speak` as the first action.
+                "_meta": ["anthropic/alwaysLoad": true],
             ]
             let listVoices: [String: Any] = [
                 "name": "list_voices",
@@ -84,7 +92,11 @@ public struct MCPServer {
                 "inputSchema": [
                     "type": "object",
                     "properties": [String: Any]()
-                ]
+                ],
+                "annotations": [
+                    "title": "List voices", "readOnlyHint": true, "destructiveHint": false,
+                    "idempotentHint": true, "openWorldHint": false,
+                ],
             ]
             return .json(Self.resultResponse(id: requestID, result: ["tools": [speak, listVoices]]))
 
@@ -112,7 +124,8 @@ public struct MCPServer {
             guard name == "speak" else {
                 return .json(Self.toolError(id: requestID, message: "Unknown tool: \(name)"))
             }
-            guard let text = args["text"] as? String, !text.isEmpty else {
+            guard let text = args["text"] as? String,
+                  !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return .json(Self.toolError(id: requestID, message: "Missing required argument: text"))
             }
             if isMuted {

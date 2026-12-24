@@ -6,22 +6,24 @@ import OpenWhispererKit
 /// are scheduled as they synthesize; queued buffers play back-to-back with no gap. macOS plays to
 /// the default output device, so no `AVAudioSession` is needed.
 ///
-/// Owned and serialized by `TTSPlaybackController` (an actor), so `schedule`/`stop` are never
-/// called concurrently. The `scheduleBuffer` completion handler runs on an AVAudioEngine thread
-/// and only touches `pending` under `lock`.
+/// Owned and serialized by `TTSPlaybackController` (an actor), so nothing here is called
+/// concurrently. The `scheduleBuffer` completion handler runs on an AVAudioEngine thread and must
+/// not call the engine or the player: `player.stop()` holds the engine's own lock while it waits
+/// for that handler. It only reports the clip, and the controller answers with `ended`.
 final class AudioPlaybackEngine {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private let format: AVAudioFormat
-    private let lock = NSLock()
-    private var pending = 0
+    private var ledger = PlaybackLedger<AVAudioPCMBuffer>()
+    /// The output changed and `restart()` has not run yet: clips wait in the ledger.
+    private var interrupted = false
     private var configChangeObserver: NSObjectProtocol?
 
-    /// Invoked when the last queued buffer finishes playing (queue drained).
-    var onDrained: (@Sendable () -> Void)?
-    /// Invoked when the engine fails to start (e.g. the output device disappeared), so the
-    /// controller can clear the "Speaking…" lock instead of hanging.
-    var onPlaybackError: (@Sendable () -> Void)?
+    /// Invoked when a clip is over, with its id: heard to its end, or thrown away.
+    var onClipEnded: (@Sendable (Int) -> Void)?
+    /// Invoked when the audio output changed (device switch, sample rate, sleep and wake) or can't
+    /// be opened: the engine has stopped. The controller answers with `interrupt()`, then `restart()`.
+    var onOutputChanged: (@Sendable () -> Void)?
 
     /// The rate this engine's graph is wired at. Everything scheduled must already be at this
     /// rate — `schedule` takes no per-item rate — so `TTSEngines` resamples against this same
@@ -40,9 +42,7 @@ final class AudioPlaybackEngine {
         // Output-band tap for the overlay's "Speaking…" spectrum display. Installed once
         // here (not per-utterance) so it lives for the engine's whole lifetime. Runs on
         // an AVAudioEngine render thread; PlaybackLevelMeter.push hops to the main queue.
-        // The gate matters most here: a normal drain never stops this engine (only barge-in
-        // and a configuration change do), so after the first spoken reply it keeps running
-        // and keeps delivering silent buffers to this tap. See `SpectrumGate`.
+        // `SpectrumGate` skips it while no analyzer style is on screen.
         engine.mainMixerNode.installTap(onBus: 0, bufferSize: 2_048, format: nil) { buffer, _ in
             guard SpectrumGate.isEnabled else { return }
             PlaybackLevelMeter.shared.push(bands: Self.spectrumBands(buffer: buffer))
@@ -51,13 +51,13 @@ final class AudioPlaybackEngine {
         // The system posts this when the audio configuration changes (sleep/wake,
         // output-device switch, sample-rate change): the engine stops and any
         // scheduled buffers' completions are silently lost. Without this handler,
-        // `pending` never returns to zero, the drain never fires, and the controller
+        // the ledger never empties, the drain never fires, and the controller
         // wedges every future utterance behind a lock that never clears (observed
-        // 2026-07-17 after an overnight sleep). Reset and report so it recovers.
+        // 2026-07-17 after an overnight sleep). Report it so the controller recovers.
         configChangeObserver = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
         ) { [weak self] _ in
-            self?.handleConfigurationChange()
+            self?.onOutputChanged?()
         }
     }
 
@@ -67,17 +67,26 @@ final class AudioPlaybackEngine {
         }
     }
 
-    /// Treat a configuration change like an interruption: drop the dead buffers'
-    /// accounting, stop the graph so the next schedule starts fresh against the
-    /// new device, and signal the controller if an utterance was in flight.
-    private func handleConfigurationChange() {
-        lock.lock()
-        let hadPending = pending > 0
-        pending = 0
-        lock.unlock()
+    /// The output changed: stop the graph and keep every clip not heard to its end.
+    func interrupt() {
+        interrupted = true
+        ledger.interrupted()
         player.stop()
         engine.stop()
-        if hadPending { onPlaybackError?() }
+    }
+
+    /// Start on the new output and play what `interrupt()` kept, the clip that was cut from its
+    /// start. Throws while the new device is not ready; the clips stay for the next try.
+    func restart() throws {
+        try engine.start()
+        interrupted = false
+        for entry in ledger.replay() { hand(entry) }
+    }
+
+    /// Open the output device before there is something to play, so that it is awake for the
+    /// first sound. A failure is reported by the `schedule` that follows.
+    func wake() {
+        if !interrupted, !engine.isRunning { try? engine.start() }
     }
 
     /// Reduce `buffer`'s channel-0 samples to `SpectrumBands.bandCount` normalized band
@@ -93,9 +102,20 @@ final class AudioPlaybackEngine {
     }
 
     /// True when nothing is queued or playing.
-    var isIdle: Bool {
-        lock.lock(); defer { lock.unlock() }
-        return pending == 0
+    var isIdle: Bool { ledger.isEmpty }
+
+    /// The output keeps changing and nothing gets played (`PlaybackLedger.isStuck`).
+    var isStuck: Bool { ledger.isStuck }
+
+    /// Length of everything scheduled and not heard to its end.
+    var unplayedSeconds: TimeInterval {
+        ledger.entries.reduce(0) { $0 + Double($1.clip.frameLength) } / format.sampleRate
+    }
+
+    /// Count a clip `onClipEnded` reported; true when it was the last one. A stopped engine
+    /// reports clips it never played, before the output change is announced: those stay.
+    func ended(_ id: Int) -> Bool {
+        engine.isRunning && ledger.played(id)
     }
 
     /// Schedule one chunk of 24 kHz mono samples for gapless playback, applying `volume` gain.
@@ -104,28 +124,44 @@ final class AudioPlaybackEngine {
         guard !samples.isEmpty,
               let buffer = Self.makeBuffer(samples, format: format, volume: volume) else { return }
 
-        do {
-            if !engine.isRunning { try engine.start() }
-        } catch {
-            NSLog("AudioPlaybackEngine: engine.start failed: \(error)")
-            onPlaybackError?()
-            return
+        if !interrupted, !engine.isRunning {
+            var started = false
+            // Stopped with clips left: the output changed and the news is still on its way. Starting
+            // it here would count the clips it threw away as heard.
+            if ledger.isEmpty {
+                do {
+                    try engine.start()
+                    started = true
+                } catch {
+                    NSLog("AudioPlaybackEngine: engine.start failed: \(error)")
+                }
+            }
+            if !started {
+                interrupt()
+                onOutputChanged?()
+            }
         }
 
-        lock.lock(); pending += 1; lock.unlock()
-        player.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
-            guard let self else { return }
-            self.lock.lock(); self.pending -= 1; let drained = self.pending == 0; self.lock.unlock()
-            if drained { self.onDrained?() }
-        }
-        if !player.isPlaying { player.play() }
+        let entry = ledger.add(buffer)
+        if !interrupted { hand(entry) }
     }
 
-    /// Stop playback immediately and discard everything queued (barge-in / supersede).
+    private func hand(_ entry: PlaybackLedger<AVAudioPCMBuffer>.Entry) {
+        player.scheduleBuffer(entry.clip, completionCallbackType: .dataPlayedBack) { [onClipEnded, id = entry.id] _ in
+            onClipEnded?(id)
+        }
+        // `play()` raises an exception on a stopped engine: one the output stopped just now is
+        // restarted by `restart()`.
+        if !player.isPlaying, engine.isRunning { player.play() }
+    }
+
+    /// Stop playback immediately and discard everything queued (barge-in / supersede). The next
+    /// `schedule` starts the engine again.
     func stop() {
+        ledger.removeAll()
+        interrupted = false
         player.stop()
         engine.stop()
-        lock.lock(); pending = 0; lock.unlock()
     }
 
     /// Build a mono float buffer from `samples`, applying `volume` gain clamped to [-1, 1].

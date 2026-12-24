@@ -33,7 +33,7 @@ struct FirstRunView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Divider().overlay(OWColor.divider)
+            Divider().overlay(OWColor.line)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -53,9 +53,9 @@ struct FirstRunView: View {
             }
             .frame(height: 330)
 
-            Divider().overlay(OWColor.divider)
+            Divider().overlay(OWColor.line)
             downloadStrip
-            Divider().overlay(OWColor.divider)
+            Divider().overlay(OWColor.line)
             footer
         }
         .frame(width: 520)
@@ -106,55 +106,60 @@ struct FirstRunView: View {
         }
     }
 
-    /// The one piece of state that spans every pane. STT reports real percentages
-    /// (`DictationManager` threads WhisperKit's `progressCallback` through), so show them.
-    /// TTS has no progress instrumentation, so it gets honest indeterminate copy rather
-    /// than a bar that would be making its number up.
+    /// The one piece of state that spans every pane: both models' progress, what went wrong with
+    /// a Try Again, and "ready" only once dictation and spoken replies both work (`SetupModels`).
     private var downloadStrip: some View {
-        HStack(spacing: 8) {
-            switch downloadState {
-            case .failed(let message):
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 10)).foregroundColor(OWColor.danger)
-                Text(message).font(OWFont.caption(11)).foregroundColor(OWColor.ink)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            case .working(let message):
-                ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 14, height: 14)
-                Text(message).font(OWFont.caption(11)).foregroundColor(OWColor.inkSoft)
-                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            case .ready:
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 10)).foregroundColor(OWColor.live)
-                Text("Speech and voice models ready.")
-                    .font(OWFont.caption(11)).foregroundColor(OWColor.inkSoft)
+        let models = SetupModels(
+            speechFailed: dictationManager.sttFailed,
+            speechReady: dictationManager.sttModelReady,
+            speechLine: dictationManager.sttStatus,
+            server: serverManager.status,
+            serverFailure: serverManager.lastError,
+            voice: serverManager.voiceState(),
+            voiceLine: serverManager.voiceStatusLine())
+        return VStack(alignment: .leading, spacing: 6) {
+            // By position, not by text: the text carries a percentage, and a new identity on
+            // every step would restart the spinner.
+            ForEach(Array(models.problems.enumerated()), id: \.offset) { _, problem in
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 10)).foregroundColor(OWColor.danger)
+                        .frame(width: 14)
+                    Text(problem.text).font(OWFont.caption(11)).foregroundColor(OWColor.ink)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Try Again") { retry(problem.retry) }
+                        .buttonStyle(OWRowButtonStyle())
+                }
             }
-            Spacer(minLength: 0)
+            ForEach(Array(models.working.enumerated()), id: \.offset) { _, line in
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 14, height: 14)
+                    Text(line).font(OWFont.caption(11)).foregroundColor(OWColor.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if models.isReady {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 10)).foregroundColor(OWColor.live)
+                        .frame(width: 14)
+                    Text("Speech and voice models ready.")
+                        .font(OWFont.caption(11)).foregroundColor(OWColor.inkSoft)
+                }
+            }
         }
-        .frame(minHeight: 30)
+        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
     }
 
-    private enum DownloadState {
-        case working(String)
-        case failed(String)
-        case ready
-    }
-
-    private var downloadState: DownloadState {
-        if dictationManager.sttFailed {
-            return .failed(dictationManager.sttStatus ?? "Speech model failed to load.")
+    private func retry(_ what: SetupModels.Retry) {
+        switch what {
+        case .speechModel: dictationManager.retrySTT()
+        case .voiceServer: serverManager.startAll()
+        case .voiceModel: serverManager.retryVoice()
         }
-        if !dictationManager.sttModelReady {
-            // `sttStatus` carries "Downloading… 42% of ~1.5 GB (one-time)" and, after that,
-            // "Download done — compiling for the Neural Engine…". The compile is a long
-            // silent pause; without that second line it reads as a hang.
-            return .working(dictationManager.sttStatus ?? "Preparing the speech model…")
-        }
-        if serverManager.status == .starting {
-            return .working("Preparing the voice…")
-        }
-        return .ready
     }
 
     private var footer: some View {

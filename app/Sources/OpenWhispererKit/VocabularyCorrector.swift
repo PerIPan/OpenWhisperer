@@ -35,7 +35,12 @@ public enum VocabularyCorrector {
     /// word n-grams: windows of the term's own word count N (recase + fuzzy)
     /// and N+1 (fuzzy only — absorbs splits like "code x" -> "Codex"). A
     /// replacement consumes its window; consumed words can't match again.
-    public static func apply(_ text: String, glossary: [String]) -> String {
+    ///
+    /// `isRealWord` says whether a word, as it was transcribed, is in the dictionary. Without
+    /// it "the cloud is down" became "the Claude is down": two edits are nothing between short
+    /// words. It is asked only about words that are close enough to be replaced.
+    public static func apply(_ text: String, glossary: [String],
+                             isRealWord: (String) -> Bool = { _ in false }) -> String {
         guard !text.isEmpty, !glossary.isEmpty else { return text }
 
         var tokens = tokenize(text)
@@ -69,6 +74,13 @@ public enum VocabularyCorrector {
         func originalText(at start: Int, size: Int) -> String {
             tokens[wordPositions[start]...wordPositions[start + size - 1]]
                 .map(\.text).joined()
+        }
+
+        /// Whether the words are ordinary ones that a one-word term must not replace. In a
+        /// window of two, a stray space is still forgiven ("code x"), "dock a" is not Docker.
+        func areOrdinaryWords(at start: Int, size: Int, distance: Int) -> Bool {
+            if size > 1, distance <= 1 { return false }
+            return (start..<(start + size)).allSatisfy { isRealWord(tokens[wordPositions[$0]].text) }
         }
 
         /// Replace the window with `term`: the first word token carries the term;
@@ -133,10 +145,15 @@ public enum VocabularyCorrector {
                     guard let cand = candidate(at: start, size: size),
                           cand != target,
                           !allTermsLowered.contains(cand),  // never fuzzy-capture another term
-                          !isPureExtension(of: cand, target: collapsedTarget),
-                          levenshtein(collapseRepeats(cand), collapsedTarget, limit: threshold)
-                              <= threshold
+                          !isPureExtension(of: cand, target: collapsedTarget)
                     else {
+                        start += 1
+                        continue
+                    }
+                    let distance = levenshtein(collapseRepeats(cand), collapsedTarget, limit: threshold)
+                    // A term of several words is evidence enough by itself ("cloud code").
+                    if distance > threshold
+                        || n == 1 && areOrdinaryWords(at: start, size: size, distance: distance) {
                         start += 1
                         continue
                     }

@@ -81,7 +81,7 @@ func agyPreInvocationFailures() -> [String] {
     }
 
     // 5a) needed mode → agy is a candidate on every turn too, and gets the same conditional
-    //     gate the other platforms get. Guards the `needed) SPEAK=1` branch in the hook.
+    //     gate the other platforms get.
     do {
         let s = newSandbox()
         s.writeResponseMode("needed")
@@ -92,6 +92,15 @@ func agyPreInvocationFailures() -> [String] {
             fail("neededMode: missing conditional gate: \(msg?.debugDescription ?? "nil")")
         }
         if msg?.contains("do NOT call the tool at all") != true { fail("neededMode: missing silence branch") }
+    }
+
+    // 5b) the app is not running → {}, as in voice-context.sh.
+    do {
+        let s = newSandbox()
+        s.writeResponseMode("always"); s.stopServer()
+        let transcript = s.writeAgyTranscript(["just a typed-style request"])
+        let r = Hook.run("agy-previnvocation.sh", stdin: input(invocationNum: 0, transcriptPath: transcript.path), sandbox: s)
+        if !isEmptyObject(r.stdout) { fail("serverDown: expected {}, got \(r.stdout.debugDescription)") }
     }
 
     // 6) style/voice/persona pass-through: proves voice-shared.sh wiring, not just the base nudge.

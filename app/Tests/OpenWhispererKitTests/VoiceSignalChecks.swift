@@ -1,4 +1,39 @@
+import Foundation
 import OpenWhispererKit
+
+/// Checks for `VoiceTurns`: each dictation waits on its own, and nothing waits for ever.
+func voiceTurnsFailures() -> [String] {
+    var failures: [String] = []
+    func expect(_ cond: Bool, _ name: String) { if !cond { failures.append("VoiceTurns.\(name)") } }
+    withTemporaryFolder { folder in
+        let turns = VoiceTurns(folder: folder.appendingPathComponent("voice_turns"))
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        func names() -> Set<String> { Set((try? FileManager.default.contentsOfDirectory(atPath: turns.folder.path)) ?? []) }
+
+        let first = try turns.record(" fix the login bug\n", now: now)
+        let second = try turns.record("and add a test", now: now.addingTimeInterval(20))
+        expect(first == VoiceSignal.canonicalHash("fix the login bug") && names() == [first, second], "secondDictationKeepsTheFirst")
+        expect(fileMode(turns.folder) == 0o700, "folderIsPrivate")
+        let body = try String(contentsOf: turns.folder.appendingPathComponent(first), encoding: .utf8)
+        expect(body == VoiceSignal.signalContents(hash: first, timestamp: 1_700_000_000), "fileBody")
+
+        expect(turns.isWaiting(anyOf: [first], within: 90, now: now.addingTimeInterval(90)), "waitingWhileFresh")
+        expect(!turns.isWaiting(anyOf: [first], within: 90, now: now.addingTimeInterval(91)), "notWaitingWhenOld")
+        expect(!turns.isWaiting(anyOf: [], within: 90, now: now), "notWaitingForOthers")
+
+        turns.remove("and add a test")
+        expect(names() == [first], "removeForgetsOnlyThatOne")
+        turns.sweep(now: now.addingTimeInterval(900))
+        expect(names() == [first], "sweepKeepsWhatCanStillBeClaimed")
+        try Data("x".utf8).write(to: turns.folder.appendingPathComponent("stray"))
+        turns.sweep(now: now.addingTimeInterval(901))
+        expect(names().isEmpty, "sweepRemovesTheRest")
+        try turns.record("later", now: now.addingTimeInterval(3600))
+        turns.sweep(now: now)
+        expect(names().isEmpty, "sweepRemovesAFutureTime")
+    }
+    return failures
+}
 
 /// Checks for `VoiceSignal`. Parity-critical: these hashes MUST equal what
 /// `shasum -a 256` produces for the same trimmed bytes (see the former tests/test_voice_context.py).

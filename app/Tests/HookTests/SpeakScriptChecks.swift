@@ -57,6 +57,18 @@ func speakScriptFailures() -> [String] {
         if !env.tmpLeft().isEmpty { failures.append("speak.sh [\(c.label)]: left \(env.tmpLeft()) in TMPDIR") }
     }
 
+    // The stored port, and 8000 for anything the app could not have stored.
+    let support = env.root.appendingPathComponent("Library/Application Support/OpenWhisperer")
+    try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+    for (stored, want) in [("9123\n", 9123), ("80", 8000), ("70000", 8000), ("123456", 8000), ("80a0", 8000)] {
+        try? stored.write(to: support.appendingPathComponent("tts_port"), atomically: true, encoding: .utf8)
+        env.reset()
+        _ = env.run(script, curl: "ok")
+        if !env.curlLog().contains("http://localhost:\(want)/v1/audio/speech") {
+            failures.append("speak.sh [tts_port \(stored.debugDescription)]: expected port \(want), curl got \(env.curlLog().debugDescription)")
+        }
+    }
+
     // No jq on PATH: the app's bundled one (Resources/jq, next to scripts/) is used; without it,
     // exit 1 and say so. Skipped when this Mac has no jq to stand in for the bundled one.
     if let jq = SpeakEnv.which("jq") {

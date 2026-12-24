@@ -2,10 +2,10 @@ import Foundation
 import OpenWhispererKit
 
 /// Shared harness for the bash-hook integration tests. Each test runs a hook script in an
-/// isolated temp `HOME` (so `$HOME/Library/Application Support/OpenWhisperer` is a sandbox) with
-/// an optional stubbed `curl` on `PATH`, then asserts on exit code, stdout, marker files, and the
-/// recorded curl calls. This is the Swift port of the deleted pytest suite (subprocess + HOME
-/// override), kept dependency-free so it builds under Command Line Tools.
+/// isolated temp `HOME` (so `$HOME/Library/Application Support/OpenWhisperer` is a sandbox), then
+/// asserts on exit code, stdout and the files left there. This is the Swift port of the deleted
+/// pytest suite (subprocess + HOME override), kept dependency-free so it builds under Command
+/// Line Tools.
 enum Hook {
     /// Repo root, derived from this file's compile-time path: app/Tests/HookTests/ → repo.
     static let repoRoot: URL = URL(fileURLWithPath: #filePath)
@@ -20,43 +20,39 @@ enum Hook {
         let stdout: String
     }
 
-    /// A throwaway sandbox: a temp HOME with the App Support dir, a stub-bin dir, and a curl log.
+    /// A throwaway sandbox: a temp HOME with the App Support dir. Its `tts_port` names a port of
+    /// the tests' own where something answers, so no test reaches an app on this Mac.
     final class Sandbox {
         let home: URL
         let appSupport: URL
-        let curlLog: URL
-        private let binDir: URL
         private let fm = FileManager.default
+        private var voiceTurns: VoiceTurns { VoiceTurns(folder: appSupport.appendingPathComponent("voice_turns")) }
 
         init() {
             let base = fm.temporaryDirectory.appendingPathComponent("owhook-\(UUID().uuidString)")
             home = base
             appSupport = base.appendingPathComponent("Library/Application Support/OpenWhisperer")
-            binDir = base.appendingPathComponent("bin")
-            curlLog = base.appendingPathComponent("curl_calls.log")
             try? fm.createDirectory(at: appSupport, withIntermediateDirectories: true)
-            try? fm.createDirectory(at: binDir, withIntermediateDirectories: true)
+            writePort(TestPort.answering)
         }
 
-        /// `PATH` with the stub-bin dir first, so a stubbed `curl` shadows the real one.
-        var path: String { "\(binDir.path):/usr/bin:/bin:/usr/local/bin" }
-
-        /// Install a fake `curl` that appends its arguments to `curlLog` and exits 0 — lets a test
-        /// assert what the hook would have POSTed without touching the network.
-        func installCurlStub() {
-            let stub = binDir.appendingPathComponent("curl")
-            let script = "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"\(curlLog.path)\"\nexit 0\n"
-            try? script.write(to: stub, atomically: true, encoding: .utf8)
-            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: stub.path)
+        func writePort(_ port: Int) {
+            try? String(port).write(to: appSupport.appendingPathComponent("tts_port"), atomically: true, encoding: .utf8)
         }
 
-        /// Write the `voice_turn` signal the UserPromptSubmit hook matches against. The hash is
-        /// computed with `VoiceSignal.canonicalHash`, which proves Swift/bash hashing parity.
+        /// The app is not running: nothing answers on the stored port.
+        func stopServer() { writePort(TestPort.closed()) }
+
+        /// Record a dictation the way the app does (`VoiceTurns`), which proves Swift/bash parity
+        /// for the hash, the file's name and its place.
         func writeVoiceTurn(forPrompt prompt: String, timestamp: Int? = nil) {
-            let ts = timestamp ?? Int(Date().timeIntervalSince1970)
-            let body = VoiceSignal.signalContents(hash: VoiceSignal.canonicalHash(prompt), timestamp: ts)
-            try? body.write(to: appSupport.appendingPathComponent("voice_turn"),
-                            atomically: true, encoding: .utf8)
+            _ = try? voiceTurns.record(prompt, now: timestamp.map { Date(timeIntervalSince1970: TimeInterval($0)) } ?? Date())
+        }
+
+        /// The single file 2.1.1 and earlier wrote.
+        func writeOldVoiceTurn(forPrompt prompt: String, timestamp: Int = Int(Date().timeIntervalSince1970)) {
+            let body = VoiceSignal.signalContents(hash: VoiceSignal.canonicalHash(prompt), timestamp: timestamp)
+            try? body.write(to: appSupport.appendingPathComponent("voice_turn"), atomically: true, encoding: .utf8)
         }
 
         func writeTtsStyle(_ style: String) {
@@ -114,37 +110,15 @@ enum Hook {
             return path
         }
 
-        /// Create a `speak_pending/<sanitized session id>` marker the Stop hook gate looks for.
-        func writeMarker(session: String) {
-            let dir = appSupport.appendingPathComponent("speak_pending")
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? Data().write(to: dir.appendingPathComponent(Self.sanitize(session)))
-        }
-
         func markerExists(session: String) -> Bool {
             fm.fileExists(atPath: appSupport.appendingPathComponent("speak_pending")
                 .appendingPathComponent(Self.sanitize(session)).path)
         }
 
+        /// Whether any dictation still waits, in either form.
         func voiceTurnExists() -> Bool {
             fm.fileExists(atPath: appSupport.appendingPathComponent("voice_turn").path)
-        }
-
-        /// Poll the curl log until non-empty (a backgrounded `curl &` may land after the hook exits).
-        func curlCalls(waitingUpTo seconds: Double = 2) -> String {
-            let deadline = Date().addingTimeInterval(seconds)
-            while Date() < deadline {
-                if let s = try? String(contentsOf: curlLog, encoding: .utf8), !s.isEmpty { return s }
-                Thread.sleep(forTimeInterval: 0.05)
-            }
-            return (try? String(contentsOf: curlLog, encoding: .utf8)) ?? ""
-        }
-
-        /// True if no curl call lands within a short settle window (for "should not POST" cases).
-        func noCurlWithin(_ seconds: Double = 0.4) -> Bool {
-            Thread.sleep(forTimeInterval: seconds)
-            let s = (try? String(contentsOf: curlLog, encoding: .utf8)) ?? ""
-            return s.isEmpty
+                || !((try? fm.contentsOfDirectory(atPath: voiceTurns.folder.path)) ?? []).isEmpty
         }
 
         func cleanup() { try? fm.removeItem(at: home) }
@@ -158,12 +132,12 @@ enum Hook {
         }
     }
 
-    /// Run a hook script with the sandbox's HOME + PATH, feeding `stdin`, returning exit + stdout.
+    /// Run a hook script with the sandbox's HOME, feeding `stdin`, returning exit + stdout.
     static func run(_ name: String, args: [String] = [], stdin: String, sandbox: Sandbox, env extra: [String: String] = [:]) -> Result {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/bin/bash")
         proc.arguments = [hooksDir.appendingPathComponent(name).path] + args
-        var env = ["HOME": sandbox.home.path, "PATH": sandbox.path, "LANG": "en_US.UTF-8"]
+        var env = ["HOME": sandbox.home.path, "PATH": "/usr/bin:/bin:/usr/local/bin", "LANG": "en_US.UTF-8"]
         for (k, v) in extra { env[k] = v }
         proc.environment = env
 
@@ -177,10 +151,46 @@ enum Hook {
         }
         inPipe.fileHandleForWriting.write(Data(stdin.utf8))
         try? inPipe.fileHandleForWriting.close()
-        // curl is redirected to /dev/null inside the hooks, so the stdout pipe closes when the
-        // hook process exits — no deadlock waiting on a backgrounded child.
         let out = outPipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
         return Result(exit: proc.terminationStatus, stdout: String(data: out, encoding: .utf8) ?? "")
+    }
+}
+
+/// Local ports for the tests, never 8000, which the user's own app may hold.
+enum TestPort {
+    /// One where something accepts connections for as long as the tests run.
+    static let answering: Int = {
+        let (fd, port) = bound()
+        listen(fd, 128)
+        Thread.detachNewThread {
+            while true {
+                let connection = accept(fd, nil, nil)
+                if connection >= 0 { close(connection) }
+            }
+        }
+        return port
+    }()
+
+    /// One that was free a moment ago, so nothing answers on it.
+    static func closed() -> Int {
+        let (fd, port) = bound()
+        close(fd)
+        return port
+    }
+
+    private static func bound() -> (fd: Int32, port: Int) {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let port: Int? = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, size) == 0 && getsockname(fd, $0, &size) == 0
+            }
+        } ? Int(UInt16(bigEndian: address.sin_port)) : nil
+        guard fd >= 0, let port, port != 8000 else { fatalError("no free local port for the tests") }
+        return (fd, port)
     }
 }

@@ -52,19 +52,34 @@ func autoFocusResolutionFailures() -> [String] {
     // A longer saved name is not a prefix of a shorter running one.
     expect("Code - Insiders", [code], .notRunning(.name("Code - Insiders")), "longerNameNotRunning")
 
-    // One wording per refusal; none points at Record Voice & Text (a placeholder in 2.1.0).
+    // One wording per refusal.
     let lines: [(DeliveryRefusal, String)] = [
         (.focusAppNotOpen(appName: "Ghostty"), "Not typed: Ghostty is not open (App Focus)."),
         (.targetQuit, "Not typed: the app you dictated into has quit."),
         (.notInFront(appName: "iTerm2"), "Not typed: iTerm2 did not come to the front."),
         (.notSubmitted(appName: "Mail"), "Typed, not sent: Mail did not come to the front."),
         (.enterNotPressed(appName: "Terminal"), "Not sent: Terminal did not come to the front."),
+        (.partlyTyped(appName: "Ghostty"), "Typed only in part: Ghostty is no longer in front."),
+        (.nothingHeard, "Nothing heard."),
+        (.partMissing, "Not typed: a part of the dictation could not be transcribed."),
+        (.endMissing, "Typed, not sent: the last part could not be transcribed."),
+        (.modelWasSlow, "Not sent: the speech model took several minutes to get ready."),
+        (.microphoneStopped, "Typed, not sent: the microphone stopped during the recording."),
     ]
     for (refusal, expected) in lines where refusal.message != expected {
         failures.append("DeliveryRefusal.\(refusal): got \(refusal.message.debugDescription); expected \(expected.debugDescription)")
     }
-    for (refusal, _) in lines where refusal.message.contains("Record Voice") {
-        failures.append("DeliveryRefusal.\(refusal): points at Record Voice & Text, which keeps nothing yet")
+    // What did not all reach the app says where it is, and nothing else does. A bare "send"
+    // leaves no text to find.
+    let place = " It is in Recent Dictations, in the menu bar."
+    for (refusal, message) in lines {
+        let untyped = message.hasPrefix("Not typed") || message.hasPrefix("Typed only in part")
+        if refusal.status() != message + (untyped ? place : "") {
+            failures.append("DeliveryRefusal.\(refusal): status is \(refusal.status().debugDescription)")
+        }
+        if refusal.status(kept: false) != message {
+            failures.append("DeliveryRefusal.\(refusal): with no text kept, status is \(refusal.status(kept: false).debugDescription)")
+        }
     }
     if !(DeliveryRefusal.overlaySeconds >= 4 && DeliveryRefusal.overlaySeconds <= 15) {
         failures.append("DeliveryRefusal.overlaySeconds = \(DeliveryRefusal.overlaySeconds); keep it readable but short (4–15 s)")

@@ -17,6 +17,8 @@ private final class PeakHoldBox {
 
 struct LEDBarsStyleView: View {
     var bands: [Float]
+    /// Reduce Motion: draw `bands` once instead of 30 times a second.
+    var still = false
 
     private static let columns = 24
     private static let segments = 12
@@ -33,7 +35,7 @@ struct LEDBarsStyleView: View {
         // Paused when idle (all-zero bands) so the overlay doesn't render at
         // 30 fps forever; PeakHold clears its caps on all-zero input, so the
         // paused frame is always an empty canvas, never frozen caps.
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: bands.allSatisfy { $0 == 0 })) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: still || bands.allSatisfy { $0 == 0 })) { timeline in
             Canvas { context, size in
                 let cols = SpectrumBands.aggregate(bands, into: Self.columns)
                 let peaks = peakBox.hold.update(
@@ -96,6 +98,8 @@ struct LEDBarsStyleView: View {
 
 struct GraphStyleView: View {
     var bands: [Float]
+    /// Reduce Motion — see LEDBarsStyleView.
+    var still = false
 
     private static let fill = Color(red: 0.27, green: 0.51, blue: 0.71)      // steelblue
     private static let peak = Color(red: 1.00, green: 0.27, blue: 0.00)      // orangered
@@ -105,7 +109,7 @@ struct GraphStyleView: View {
 
     var body: some View {
         // Paused when idle — see LEDBarsStyleView for the rationale.
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: bands.allSatisfy { $0 == 0 })) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: still || bands.allSatisfy { $0 == 0 })) { timeline in
             Canvas { context, size in
                 guard bands.count > 1 else { return }
                 let peaks = peakBox.hold.update(

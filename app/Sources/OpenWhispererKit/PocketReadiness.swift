@@ -121,6 +121,42 @@ public enum PocketReadiness {
             + "Do not retry; reply in text only."
     }
 
+    // MARK: - A voice: its model and its own file
+
+    /// Where a voice stands: its model, or its own file when that could not be fetched. Through
+    /// 2.1.1 only the model counted, so with Jane's file blocked Settings said ready and `speak`
+    /// answered "Speaking." while every reply was silent. A file merely on its way is no reason:
+    /// a line waits for it.
+    public static func voiceState(model: PocketModelState, file: PocketModelState) -> PocketModelState {
+        fileIsTheProblem(model: model, file: file) ? file : model
+    }
+
+    private static func fileIsTheProblem(model: PocketModelState, file: PocketModelState) -> Bool {
+        file.isProblem && !model.isProblem
+    }
+
+    /// `statusLine(for:state:now:)` for a voice: "Jane's German voice file: failed (offline); trying
+    /// again in 5 min" when that is what is wrong, else its model's line.
+    public static func statusLine(for voice: PocketVoice, model: PocketModelState, file: PocketModelState, now: Date) -> String {
+        guard fileIsTheProblem(model: model, file: file), case .failed(let reason, let retryAt) = file else {
+            return statusLine(for: voice.model, state: model, now: now)
+        }
+        return "\(fileName(voice)): failed (\(reason)); trying again \(when(retryAt, now: now))"
+    }
+
+    /// `notSpokenMessage(for:state:now:)` for a voice, its own file included.
+    public static func notSpokenMessage(for voice: PocketVoice, model: PocketModelState, file: PocketModelState, now: Date) -> String? {
+        guard fileIsTheProblem(model: model, file: file), case .failed(let reason, _) = file else {
+            return notSpokenMessage(for: voice.model, state: model, now: now)
+        }
+        return "Not spoken: \(fileName(voice)) could not be loaded (\(reason)). Do not retry; reply in text only."
+    }
+
+    /// "Jane's voice file", "Jane's German voice file".
+    private static func fileName(_ voice: PocketVoice) -> String {
+        "\(voice.displayName)'s \(voice.followsText ? languageName(voice.language) + " " : "")voice file"
+    }
+
     /// Bytes in decimal megabytes, rounded.
     static func megabytes(_ bytes: Int64) -> Int { Int((Double(max(0, bytes)) / 1_000_000).rounded()) }
 

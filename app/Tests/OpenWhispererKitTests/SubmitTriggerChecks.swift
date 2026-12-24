@@ -1,7 +1,7 @@
 import OpenWhispererKit
 
-/// Behavioral parity checks for `SubmitTrigger.process`, mirroring the former Python
-/// `check_submit_trigger` (former unified_server.py) + `_SUBMIT_PATTERNS`.
+/// Checks for `SubmitTrigger.process`: a trigger goes only where it stands apart, and every
+/// other text comes back exactly as it was.
 /// Returns a list of human-readable failures (empty = all passed).
 func submitTriggerFailures() -> [String] {
     var failures: [String] = []
@@ -16,22 +16,47 @@ func submitTriggerFailures() -> [String] {
             )
         }
     }
+    func strips(_ input: String, to cleaned: String, _ name: String) {
+        expect(input, cleaned: cleaned, didMatch: true, name)
+    }
+    func keeps(_ input: String, _ name: String) {
+        expect(input, cleaned: input, didMatch: false, name)
+    }
 
-    expect("type this and submit", cleaned: "type this and", didMatch: true, "stripsTrailingSubmit")
-    expect("submit", cleaned: "", didMatch: true, "submitAlone")
-    expect("draft the email send it", cleaned: "draft the email", didMatch: true, "multiWordSendIt")
-    expect("let's go ahead", cleaned: "let's", didMatch: true, "goAhead")
-    expect("enter", cleaned: "", didMatch: true, "enterAlone")
-    expect("send", cleaned: "", didMatch: true, "sendAlone")
-    expect("submit!", cleaned: "", didMatch: true, "trailingPunctuationSingleWord")
-    expect("please send it.", cleaned: "please", didMatch: true, "trailingPunctuationMultiWord")
-    expect("hello world", cleaned: "hello world", didMatch: false, "noTrigger")
-    expect("I will send the file", cleaned: "I will send the file", didMatch: false, "midTextSend")
-    expect("Type this SUBMIT", cleaned: "Type this", didMatch: true, "caseInsensitive")
-    expect("send it", cleaned: "", didMatch: true, "longestTriggerWins")
-    // Parity with the former Python `rfind` fallback when `\b` defeats the regex.
-    expect("presubmit", cleaned: "pre", didMatch: true, "wordBoundaryFallbackParity")
-    expect("  hello there submit  ", cleaned: "hello there", didMatch: true, "whitespaceTrimmed")
+    // The whole utterance.
+    for alone in ["submit", "Send.", "enter", "Send it!", "go ahead", " Submit… ", "SEND"] {
+        strips(alone, to: "", "alone")
+    }
+
+    // A sentence of its own.
+    strips("Fix the bug. Send.", to: "Fix the bug.", "ownSentence")
+    strips("Is it ready? Send it.", to: "Is it ready?", "ownSentence")
+    strips("Fix the bug! Submit", to: "Fix the bug!", "ownSentence")
+    strips("I am not sure… Go ahead.", to: "I am not sure…", "ownSentence")
+    strips("Fix the bug\nenter", to: "Fix the bug", "ownLine")
+    strips("修复这个错误。send", to: "修复这个错误。", "ownSentenceWithoutSpace")
+
+    // After a comma, "go ahead" excepted.
+    strips("Fix the bug, send.", to: "Fix the bug", "afterComma")
+    strips("Fix the bug, Send it", to: "Fix the bug", "afterComma")
+    strips("Fix the bug, submit!", to: "Fix the bug", "afterComma")
+    keeps("Yes, go ahead.", "goAheadAfterComma")
+
+    // The end of an ordinary word (typed as "c", "Please re", "à implém" through 2.1.1).
+    for sentence in ["Move the button to the center.", "Fix the presenter", "Please resend.", "presubmit",
+                     "Please resend it.", "Go to the Help Center.", "Watch the cargo ahead",
+                     "Voilà la fonction à implémenter.", "Opdater alle dokumenter.", "Es kostet tausend.",
+                     "Center", "Fix the bug, recenter", "First sentence. Center"] {
+        keeps(sentence, "endOfAnotherWord")
+    }
+
+    // A real last word.
+    for sentence in ["Which file should I send?", "Don't send", "Is the form ready to submit?",
+                     "Then press enter.", "Let's go ahead.", "type this and submit",
+                     "draft the email send it", "please send it.", "I will send the file",
+                     "Call socket.send", "hello world", "  hello there submit  ", ""] {
+        keeps(sentence, "realLastWord")
+    }
 
     return failures
 }

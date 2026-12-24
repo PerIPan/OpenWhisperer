@@ -81,11 +81,29 @@ func hooksJSONFailures() -> [String] {
     expect(!HooksJSON.containsOwnHook(withHerdr, event: "UserPromptSubmit"), "containsFalseForeignOnly")
     expect(!HooksJSON.containsOwnHook([:], event: "UserPromptSubmit"), "containsFalseEmpty")
 
-    // Every historical spelling of our hook counts as ours.
-    for legacy in ["/x/tts-hook.sh", "/x/Open Whisperer.app/h.sh", "/x/mlx-openai-whisper/h.sh"] {
-        expect(HooksJSON.isOwnHook(legacy), "isOwnHookLegacy", legacy)
-    }
-    expect(!HooksJSON.isOwnHook(herdrPath), "isOwnHookForeign")
+    // Our entry is rewritten where it stands. Codex ties its trust in a hook to its position, so
+    // moving ours to the end made it ask again about every other tool's hook after it.
+    let foreignLast: [String: Any] = ["hooks": ["UserPromptSubmit": [["hooks": [stale]], ["hooks": [herdr]]]]]
+    let inPlace = HooksJSON.upsertingOwnHook(in: foreignLast, event: "UserPromptSubmit", hook: ours)
+    expect(commands(inPlace, "UserPromptSubmit") == [ourPath, herdrPath], "upsertKeepsGroupOrder", "got \(commands(inPlace, "UserPromptSubmit"))")
+    let sharedStale: [String: Any] = ["hooks": ["UserPromptSubmit": [["hooks": [stale, herdr, stale]]]]]
+    let inPlaceShared = HooksJSON.upsertingOwnHook(in: sharedStale, event: "UserPromptSubmit", hook: ours)
+    expect(commands(inPlaceShared, "UserPromptSubmit") == [ourPath, herdrPath], "upsertKeepsHandlerOrder", "got \(commands(inPlaceShared, "UserPromptSubmit"))")
+    expect(groups(inPlaceShared, "UserPromptSubmit").count == 1, "upsertKeepsSharedGroup")
+    // The user's own timeout and other keys on our entry stay; `args` can't, it would turn the
+    // shell line into a program's path.
+    let tuned: [String: Any] = ["type": "command", "command": ourPath, "timeout": 60, "statusMessage": "x", "args": [String]()]
+    let keptKeys = HooksJSON.upsertingOwnHook(in: ["hooks": ["UserPromptSubmit": [["hooks": [tuned]]]]], event: "UserPromptSubmit", hook: ours)
+    let keptEntry = (groups(keptKeys, "UserPromptSubmit").first?["hooks"] as? [[String: Any]])?.first ?? [:]
+    expect(keptEntry["timeout"] as? Int == 60 && keptEntry["statusMessage"] as? String == "x" && keptEntry["args"] == nil,
+           "upsertKeepsUserKeys", "got \(keptEntry)")
+
+    expect(HooksJSON.ownCommand(in: foreignLast, event: "UserPromptSubmit") == stale["command"] as? String, "ownCommand")
+
+    // A hooks file in a shape we don't know must not be edited: the edit would drop what is there.
+    expect(HooksJSON.canEdit([:], event: "Stop") && HooksJSON.canEdit(merged, event: "Stop"), "canEditKnownShape")
+    expect(!HooksJSON.canEdit(["hooks": [["Stop": 1]]], event: "Stop"), "canEditRefusesHooksArray")
+    expect(!HooksJSON.canEdit(["hooks": ["Stop": ["command": "x"]]], event: "Stop"), "canEditRefusesEventObject")
 
     // Rendering: 2-space indent, sorted keys, unescaped slashes — the house style of both files.
     let rendered = HooksJSON.render(fresh) ?? ""

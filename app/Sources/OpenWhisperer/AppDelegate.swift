@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import CoreText
 
@@ -17,6 +18,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let accessibilityManager = AccessibilityManager()
     let transcriptionHistory = TranscriptionHistory()
     private var dictationSetupDone = false
+    private var grantSink: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Rename legacy voice_detail → tts_style before the menubar UI reads it.
@@ -33,11 +35,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         ConfigManager.migrateRemoveClaudeStopHook()
         // Move a Codex hook still written inline in config.toml over to hooks.json.
         ConfigManager.migrateCodexInlineHook()
+        // Point a connected agent's hook at this app when the script it names no longer exists.
+        ConfigManager.repairAgentHooks()
         // Replace a connected Pi extension copied by an older app (Pi has no hook to update it).
         ConfigManager.refreshPiExtensionIfStale()
-        // Move a legacy ~/Documents Whisper hub into Application Support before the
-        // model is loaded, so an existing 1.5 GB cache isn't re-downloaded.
+        // Delete what Hands-Free heard and wrote to the debug log through 2.1.1.
+        DebugLog.removeHeardText()
+        // Move this app's Whisper model from ~/Documents into Application Support, in the
+        // background. The model is loaded only after that, so it isn't downloaded again.
         ModelStorage.migrateWhisperHubIfNeeded()
+        DictationManager.sweepVoiceTurns()
         // Prompt for Accessibility permission if not already granted
         accessibilityManager.requestIfNeeded()
         // Clean stale temp/lock/pid files from previous sessions (background, delayed)
@@ -66,10 +73,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // isn't blocked on it. Independent of the in-process TTS server (`TTSHTTPServer` on :8000).
         dictationManager.prepareSTT()
 
-        // Seed the will-speak indicator (an armed voice_turn / pending marker can
-        // survive an app restart).
-        dictationManager.refreshSpeakArmed()
-
         if setupManager.isSetupComplete {
             serverManager.startAll()
         } else {
@@ -84,7 +87,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 guard let self else { return }
                 FirstRunWindow.show(appDelegate: self) { [weak self] in
-                    self?.setupManager.runFirstLaunchSetup { _ in }
+                    self?.setupManager.markComplete()
                 }
             }
             // The server still starts immediately — setup is not a gate, and a user who
@@ -98,12 +101,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         guard !dictationSetupDone else { return }
         dictationSetupDone = true
 
-        // Load saved hotkey preference
-        if let saved = try? String(contentsOf: Paths.pttHotkey, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
-           let key = PTTKey(rawValue: saved) {
-            hotkeyManager.pttKey = key
-            TranscriptionOverlay.shared.pttKeyLabel = key.label
-        }
+        TriggerKey.apply(TriggerKey.stored, to: hotkeyManager)
 
         // Load saved interaction mode
         dictationManager.interactionMode = InteractionMode.load()
@@ -128,8 +126,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hotkeyManager.onCombo = { [weak self] in
             guard let self else { return }
-            // Hold-to-talk started recording on key down; the press was a shortcut (Ctrl+C),
-            // so discard it. Before #26's fix the release was swallowed instead and the
+            // Hold-to-talk started recording on key down; the press was a shortcut (Ctrl+C,
+            // Ctrl+click), so discard it. Before #26's fix the release was swallowed instead and the
             // recording ran until the next tap.
             if self.dictationManager.interactionMode == .holdToTalk {
                 self.dictationManager.holdToTalkCancel()
@@ -146,14 +144,28 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         UpdateChecker.shared.start()
 
         TranscriptionOverlay.shared.dictationManager = dictationManager
-        TranscriptionOverlay.shared.setupManager = setupManager
         transcriptionHistory.wire(to: dictationManager)
+
+        // Both grants live in objects inside the manager, which SwiftUI does not observe: without
+        // this, the menubar icon and the Grant rows stay as they were until something else changes.
+        grantSink = dictationManager.recorder.$micPermission.removeDuplicates()
+            .combineLatest(dictationManager.keywordDetector.$permissionGranted.removeDuplicates())
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.dictationManager.objectWillChange.send() }
 
         // Show the overlay on launch unless the user hid it last session
         // (overlay_hidden flag — maintained by TranscriptionOverlay.show()/hide()).
         if !FileManager.default.fileExists(atPath: Paths.overlayHidden.path) {
             TranscriptionOverlay.shared.show()
         }
+    }
+
+    /// A window of the app came to the front, perhaps after a permission was changed in System
+    /// Settings.
+    func applicationDidBecomeActive(_ notification: Notification) {
+        dictationManager.recorder.refreshPermission()
+        dictationManager.keywordDetector.checkPermission()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

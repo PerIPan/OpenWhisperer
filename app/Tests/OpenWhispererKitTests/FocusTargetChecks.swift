@@ -27,5 +27,14 @@ func focusTargetFailures() -> [String] {
         failures.append("FocusTarget.roundTrip: tag+parse did not yield com.apple.Notes (tagged=\(tagged))")
     }
 
+    // Custom…: a typed name is stored trimmed; without one there is nothing to store, so the
+    // previous target must not stay behind (Settings would show Custom, dictation go there).
+    for (typed, expected) in [("  Zed ", "Zed"), ("Zed", "Zed"), ("", nil), ("   ", nil), ("bundleid:com.apple.Notes", "bundleid:com.apple.Notes")] as [(String, String?)] {
+        let got = FocusTarget.stored(typed)
+        if got != expected {
+            failures.append("FocusTarget.stored(\(typed.debugDescription)) -> \(String(describing: got)); expected \(String(describing: expected))")
+        }
+    }
+
     return failures
 }

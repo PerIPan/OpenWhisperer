@@ -13,6 +13,9 @@ import Foundation
 ///    Auto-Submit). `insertText` follows `DictationDelivery.plan` (Kit, tested there): the
 ///    voice_turn write sits behind `writesVoiceTurn`, the one `doInsertText(` behind
 ///    `typesText`, and the Enter behind `pressesEnter`.
+/// 3. **Only to its target, or nowhere** (Hakan's rule, 8 Dec 2026). A refusal ends
+///    `insertText`, and `postKey` is the only place that posts a key event, each one only
+///    while the target is in front.
 func dictationInsertFailures() -> [String] {
     var failures: [String] = []
     let sources = Hook.repoRoot.appendingPathComponent("app/Sources")
@@ -67,9 +70,9 @@ func dictationInsertFailures() -> [String] {
         failures.append("insertText() must decide with DictationDelivery.plan(text:submit:)")
     }
     let gates: [(call: String, gate: String)] = [
-        ("Paths.voiceTurn", "if delivery.writesVoiceTurn {"),
+        ("voiceTurns.record(", "if delivery.writesVoiceTurn {"),
         ("doInsertText(", "if delivery.typesText {"),
-        ("virtualKey: 0x24, keyDown: true", "if delivery.pressesEnter {"),
+        ("postKey(0x24", "if delivery.pressesEnter {"),
     ]
     for (call, gate) in gates {
         let count = insert.components(separatedBy: call).count - 1
@@ -85,7 +88,70 @@ func dictationInsertFailures() -> [String] {
     if insert.components(separatedBy: "autoSubmitFlag").count - 1 > 1 {
         failures.append("insertText() must read Auto-Submit once, for DictationDelivery.plan, not decide the Enter a second way")
     }
+
+    // MARK: 3. Only to its target, or nowhere
+
+    // The decisions are `DeliveryRoute` (Kit, tested there); here: that the app obeys them.
+    let route = "switch DeliveryRoute.decide("
+    let routeAt = insert.range(of: route)?.lowerBound
+    if routeAt == nil || caseEndsInReturn(".refuse(let refusal)", in: insert) != true {
+        failures.append("insertText() must take its target from `\(route)…)`, whose `.refuse` arm ends in `return`: a refused dictation is typed nowhere")
+    }
+    for call in ["voiceTurns.record(", "doInsertText(", ".activate()", "postKey("] {
+        if let routeAt, let at = insert.range(of: call)?.lowerBound, at < routeAt {
+            failures.append("insertText(): \(call) must come after DeliveryRoute.decide")
+        }
+    }
+    if !insert.contains("let text = TypedText.clean(text)") {
+        failures.append("insertText() must take the control characters out of the text (TypedText.clean)")
+    }
+
+    let post = ".post(tap:"
+    let guardLine = "guard keysReach(pid) else { return .notInFront }"
+    if let body = functionBody(named: "postKey", in: code) {
+        if !body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(guardLine) {
+            failures.append("postKey() must begin with `\(guardLine)`: a key event goes to whatever app is in front")
+        }
+        let all = swiftFiles(in: sources).reduce(0) { $0 + $1.code.components(separatedBy: post).count - 1 }
+        if all != body.components(separatedBy: post).count - 1 {
+            failures.append("app/Sources must post key events (\(post)) only in DictationManager.postKey(), which checks the app in front first")
+        }
+    } else {
+        failures.append("DictationManager.swift: func postKey() not found")
+    }
+    if functionBody(named: "keysReach", in: code)?.contains("DeliveryRoute.keysReach(pid, front:") != true {
+        failures.append("DictationManager.keysReach() must ask DeliveryRoute.keysReach")
+    }
+    if let typing = functionBody(named: "typeViaUnicodeEvents", in: code) {
+        if !typing.contains("TypedText.chunks(text)") {
+            failures.append("typeViaUnicodeEvents() must type TypedText.chunks(text): whole characters only")
+        }
+        for arm in [".notInFront", ".failed"] {
+            guard let start = typing.range(of: "case \(arm):") else {
+                failures.append("typeViaUnicodeEvents() has no `case \(arm):`")
+                continue
+            }
+            let rest = typing[start.upperBound...]
+            let body = rest[..<(rest.range(of: #"case \.|\n *\}"#, options: .regularExpression)?.lowerBound ?? rest.endIndex)]
+            if body.contains("typeChunk(") || body.contains(".typed") {
+                failures.append("typeViaUnicodeEvents() must stop on `\(arm)`, never type on")
+            }
+        }
+    } else {
+        failures.append("DictationManager.swift: func typeViaUnicodeEvents() not found")
+    }
     return failures
+}
+
+/// The Swift files under `folder`, comments stripped.
+func swiftFiles(in folder: URL) -> [(name: String, code: String)] {
+    var found: [(name: String, code: String)] = []
+    let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+    while let url = files?.nextObject() as? URL {
+        guard url.pathExtension == "swift", let source = try? String(contentsOf: url, encoding: .utf8) else { continue }
+        found.append((url.lastPathComponent, swiftCodeOnly(source)))
+    }
+    return found
 }
 
 /// The `if …{` openers still open at the end of `code` (brace-matched), innermost last,

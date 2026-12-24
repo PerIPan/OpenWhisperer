@@ -32,6 +32,7 @@ final class VocabularyWindow: NSObject, NSWindowDelegate {
             w.isReleasedWhenClosed = false
             w.delegate = owner
             w.contentView = NSHostingView(rootView: VocabularyEditorView())
+            ThemeManager.style(w)
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             owner.window = w
@@ -50,7 +51,7 @@ private struct VocabularyEditorView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("One term per line. Transcripts are fuzzy-corrected against these — handy for names, jargon, and product names the model mishears.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(OWColor.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
 
             TextEditor(text: $text)

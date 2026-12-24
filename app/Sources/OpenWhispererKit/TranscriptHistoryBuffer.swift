@@ -1,12 +1,14 @@
 import Foundation
 
-/// Session-only buffer behind the menubar "Recent Transcriptions" section.
+/// Session-only buffer behind the menubar's "Recent Dictations" submenu.
 /// Pure logic (cap, order, menu-row truncation) so it stays testable under CLT;
 /// the app-side `TranscriptionHistory` store owns an instance and feeds SwiftUI.
 public struct TranscriptHistoryBuffer {
-    /// Entries kept in memory. The menu shows fewer (its choice); the larger cap
-    /// matches the old overlay buffer and leaves room for a future "show more".
-    public static let maxEntries = 50
+    /// Entries kept in memory, all of them in the menu: nothing is held that can't be seen.
+    public static let maxEntries = 10
+
+    /// The submenu's last line: what happens to the list.
+    public static let footer = "Kept until Open Whisperer quits, never saved to disk"
 
     /// Stored transcriptions — newest first, trimmed, full (untruncated) text.
     public private(set) var items: [String] = []

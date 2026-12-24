@@ -3,7 +3,7 @@
 # if so, nudges the model to call the `speak` MCP tool FIRST with a standalone spoken summary.
 #
 # Response mode (tts_response_mode, or per-project OW_TTS_RESPONSE):
-#   voice  (default) — speak only voice-dictated turns (prompt hash matches voice_turn)
+#   voice  (default) — speak only voice-dictated turns (the prompt's hash is in voice_turns)
 #   always           — speak every turn
 #   needed           — every turn is a candidate, but the nudge tells the model to speak only
 #                      when the turn ends on the user (question / blocked / approval / failure)
@@ -22,7 +22,7 @@ source "$SCRIPT_DIR/voice-shared.sh"
 MODE=$(resolve_mode)
 
 # Fast path: default "voice" mode with no pending dictation has nothing to do.
-[ "$MODE" = "voice" ] && [ ! -f "$VOICE_TURN" ] && exit 0
+[ "$MODE" = "voice" ] && ! voice_turn_pending && exit 0
 
 # Find jq (system, then bundled next to the hooks dir).
 if ! command -v jq >/dev/null 2>&1; then
@@ -36,15 +36,7 @@ PROMPT=$(printf '%s' "$INPUT" | jq -r '.prompt // empty')
 
 IS_VOICE=$(match_and_claim_voice_turn "$PROMPT")
 
-# Decide whether to speak this turn, per Response mode.
-SPEAK=0
-case "$MODE" in
-  always) SPEAK=1 ;;
-  needed) SPEAK=1 ;;   # candidate on every turn; build_nudge makes the model gate it
-  *)      [ "$IS_VOICE" -eq 1 ] && SPEAK=1 ;;   # voice (default); a stale "text" falls here
-esac
-replies_muted && SPEAK=0   # menubar mute wins over every Response mode
-[ "$SPEAK" -eq 1 ] || exit 0
+reply_is_spoken "$MODE" "$IS_VOICE" || exit 0
 
 NUDGE=$(build_nudge "$IS_VOICE")
 

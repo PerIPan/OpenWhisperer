@@ -6,20 +6,23 @@ import OpenWhispererKit
 /// list, and the version footer.
 struct GeneralTab: View {
     @EnvironmentObject var serverManager: ServerManager
-    @EnvironmentObject var setupManager: SetupManager
+    @EnvironmentObject var selection: SettingsSelection
     @EnvironmentObject var dictationManager: DictationManager
     @EnvironmentObject var accessibilityManager: AccessibilityManager
     @ObservedObject private var themeManager = ThemeManager.shared
     @ObservedObject private var updates = UpdateChecker.shared
 
-    @State private var launchAtLogin = false
+    /// `.requiresApproval` counts as on: it is asked for, and waits for the user in System Settings.
+    @State private var loginItem: SMAppService.Status = .notRegistered
+    @State private var loginItemError: String?
+    private static let loginItemQueue = DispatchQueue(label: "com.openwhisperer.login-item", qos: .userInitiated)
     @State private var diagnosticsCopied = false
     @State private var selectedMode: InteractionMode = .holdToTalk
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            setupProgressSection
             modelLoadingBanner
+            serverProblemBanner
             voiceProblemBanner
             aboutCard
 
@@ -72,11 +75,31 @@ struct GeneralTab: View {
             if selectedMode == .handsFree {
                 dictationManager.keywordDetector.checkPermission()
             }
-            // SMAppService.mainApp.status is a synchronous XPC call to launchservicesd and
-            // can block the main thread for seconds; resolve it off-main.
-            DispatchQueue.global(qos: .userInitiated).async {
-                let enabled = SMAppService.mainApp.status == .enabled
-                DispatchQueue.main.async { launchAtLogin = enabled }
+            updateLoginItem()
+        }
+        // Back from System Settings, where the login item is approved.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            updateLoginItem()
+        }
+    }
+
+    /// Reads the login item's status, after registering or unregistering it when `enable` is set —
+    /// only a click sets it. All of it are synchronous XPC calls to launchservicesd that can block
+    /// for seconds, so they stay off the main thread, one after the other: the last one decides.
+    private func updateLoginItem(enable: Bool? = nil) {
+        Self.loginItemQueue.async {
+            let service = SMAppService.mainApp
+            var failure: String?
+            do {
+                if let enable { enable ? try service.register() : try service.unregister() }
+            } catch {
+                NSLog("Login item toggle failed: \(error)")
+                failure = error.localizedDescription
+            }
+            let status = service.status
+            DispatchQueue.main.async {
+                loginItem = status
+                if enable != nil { loginItemError = status == .requiresApproval ? nil : failure }
             }
         }
     }
@@ -120,16 +143,29 @@ struct GeneralTab: View {
             VStack(alignment: .leading, spacing: 10) {
                 OWCardHeader(title: "Startup", icon: "power",
                              help: "Launch Open Whisperer automatically when you log in, and whether it checks GitHub once a day for a newer release.")
-                OWCheckbox(label: "Launch at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, enabled in
-                        let service = SMAppService.mainApp
-                        do {
-                            if enabled { try service.register() } else { try service.unregister() }
-                        } catch {
-                            NSLog("Login item toggle failed: \(error)")
-                            DispatchQueue.main.async { launchAtLogin = service.status == .enabled }
-                        }
+                OWCheckbox(label: "Launch at login", isOn: Binding(
+                    get: { loginItem == .enabled || loginItem == .requiresApproval },
+                    set: { enable in
+                        loginItem = enable ? .enabled : .notRegistered   // the real status follows
+                        updateLoginItem(enable: enable)
                     }
+                ))
+                if loginItem == .requiresApproval {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("Not on yet: macOS asks for your approval. Turn Open Whisperer on under Login Items in System Settings.")
+                            .font(OWFont.caption(11))
+                            .foregroundColor(OWColor.warn)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+                            .buttonStyle(OWRowButtonStyle())
+                    }
+                } else if let loginItemError {
+                    Text("Launch at login could not be changed: \(loginItemError)")
+                        .font(OWFont.caption(11))
+                        .foregroundColor(OWColor.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 10) {
                     OWCheckbox(label: "Check for updates", isOn: Binding(
                         get: { updates.isEnabled },
@@ -206,7 +242,7 @@ struct GeneralTab: View {
                 // copy in this card has already shipped stale once.
                 engineRow(icon: "waveform",
                           title: "Speech to text",
-                          detail: "\(SpeechTranscriber.activeChoice.displayName) — on the Apple Neural Engine, \(SettingsData.supportedLanguages.count) languages")
+                          detail: "\(SpeechTranscriber.activeChoice.displayName) — on this Mac, \(SettingsData.supportedLanguages.count) languages")
                 engineRow(icon: "speaker.wave.2",
                           title: "Text to speech",
                           detail: "Pocket TTS — \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
@@ -240,35 +276,6 @@ struct GeneralTab: View {
     }
 
     // MARK: - First-run signals
-
-    @ViewBuilder
-    private var setupProgressSection: some View {
-        if case .inProgress(let step) = setupManager.state {
-            OWCard {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(step).font(OWFont.caption()).foregroundColor(.secondary)
-                    ProgressView(value: setupManager.progress)
-                        .progressViewStyle(.linear)
-                        .tint(OWColor.accent)
-                }
-            }
-        } else if case .failed(let reason) = setupManager.state {
-            OWCard {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(reason, systemImage: "exclamationmark.triangle.fill")
-                        .font(OWFont.caption())
-                        .foregroundColor(OWColor.danger)
-                    Button("Retry Setup") {
-                        setupManager.resetAndRerun { success in
-                            guard success else { return }
-                            DispatchQueue.main.async { serverManager.startAll() }
-                        }
-                    }
-                    .buttonStyle(OWPrimaryButtonStyle())
-                }
-            }
-        }
-    }
 
     @ViewBuilder
     private var modelLoadingBanner: some View {
@@ -346,9 +353,44 @@ struct GeneralTab: View {
 
     /// What the voice side is waiting for: its model (with the download in MB), or the server.
     private var voiceLoadingLine: String {
-        serverManager.voiceState().isWorking
-            ? serverManager.voiceStatusLine() + ". Replies are spoken once it is ready."
-            : "Starting the voice server…"
+        guard serverManager.voiceState().isWorking else { return "Starting the voice server…" }
+        // With the server off, its banner says why replies are not spoken; the model alone won't do.
+        return serverManager.voiceStatusLine()
+            + (serverManager.status == .running ? ". Replies are spoken once it is ready." : "")
+    }
+
+    /// The voice server could not start, most often because its port is taken: no agent can reach
+    /// `speak`. The port is in Advanced.
+    @ViewBuilder
+    private var serverProblemBanner: some View {
+        if serverManager.status == .error {
+            OWCard {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "speaker.slash.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(OWColor.warn)
+                        Text("Replies are not spoken")
+                            .font(OWFont.body(11).weight(.semibold))
+                            .foregroundColor(OWColor.ink)
+                    }
+                    Text(serverManager.lastError)
+                        .font(OWFont.caption(11))
+                        .foregroundColor(OWColor.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        Button(action: { selection.tab = .advanced }) {
+                            Label("Change the Port…", systemImage: "wrench.and.screwdriver").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(OWRowButtonStyle(tinted: true))
+                        Button(action: { serverManager.startAll() }) {
+                            Label("Try Again", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(OWRowButtonStyle())
+                    }
+                }
+            }
+        }
     }
 
     /// The selected voice's model failed, rests after failed lines, or can't run: every reply is

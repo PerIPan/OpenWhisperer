@@ -32,6 +32,29 @@ func hotkeyStateMachineFailures() -> [String] {
         expect(m.keyState(held: false), .up, "release after a combo-free hold")
     }
 
+    // Ctrl+click and Ctrl+scroll are shortcuts too: the recording is cancelled, once, and the
+    // release types nothing.
+    for (what, use) in [("click", { (m: inout M) in m.mouseDown() }),
+                        ("scroll", { (m: inout M) in m.scrolled(deltaX: 0, deltaY: -3, isMomentum: false) }),
+                        ("sideways scroll", { (m: inout M) in m.scrolled(deltaX: 1, deltaY: 0, isMomentum: false) })] {
+        var m = M()
+        expect(use(&m), nil, "\(what) with trigger up")
+        expect(m.keyState(held: true), .down, "press before a \(what)")
+        expect(use(&m), .combo, "\(what) during hold")
+        expect(use(&m), nil, "second \(what) (reported once)")
+        expect(m.keyState(held: false), nil, "release after a \(what)")
+        expect(m.keyState(held: true), .down, "press after a \(what)")
+    }
+
+    // A trackpad still coasting from a flick, or fingers resting on it, cancel nothing.
+    do {
+        var m = M()
+        _ = m.keyState(held: true)
+        expect(m.scrolled(deltaX: 0, deltaY: -40, isMomentum: true), nil, "momentum scroll during hold")
+        expect(m.scrolled(deltaX: 0, deltaY: 0, isMomentum: false), nil, "scroll event without distance during hold")
+        expect(m.keyState(held: false), .up, "release after a coasting trackpad")
+    }
+
     // Typing with the trigger NOT held is not a combo.
     do {
         var m = M()
@@ -99,33 +122,29 @@ func hotkeyStateMachineFailures() -> [String] {
 func transcriptionBudgetFailures() -> [String] {
     var failures: [String] = []
 
-    // The old flat values are still the floor.
-    if TranscriptionBudget.seconds(warm: true, sampleCount: 0) != 35 {
-        failures.append("TranscriptionBudget: warm floor changed from 35 s")
-    }
-    if TranscriptionBudget.seconds(warm: false, sampleCount: 0) != 180 {
-        failures.append("TranscriptionBudget: cold floor changed from 180 s")
+    if TranscriptionBudget.seconds(sampleCount: 0) != 35 {
+        failures.append("TranscriptionBudget: floor changed from 35 s")
     }
 
     // The bug it fixes: a 2-minute translated dictation (~0.3x realtime => ~36-72 s decode
     // depending on the Mac) used to hit the flat 35 s watchdog and lose the audio.
     let twoMinutes = 120 * 16_000
-    let budget = TranscriptionBudget.seconds(warm: true, sampleCount: twoMinutes)
-    if budget != 155 { failures.append("TranscriptionBudget: 2 min warm = \(budget), expected 155") }
+    let budget = TranscriptionBudget.seconds(sampleCount: twoMinutes)
+    if budget != 155 { failures.append("TranscriptionBudget: 2 min = \(budget), expected 155") }
     let slowDecode = 120.0 * 0.6   // translating checkpoint on a slower chip, 2x this Mac
     if budget < slowDecode * 2 {
-        failures.append("TranscriptionBudget: 2 min warm budget \(budget) s leaves < 2x headroom over a \(slowDecode) s decode")
+        failures.append("TranscriptionBudget: 2 min budget \(budget) s leaves < 2x headroom over a \(slowDecode) s decode")
     }
 
     // At the recording cap, the budget still covers a slow translating decode.
     let capSamples = Int(RecordingCap.seconds * TranscriptionBudget.sampleRate)
-    let atCap = TranscriptionBudget.seconds(warm: true, sampleCount: capSamples)
+    let atCap = TranscriptionBudget.seconds(sampleCount: capSamples)
     if atCap < RecordingCap.seconds * 0.6 * 1.5 {
         failures.append("TranscriptionBudget: budget at the \(RecordingCap.seconds) s cap (\(atCap) s) can't cover a 0.6x-realtime decode with margin")
     }
 
     // Negative input can't shrink the budget below the floor.
-    if TranscriptionBudget.seconds(warm: true, sampleCount: -5) != 35 {
+    if TranscriptionBudget.seconds(sampleCount: -5) != 35 {
         failures.append("TranscriptionBudget: negative sampleCount changed the budget")
     }
     return failures

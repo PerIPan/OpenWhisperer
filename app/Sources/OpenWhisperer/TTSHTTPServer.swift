@@ -6,7 +6,7 @@ import OpenWhispererKit
 /// TTS server for the bash hook. Loopback-only. Serves exactly what the hook + health
 /// checks need:
 ///   GET  /v1/models        -> 200 minimal models JSON
-///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 500 when Pocket can't say it
+///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 400 without text | 500 when Pocket can't say it
 ///   POST /v1/audio/play    -> 202 Accepted; plays sentence-by-sentence via the in-app player
 ///                             (200 {"status":"muted"|"not_spoken"} when nothing will play)
 ///   POST /mcp              -> MCP (Streamable HTTP) JSON-RPC; exposes the `speak` tool to agents
@@ -120,10 +120,8 @@ final class TTSHTTPServer {
         let method: String
         let path: String
         let body: Data
-        /// Present only when a browser sent the request. Any value at all means the caller is
-        /// a web page, which no legitimate client of this server is.
+        /// Both decide whether a web page sent the request (`LoopbackCaller`).
         let origin: String?
-        /// Used to reject DNS-rebinding, where a hostile name resolves to 127.0.0.1.
         let host: String?
     }
 
@@ -156,36 +154,10 @@ final class TTSHTTPServer {
                        origin: headerValue("origin:"), host: headerValue("host:"))
     }
 
-    /// Whether the request came from something other than a web page pointed at us.
-    ///
-    /// `POST /mcp` with `Content-Type: text/plain` is a CORS *simple* request — no preflight —
-    /// and `MCPServer` is stateless, so without this any site the user visits could `fetch`
-    /// its way to the `speak` tool and talk through their speakers in their own voice. The MCP
-    /// Streamable HTTP spec requires exactly this check for local servers.
-    ///
-    /// No legitimate client sends `Origin`: not curl, not the bash hooks, not Claude Code's or
-    /// agy's MCP client, not Pi's `fetch` (Node/Bun omit it). A localhost origin is allowed
-    /// anyway so a future local web client isn't locked out for no reason.
-    private static func isTrustedCaller(_ req: Request) -> Bool {
-        if let origin = req.origin?.lowercased(), !origin.isEmpty {
-            let allowed = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
-            guard allowed.contains(where: { origin == $0 || origin.hasPrefix($0 + ":") }) else {
-                return false
-            }
-        }
-        // Rebinding defense: the attacker controls DNS, not the Host header the browser sends.
-        // A missing Host is HTTP/1.0 or a raw socket — not a browser — so it is allowed.
-        if let host = req.host?.lowercased(), !host.isEmpty {
-            let name = host.hasPrefix("[") ? "[::1]" : String(host.split(separator: ":").first ?? "")
-            guard ["localhost", "127.0.0.1", "[::1]"].contains(name) else { return false }
-        }
-        return true
-    }
-
     private func route(_ conn: NWConnection, _ req: Request) {
-        guard Self.isTrustedCaller(req) else {
+        guard LoopbackCaller.isTrusted(origin: req.origin, host: req.host) else {
             respond(conn, "403 Forbidden",
-                    Data(#"{"error":"cross-origin requests are not allowed"}"#.utf8),
+                    Data(#"{"error":"requests from web pages are not allowed"}"#.utf8),
                     contentType: "application/json")
             return
         }
@@ -195,14 +167,11 @@ final class TTSHTTPServer {
             respond(conn, "200 OK", Data(json.utf8), contentType: "application/json")
 
         case ("POST", "/v1/audio/speech"):
-            let json = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any]
-            let input = json?["input"] as? String ?? ""
-            // Same validator the MCP `speak` tool uses, so the entry points agree on what a voice
-            // id is. A `speed` in the body is ignored: Pocket TTS has no speed control.
-            let voice = MCPServer.validVoiceID(json?["voice"] as? String) ?? Self.userVoice()
+            guard let request = SpeechRequest(body: req.body) else { return refuseWithoutText(conn) }
+            let voice = request.voice ?? Self.userVoice()
             Task { [tts] in
                 do {
-                    let wav = try await tts.synthesize(input, voice: voice)
+                    let wav = try await tts.synthesize(request.input, voice: voice)
                     self.respond(conn, "200 OK", wav, contentType: "audio/wav")
                 } catch {
                     self.respond(conn, "500 Internal Server Error",
@@ -213,11 +182,8 @@ final class TTSHTTPServer {
         case ("POST", "/v1/audio/play"):
             // Fire-and-forget: hand the text to the in-app player and return immediately. The
             // player synthesizes sentence-by-sentence and queues sequential playback.
-            let json = try? JSONSerialization.jsonObject(with: req.body) as? [String: Any]
-            let input = json?["input"] as? String ?? ""
-            // Same validator the MCP `speak` tool uses; a `speed` (an older Pi extension still
-            // sends one) is ignored: Pocket TTS has no speed control.
-            let voice = MCPServer.validVoiceID(json?["voice"] as? String) ?? Self.userVoice()
+            guard let request = SpeechRequest(body: req.body) else { return refuseWithoutText(conn) }
+            let input = request.input, voice = request.voice ?? Self.userVoice()
             // Muted (menubar): accept and drop, saying so. (Pi checks the mute file itself.)
             if FileManager.default.fileExists(atPath: Paths.ttsMuted.path) {
                 respond(conn, "200 OK", Data(#"{"status":"muted"}"#.utf8), contentType: "application/json")
@@ -272,6 +238,11 @@ final class TTSHTTPServer {
                     Data(#"{"error":"not_found"}"#.utf8),
                     contentType: "application/json")
         }
+    }
+
+    private func refuseWithoutText(_ conn: NWConnection) {
+        respond(conn, "400 Bad Request", Data(#"{"error":"send JSON with the text to speak in \"input\""}"#.utf8),
+                contentType: "application/json")
     }
 
     /// The user's selected TTS voice (global `tts_voice` pref), or the default (Heart). Used when a

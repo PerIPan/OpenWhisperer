@@ -9,9 +9,8 @@ struct DictationTab: View {
 
     // How you talk
     @State private var selectedMode: InteractionMode = .holdToTalk
-    @State private var selectedPTTKey = "ctrl"
+    @State private var selectedPTTKey = PTTKey.ctrl
     @State private var silenceThreshold: Int = 3
-    @State private var pttKeyChanged = false
     @State private var overlayStyle: OverlayStyle = .defaultStyle
 
     // Language & vocabulary
@@ -86,24 +85,18 @@ struct DictationTab: View {
                             .foregroundColor(OWColor.ink)
                         Spacer()
                         if selectedMode != .handsFree {
-                            OWMenuPicker(selection: $selectedPTTKey,
-                                         options: PTTKey.allCases.map { (id: $0.rawValue, label: $0.label) })
+                            OWMenuPicker(selection: Binding(get: { selectedPTTKey },
+                                                            set: { selectedPTTKey = $0; TriggerKey.choose($0) }),
+                                         options: PTTKey.allCases.map { (id: $0, label: $0.label) })
                                 .frame(width: 90)
                         }
-                    }
-                    .onChange(of: selectedPTTKey) { _, newValue in
-                        try? newValue.write(to: Paths.pttHotkey, atomically: true, encoding: .utf8)
-                        if let key = PTTKey(rawValue: newValue) {
-                            TranscriptionOverlay.shared.pttKeyLabel = key.label
-                        }
-                        pttKeyChanged = true
                     }
 
                     if selectedMode == .handsFree {
                         HStack(spacing: 8) {
                             Image(systemName: "speaker.slash")
                                 .font(.system(size: 11))
-                                .foregroundColor(.secondary)
+                                .foregroundColor(OWColor.inkSoft)
                                 .frame(width: 16)
                             Text("Silence").font(OWFont.body(11))
                             Spacer()
@@ -156,7 +149,7 @@ struct DictationTab: View {
                                     .foregroundColor(OWColor.accentDeep)
                                 Text("Say \"hold on\" to interrupt the reply")
                                     .font(OWFont.caption())
-                                    .foregroundColor(.secondary)
+                                    .foregroundColor(OWColor.inkSoft)
                             }
                         }
                     }
@@ -196,9 +189,6 @@ struct DictationTab: View {
                     .frame(width: 110)
                 }
 
-                if pttKeyChanged {
-                    InlineBadge(text: "Restart app to apply new hotkey", color: OWColor.warn)
-                }
                 if let err = dictationManager.error {
                     InlineBadge(text: err, color: OWColor.danger)
                 }
@@ -305,11 +295,15 @@ struct DictationTab: View {
                         if focusSelection == "CUSTOM" {
                             OWTextField(placeholder: "App name", text: $customFocusApp)
                                 .onChange(of: customFocusApp) { _, newValue in
-                                    if !newValue.isEmpty {
-                                        focusAppName = newValue
-                                        debouncedSaveFocusApp()
-                                    }
+                                    focusAppName = newValue
+                                    debouncedSaveFocusApp()
                                 }
+                            if FocusTarget.stored(customFocusApp) == nil {
+                                Text(FocusTarget.customNameHint)
+                                    .font(OWFont.caption())
+                                    .foregroundColor(OWColor.warn)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
 
                         OWCheckbox(label: "Return to the previous app afterwards", isOn: $autoFocusReturn)
@@ -336,7 +330,7 @@ struct DictationTab: View {
                 if let hint = automationHint {
                     Text(hint)
                         .font(OWFont.caption())
-                        .foregroundColor(.secondary)
+                        .foregroundColor(OWColor.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -347,7 +341,7 @@ struct DictationTab: View {
     // MARK: - Helpers
 
     private var automationHint: String? {
-        if autoFocusEnabled {
+        if autoFocusEnabled, FocusTarget.stored(focusAppName) != nil {
             var steps = ["focus target app", "insert text"]
             if autoSubmit { steps.append("press enter") }
             if autoFocusReturn { steps.append("return to previous") }
@@ -389,8 +383,12 @@ struct DictationTab: View {
     }
 
     private func saveFocusApp() {
-        guard autoFocusEnabled, !focusAppName.isEmpty else { return }
-        try? focusAppName.write(to: Paths.autoFocusApp, atomically: true, encoding: .utf8)
+        guard autoFocusEnabled else { return }
+        guard let target = FocusTarget.stored(focusAppName) else {
+            try? FileManager.default.removeItem(at: Paths.autoFocusApp)
+            return
+        }
+        try? target.write(to: Paths.autoFocusApp, atomically: true, encoding: .utf8)
         // Owner-only — the target app name is read by the local server.
         try? FileManager.default.setAttributes([.posixPermissions: 0o600],
                                                ofItemAtPath: Paths.autoFocusApp.path)
@@ -426,12 +424,7 @@ struct DictationTab: View {
            let saved = Int(savedStr.trimmingCharacters(in: .whitespacesAndNewlines)) {
             silenceThreshold = saved
         }
-        if let savedKey = try? String(contentsOf: Paths.pttHotkey, encoding: .utf8)
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-           let key = PTTKey(rawValue: savedKey) {
-            selectedPTTKey = savedKey
-            TranscriptionOverlay.shared.pttKeyLabel = key.label
-        }
+        selectedPTTKey = TriggerKey.stored
         if let savedLang = try? String(contentsOf: Paths.sttLanguage, encoding: .utf8),
            !savedLang.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let lang = savedLang.trimmingCharacters(in: .whitespacesAndNewlines)

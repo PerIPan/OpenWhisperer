@@ -1,7 +1,8 @@
 import Foundation
 
 /// The decision core of `HotkeyManager`: turns "is the trigger key held?" observations and
-/// other-key presses into hotkey events. Pure, so the stuck-recording paths are unit-tested.
+/// presses of other keys and mouse buttons into hotkey events. Pure, so the stuck-recording
+/// paths are unit-tested.
 ///
 /// **Why it exists (issue #26, "hold-to-talk occasionally sticks in recording").** Hold-to-talk
 /// starts recording on key *down*. The old manager also suppressed the release callback whenever
@@ -18,11 +19,12 @@ public struct HotkeyStateMachine: Sendable, Equatable {
     public enum Event: Sendable, Equatable {
         /// The trigger key went down. Hold-to-talk starts recording here.
         case down
-        /// The trigger key was released with no other key pressed during the hold.
+        /// The trigger key was released with nothing else pressed during the hold.
         case up
-        /// Another key went down while the trigger was held: the press belonged to a shortcut
-        /// (Ctrl+C), not to dictation. Reported once per hold; the release that follows reports
-        /// nothing, so the toggle modes never fire on it.
+        /// Another key or a mouse button went down, or something was scrolled, while the trigger
+        /// was held: the press belonged to a shortcut (Ctrl+C, Ctrl+click), not to dictation.
+        /// Reported once per hold; the release that follows reports nothing, so the toggle modes
+        /// never fire on it.
         case combo
     }
 
@@ -56,6 +58,17 @@ public struct HotkeyStateMachine: Sendable, Equatable {
         guard isDown, !wasCombo else { return nil }
         wasCombo = true
         return .combo
+    }
+
+    /// A mouse button went down.
+    public mutating func mouseDown() -> Event? { otherKeyDown() }
+
+    /// Something was scrolled. A trackpad goes on scrolling by itself after a flick
+    /// (`isMomentum`) and reports fingers that only rest on it (no distance): neither is meant
+    /// for the trigger key, and both would cancel a real dictation.
+    public mutating func scrolled(deltaX: Double, deltaY: Double, isMomentum: Bool) -> Event? {
+        guard !isMomentum, deltaX != 0 || deltaY != 0 else { return nil }
+        return otherKeyDown()
     }
 
     /// The live modifier state, read while the key is believed held. Only ever *releases*: a

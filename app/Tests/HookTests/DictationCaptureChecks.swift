@@ -1,0 +1,125 @@
+import Foundation
+
+/// How the app records: microphone, trigger key, Hands-Free and the debug log. None of it runs
+/// here (no microphone, no screen), so the source is checked, comments stripped. The decisions
+/// are in Kit and tested there.
+func dictationCaptureFailures() -> [String] {
+    var failures: [String] = []
+    let app = Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer")
+    let files = swiftFiles(in: app)
+    func code(_ name: String) -> String { files.first { $0.name == name }?.code ?? "" }
+    func body(_ function: String, _ file: String) -> String {
+        guard let body = functionBody(named: function, in: code(file)) else {
+            failures.append("\(file): func \(function)() not found")
+            return ""
+        }
+        return body
+    }
+    /// The files that hold `text`, and how often.
+    func uses(of text: String) -> [String: Int] {
+        var found: [String: Int] = [:]
+        for file in files {
+            let count = file.code.components(separatedBy: text).count - 1
+            if count > 0 { found[file.name, default: 0] += count }
+        }
+        return found
+    }
+
+    // MARK: No microphone
+
+    // Without an input installTap raises an Objective-C exception, which ends the app.
+    let open = body("openEngine", "AudioRecorder.swift")
+    if let check = open.range(of: "guard MicrophoneInput.isConnected("),
+       let tap = open.range(of: ".installTap(") {
+        if !(open.range(of: "inputNode.inputFormat(forBus: 0)").map { $0.lowerBound < check.lowerBound } ?? false) {
+            failures.append("openEngine() must check the input node's inputFormat: its outputFormat looks usable without a microphone")
+        }
+        if check.lowerBound > tap.lowerBound {
+            failures.append("openEngine() must check MicrophoneInput.isConnected before installTap")
+        }
+    } else {
+        failures.append("openEngine() must check MicrophoneInput.isConnected and then install the tap")
+    }
+    if (uses(of: ".installTap(")["AudioRecorder.swift"] ?? 0) != 1 {
+        failures.append("AudioRecorder must install its tap in one place, openEngine()")
+    }
+    for start in ["startRecording", "startListening", "startBuffering", "resumeListening"] {
+        let starting = body(start, "AudioRecorder.swift")
+        guard let opened = starting.range(of: "openMicrophone() else { return false }"),
+              let state = starting.range(of: "state = .") else {
+            failures.append("AudioRecorder.\(start)() must return false when openMicrophone() does")
+            continue
+        }
+        if state.lowerBound < opened.lowerBound {
+            failures.append("AudioRecorder.\(start)() must not change its state before the microphone is open")
+        }
+    }
+
+    // MARK: Another microphone, and waking up
+
+    for event in [".AVAudioEngineConfigurationChange", "kAudioHardwarePropertyDefaultInputDevice", "NSWorkspace.didWakeNotification"]
+    where !code("AudioRecorder.swift").contains(event) {
+        failures.append("AudioRecorder must watch \(event)")
+    }
+    for function in ["openEngine", "closeEngine", "reopenMicrophone"]
+    where body(function, "AudioRecorder.swift").contains("pcmBuffers = ") {
+        failures.append("AudioRecorder.\(function)() must keep what was recorded (pcmBuffers)")
+    }
+    let lost = body("handleInputChange", "DictationManager.swift")
+    if !lost.contains("recordingCutShort = true")
+        || !body("heldEnter", "DictationManager.swift").contains("if recordingCutShort { return .microphoneStopped }") {
+        failures.append("A recording that lost its microphone must be typed without Enter, and say so (.microphoneStopped)")
+    }
+
+    // MARK: The trigger key with the mouse
+
+    let watched = code("HotkeyManager.swift")
+    for event in [".keyDown", ".leftMouseDown", ".rightMouseDown", ".otherMouseDown", ".scrollWheel"]
+    where watched.range(of: #"watched: NSEvent\.EventTypeMask = \[[^\]]*\"# + event + #"\b"#, options: .regularExpression) == nil {
+        failures.append("HotkeyManager must watch \(event): with the trigger held it is a shortcut, not dictation")
+    }
+    if watched.components(separatedBy: "matching: Self.watched").count - 1 != 2 {
+        failures.append("Both monitors of HotkeyManager must match Self.watched")
+    }
+    if !watched.contains("isMomentum: !event.momentumPhase.isEmpty") {
+        failures.append("HotkeyManager must tell the state machine about momentum: a coasting trackpad must not cancel a dictation")
+    }
+
+    // MARK: Hands-Free
+
+    if body("handsFreeFlushAndTranscribe", "DictationManager.swift").contains("targetPID") {
+        failures.append("handsFreeFlushAndTranscribe() must not read targetPID, which every press of the trigger key sets: use the app the recording started in")
+    }
+    if body("startHandsFreeRecording", "DictationManager.swift").range(
+        of: #"captureTargetApp\(\)\s+recordingTarget = targetPID"#, options: .regularExpression) == nil {
+        failures.append("startHandsFreeRecording() must keep the app the recording starts in")
+    }
+    if !body("deactivateHandsFree", "DictationManager.swift").contains("bargedIn = false") {
+        failures.append("deactivateHandsFree() must clear bargedIn")
+    }
+    let detector = code("KeywordDetector.swift")
+    if detector.range(of: #"onKeywordDetected\?\(\.holdOn\)\s+if isRunning \{ restart\(\) \}"#, options: .regularExpression) == nil {
+        failures.append("After \"hold on\" the detector may start again only while it still runs: the callback stops it for the recording")
+    }
+
+    // Speech Recognition is asked for only when Hands-Free is switched on.
+    if uses(of: ".requestAuthorization") != ["KeywordDetector.swift": 1]
+        || !body("requestPermission", "KeywordDetector.swift").contains("SFSpeechRecognizer.requestAuthorization") {
+        failures.append("Speech Recognition must be asked for only in KeywordDetector.requestPermission()")
+    }
+    if uses(of: ".requestPermission()") != ["DictationManager.swift": 1]
+        || !body("activateHandsFree", "DictationManager.swift").contains("keywordDetector.requestPermission()") {
+        failures.append("Only activateHandsFree() may ask for Speech Recognition: no other mode needs it")
+    }
+
+    // MARK: The debug log
+
+    let writers = uses(of: "paste_debug.log").keys.filter { !["Diagnostics.swift", "AdvancedTab.swift"].contains($0) }
+    if writers != ["DebugLog.swift"] {
+        failures.append("Only DebugLog may write paste_debug.log, so that its size limit always applies; found in: \(writers.sorted())")
+    }
+    if !body("applicationDidFinishLaunching", "AppDelegate.swift").contains("DebugLog.removeHeardText()") {
+        failures.append("AppDelegate must delete at launch what Hands-Free heard and logged through 2.1.1")
+    }
+    return failures
+}

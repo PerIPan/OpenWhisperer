@@ -34,6 +34,7 @@ import Security
 actor PocketSpeaker {
     enum Failure: Error, CustomStringConvertible {
         case noProgram, sealBroken, notReady, resting, changed(String), download(String), run(String)
+        case nothingToSay, tooLong
 
         var description: String {
             switch self {
@@ -44,6 +45,16 @@ actor PocketSpeaker {
             case .changed(let f): return "\(f) is not the pinned file"
             case .download(let why): return "download failed: \(why)"
             case .run(let why): return "run failed: \(why)"
+            case .nothingToSay: return "no text"
+            case .tooLong: return "more speech than one run may make"
+            }
+        }
+
+        /// The text's fault, not the voice's: it never pauses the voice for the lines after it.
+        var isAboutTheText: Bool {
+            switch self {
+            case .nothingToSay, .tooLong: return true
+            default: return false
             }
         }
     }
@@ -118,10 +129,13 @@ actor PocketSpeaker {
         status.set(.checking, for: model)
         do {
             try await task.value
+            guard modelTasks[model.name] == task else { throw CancellationError() }
             modelTasks[model.name] = nil
             modelBackoff[model.name] = nil
             status.set(.ready, for: model)
         } catch {
+            // `forgetFiles` dropped this attempt; what it left behind says nothing about the next.
+            guard modelTasks[model.name] == task else { throw CancellationError() }
             modelTasks[model.name] = nil
             if error is CancellationError {
                 status.set(.notStarted, for: model)
@@ -136,15 +150,40 @@ actor PocketSpeaker {
     }
 
     /// Settings' "Try Again": forget the waits after failed fetches and failed lines, then load the
-    /// model again (or, when it is loaded and only resting, let the next line run).
-    func retry(_ model: PocketModel) async {
+    /// voice's model and file again (or, when the model is loaded and only resting, let the next
+    /// line run).
+    func retry(_ voice: PocketVoice) async {
+        let model = voice.model
         modelBackoff[model.name] = nil
         health[model.name] = nil
+        retryFile(of: voice)
+        async let file: Void = prepareFile(of: voice)
         if modelReady.contains(model.name) {
             status.set(.ready, for: model)
         } else {
             try? await prepare(model)
         }
+        await file
+    }
+
+    /// Settings' "Delete models" is about to delete every file here: stop what is being fetched and
+    /// forget what was checked. Otherwise a deleted model still counts as ready, and the first
+    /// reply after it is lost.
+    func forgetFiles() async {
+        let models = Array(modelTasks.values), voices = Array(voiceTasks.values)
+        modelTasks = [:]
+        voiceTasks = [:]
+        for task in models { task.cancel() }
+        for task in voices { task.cancel() }
+        for task in models { _ = await task.result }
+        for task in voices { _ = await task.result }
+        checked = [:]
+        expectedConfig = [:]
+        modelReady = []
+        modelBackoff = [:]
+        voiceBackoff = [:]
+        health = [:]
+        status.forget()
     }
 
     /// Start fetching (and checking) `model` in the background unless it is ready, already on its
@@ -154,6 +193,12 @@ actor PocketSpeaker {
         guard Self.program != nil, !modelReady.contains(model.name), modelTasks[model.name] == nil,
               modelBackoff[model.name]?.isResting(at: Date()) != true else { return }
         Task { try? await self.prepare(model) }
+    }
+
+    /// The same for a voice: its model, and its own file when that failed before.
+    func fetchIfIdle(_ voice: PocketVoice) {
+        fetchIfIdle(voice.model)
+        if status.fileState(of: voice).isProblem { Task { await self.prepareFile(of: voice) } }
     }
 
     /// The state a failed fetch, check or run leaves a model in.
@@ -205,6 +250,15 @@ actor PocketSpeaker {
             throw Failure.sealBroken
         }
         programStamp = before
+        let start = try? await PocketProcess.run(
+            PocketTTS.firstStartArguments(
+                program: Self.real(program).path, pocketFolder: Self.real(Self.folder).path,
+                app: Self.real(Bundle.main.bundleURL).path,
+                home: Self.real(FileManager.default.homeDirectoryForCurrentUser).path),
+            environment: PocketTTS.environment(pocketFolder: Self.real(Self.folder).path),
+            input: Data(), seconds: PocketTTS.firstStartSeconds, maxOutput: 1 << 16)
+        // Slow or failed, the voice is still tried: the lines themselves say whether it works.
+        if start?.status != 0 { NSLog("Pocket TTS: the program's first start did not end well (\(start.map { $0.timedOut ? "timed out" : "exit \($0.status)" } ?? "not run"))") }
         return program
     }
 
@@ -219,19 +273,35 @@ actor PocketSpeaker {
         if let running = voiceTasks[voice.id] { return try await running.value }
         let task = Task { try await self.checkedFile(voice.file, at: url, canDownload: !voice.bundled, session: Self.voiceSession) }
         voiceTasks[voice.id] = task
-        defer { voiceTasks[voice.id] = nil }
         do {
             let checkedURL = try await task.value
+            guard voiceTasks[voice.id] == task else { throw CancellationError() }
+            voiceTasks[voice.id] = nil
             voiceBackoff[voice.id] = nil
+            status.setFile(.ready, of: voice)
             return checkedURL
         } catch {
+            guard voiceTasks[voice.id] == task else { throw CancellationError() }
+            voiceTasks[voice.id] = nil
             if !(error is CancellationError) {
                 var backoff = voiceBackoff[voice.id] ?? PocketHealth(failuresBeforeRest: 1)
                 backoff.recordFailure(at: Date())
                 voiceBackoff[voice.id] = backoff
+                status.setFile(Self.state(after: error, retryAt: backoff.restingUntil), of: voice)
             }
             throw error
         }
+    }
+
+    /// Fetch and check a voice's own file before its first line. A failure is on the board.
+    func prepareFile(of voice: PocketVoice) async {
+        guard Self.program != nil else { return }
+        _ = try? await voiceFile(voice)
+    }
+
+    /// Someone asks for this voice by hand: forget the wait after a failed fetch of its file.
+    func retryFile(of voice: PocketVoice) {
+        voiceBackoff[voice.id] = nil
     }
 
     // MARK: - Speaking
@@ -243,6 +313,8 @@ actor PocketSpeaker {
     /// with its own backoff.
     func samples(_ text: String, voice: PocketVoice) async throws -> [Float] {
         guard Self.program != nil else { throw Failure.noProgram }
+        let spoken = PocketText.spoken(text, language: voice.language)
+        guard !spoken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.nothingToSay }
         let model = voice.model
         let now = Date()
         guard health[model.name]?.isResting(at: now) != true else { throw Failure.resting }
@@ -265,7 +337,6 @@ actor PocketSpeaker {
             let program = try await verifiedProgram()
             try modelUnchanged(model)
             try unchanged(voiceURL)
-            let spoken = PocketText.spoken(text, language: voice.language)
             let argv = PocketTTS.arguments(
                 program: Self.real(program).path, config: Self.real(Self.config(model)).path, voice: Self.real(voiceURL).path,
                 pocketFolder: Self.real(Self.folder).path, app: Self.real(Bundle.main.bundleURL).path,
@@ -274,14 +345,18 @@ actor PocketSpeaker {
                 argv, environment: PocketTTS.environment(pocketFolder: Self.real(Self.folder).path),
                 input: Data(spoken.utf8), seconds: PocketTTS.runSeconds(for: spoken), maxOutput: PocketTTS.maxOutputBytes)
             if result.timedOut { throw Failure.run("past its \(Int(PocketTTS.runSeconds(for: spoken))) s limit") }
-            if result.tooLarge { throw Failure.run("output over its cap") }
+            if result.tooLarge { throw Failure.tooLong }
             guard result.status == 0, !result.signalled else { throw Failure.run("exit \(result.status)") }
             let samples = try PocketWAV.samples(fromWAV: result.output, gainDB: voice.gainDB)
             health[model.name] = nil
-            status.set(.ready, for: model)
+            if modelReady.contains(model.name) { status.set(.ready, for: model) }
             return samples
         } catch {
             if error is CancellationError || Task.isCancelled { throw CancellationError() }
+            if (error as? Failure)?.isAboutTheText == true {
+                NSLog("Pocket TTS (\(voice.id)): \(error); this line is not spoken")
+                throw error
+            }
             var runs = health[model.name] ?? PocketHealth()
             runs.recordFailure(at: Date())
             health[model.name] = runs
@@ -449,12 +524,14 @@ actor PocketSpeaker {
     }
 }
 
-/// Each Pocket model's `PocketModelState`, by model name. A lock, not an actor: the `speak` handler
+/// Each Pocket model's `PocketModelState`, by model name, and each voice's own file's, by voice id
+/// (`.ready` until a fetch or check of it fails). A lock, not an actor: the `speak` handler
 /// must read it at once on the HTTP queue. Until a model has a state of its own it is `.notStarted`
 /// — or `.unavailable` when the app has no program to run (`swift run`).
 final class PocketStatus: @unchecked Sendable {
     private let lock = NSLock()
     private var states: [String: PocketModelState] = [:]
+    private var files: [String: PocketModelState] = [:]
     private var listener: (@Sendable () -> Void)?
 
     func state(of model: PocketModel) -> PocketModelState {
@@ -471,7 +548,33 @@ final class PocketStatus: @unchecked Sendable {
         listener?()
     }
 
-    /// Called (on whatever thread changed it) after any model's state changes. One listener.
+    func fileState(of voice: PocketVoice) -> PocketModelState {
+        lock.withLock { files[voice.id] } ?? .ready
+    }
+
+    /// The voices whose own file has a state, by voice id.
+    var fileStates: [String: PocketModelState] { lock.withLock { files } }
+
+    func setFile(_ state: PocketModelState, of voice: PocketVoice) {
+        let listener: (@Sendable () -> Void)? = lock.withLock {
+            guard (files[voice.id] ?? .ready) != state else { return nil }
+            files[voice.id] = state
+            return self.listener
+        }
+        listener?()
+    }
+
+    /// Every state back to the start: the files are gone.
+    func forget() {
+        let listener = lock.withLock { () -> (@Sendable () -> Void)? in
+            states = [:]
+            files = [:]
+            return self.listener
+        }
+        listener?()
+    }
+
+    /// Called (on whatever thread changed it) after any state changes. One listener.
     func onChange(_ listener: @escaping @Sendable () -> Void) {
         lock.withLock { self.listener = listener }
     }

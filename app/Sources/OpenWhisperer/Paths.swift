@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 enum Paths {
     /// ~/Library/Application Support/OpenWhisperer
@@ -16,15 +17,11 @@ enum Paths {
     /// Bundled UserPromptSubmit hook (Claude Code + Codex voice-turn detection)
     static let voiceContextHook = resources.appendingPathComponent("hooks").appendingPathComponent("voice-context.sh")
 
-    /// Bundled speak script
-    static let speakScript = resources.appendingPathComponent("scripts").appendingPathComponent("speak.sh")
-
     /// Setup marker file
     static let setupComplete = appSupport.appendingPathComponent(".setup-complete")
 
-    /// Log file (native TTS server)
+    /// The log of the server in 1.x, which could hold dictated text. Deleted at launch.
     static let serverLog = appSupport.appendingPathComponent("server.log")
-    static let setupLog = appSupport.appendingPathComponent("setup.log")
 
     // The collapsible-card expand prefs (setup_expanded / voice_settings_expanded /
     // server_expanded) died with the pop-over — the tabbed Settings window has no
@@ -37,7 +34,14 @@ enum Paths {
     /// WhisperKit's HuggingFace hub root. Kept under Application Support rather than
     /// the user's (often iCloud-synced) ~/Documents, mirroring the legacy
     /// ~/Documents/huggingface layout so a one-time move suffices.
-    static let whisperHubBase = modelsDir.appendingPathComponent("huggingface")
+    static let whisperHubFolder = modelsDir.appendingPathComponent("huggingface")
+    /// The same folder, for loading or downloading a model: waits for a move into it that is
+    /// still under way (`ModelStorage.migrateWhisperHubIfNeeded`), or the model would be
+    /// downloaded a second time. Never on the main thread, which only looks whether it is there.
+    static var whisperHubBase: URL {
+        if !Thread.isMainThread { ModelStorage.waitForWhisperMove() }
+        return whisperHubFolder
+    }
 
     /// Auto-submit flag file (read in-process by the Swift app)
     static let autoSubmitFlag = appSupport.appendingPathComponent("auto_submit")
@@ -97,10 +101,13 @@ enum Paths {
     /// overridable per-project via OW_TTS_RESPONSE.
     static let ttsResponseMode = appSupport.appendingPathComponent("tts_response_mode")
 
-    /// Voice-turn signal (hash + unix timestamp) written by the app on each
-    /// dictation; read & claimed by the UserPromptSubmit hook (voice-context.sh).
-    static let voiceTurn = appSupport.appendingPathComponent("voice_turn")
+    /// One file per dictation (`VoiceTurns`), written by the app; read and claimed by the hooks
+    /// and Pi's extension.
+    static let voiceTurns = appSupport.appendingPathComponent("voice_turns")
 
+    /// The single file 2.1.1 and earlier wrote instead. Read by the hooks and Pi for one more
+    /// release; the app only deletes an old one.
+    static let voiceTurn = appSupport.appendingPathComponent("voice_turn")
 
     /// Push-to-talk hotkey preference (ctrl, option, cmd, fn)
     static let pttHotkey = appSupport.appendingPathComponent("ptt_hotkey")
@@ -139,58 +146,18 @@ enum Paths {
     /// Most recently connected agent (claudeCode, codexCLI, pi, antigravity)
     static let selectedPlatform = appSupport.appendingPathComponent("selected_platform")
 
-    /// Claude Code settings
-    static let claudeSettings: URL = {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".claude").appendingPathComponent("settings.json")
-    }()
-
-    /// Claude Code user config (~/.claude.json) — holds user-scope MCP servers under `mcpServers`.
-    static let claudeJSON: URL = {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude.json")
-    }()
-
-    /// Codex CLI config (~/.codex/config.toml) — holds the `speak` MCP server.
-    static let codexConfig: URL = {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".codex").appendingPathComponent("config.toml")
-    }()
-
-    /// Codex CLI hooks (~/.codex/hooks.json) — holds the UserPromptSubmit hook. Codex reads
-    /// hooks from either file but warns when one layer carries both, and other tools already
-    /// keep theirs here, so the hook lives here rather than inline in config.toml.
-    static let codexHooks: URL = {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".codex").appendingPathComponent("hooks.json")
-    }()
+    /// The agents' own config files (`AgentFiles`, Kit).
+    static let agentFiles = AgentFiles(home: FileManager.default.homeDirectoryForCurrentUser)
+    static let claudeSettings = agentFiles.claudeSettings
+    static let codexConfig = agentFiles.codexConfig
+    static let piExtensionDest = agentFiles.piExtension
+    static let agyHooksConfig = agentFiles.agyHooks
 
     /// Pi coding agent — bundled extension source (Resources/pi/openwhisperer.ts).
     static let piExtensionSource = resources.appendingPathComponent("pi").appendingPathComponent("openwhisperer.ts")
 
-    /// Pi coding agent — install destination (~/.pi/agent/extensions/openwhisperer.ts).
-    static let piExtensionDest: URL = {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".pi").appendingPathComponent("agent")
-            .appendingPathComponent("extensions").appendingPathComponent("openwhisperer.ts")
-    }()
-
     /// Bundled PreInvocation hook (Antigravity CLI voice-turn detection).
     static let agyPreInvocationHook = resources.appendingPathComponent("hooks").appendingPathComponent("agy-previnvocation.sh")
-
-    /// Antigravity CLI global MCP config (~/.gemini/config/mcp_config.json) — holds the
-    /// `speak` tool registration over its SSE (serverUrl) transport.
-    static let agyMCPConfig: URL = {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".gemini").appendingPathComponent("config").appendingPathComponent("mcp_config.json")
-    }()
-
-    /// Antigravity CLI global hooks config (~/.gemini/config/hooks.json) — holds the
-    /// PreInvocation early-speak hook. Global, not per-workspace: confirmed live to fire for
-    /// any workspace, matching how Claude/Codex/Pi are one-time, not per-project, installs.
-    static let agyHooksConfig: URL = {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".gemini").appendingPathComponent("config").appendingPathComponent("hooks.json")
-    }()
 
     /// Ensure directories exist
     static func ensureDirectories() {

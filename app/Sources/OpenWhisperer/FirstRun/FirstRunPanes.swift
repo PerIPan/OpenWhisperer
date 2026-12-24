@@ -53,7 +53,7 @@ struct FirstRunDictatePane: View {
     @EnvironmentObject var dictationManager: DictationManager
 
     @State private var selectedMode: InteractionMode = .holdToTalk
-    @State private var selectedPTTKey = PTTKey.ctrl.rawValue
+    @State private var selectedPTTKey = PTTKey.ctrl
     @State private var selectedLanguage = "en"
 
     var body: some View {
@@ -76,16 +76,11 @@ struct FirstRunDictatePane: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if selectedMode != .handsFree {
-                    OWPickerRow(label: "Hold key", labelWidth: 78) {
-                        OWMenuPicker(selection: $selectedPTTKey,
-                                     options: PTTKey.allCases.map { (id: $0.rawValue, label: $0.label) })
+                    OWPickerRow(label: "Trigger key", labelWidth: 78) {
+                        OWMenuPicker(selection: Binding(get: { selectedPTTKey },
+                                                        set: { selectedPTTKey = $0; TriggerKey.choose($0) }),
+                                     options: PTTKey.allCases.map { (id: $0, label: $0.label) })
                             .frame(maxWidth: .infinity)
-                    }
-                    .onChange(of: selectedPTTKey) { _, newValue in
-                        try? newValue.write(to: Paths.pttHotkey, atomically: true, encoding: .utf8)
-                        if let key = PTTKey(rawValue: newValue) {
-                            TranscriptionOverlay.shared.pttKeyLabel = key.label
-                        }
                     }
                 }
 
@@ -117,10 +112,7 @@ struct FirstRunDictatePane: View {
 
     private func load() {
         selectedMode = InteractionMode.load()
-        if let key = try? String(contentsOf: Paths.pttHotkey, encoding: .utf8) {
-            let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-            if PTTKey(rawValue: trimmed) != nil { selectedPTTKey = trimmed }
-        }
+        selectedPTTKey = TriggerKey.stored
         // Membership-checked like `DictationTab.load()`: an unrecognized code from a stale
         // `stt_language` would otherwise show as a raw string in the picker's label instead
         // of falling back to the default.
@@ -162,11 +154,12 @@ struct FirstRunVoicePane: View {
                         Button(action: preview) {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 9, weight: .bold))
-                                .foregroundColor(OWColor.accent)
+                                .foregroundColor(OWColor.accentDeep)
                                 .frame(width: 22, height: 22)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Play a sample")
                         .help("Hear this voice read a fixed sample in its own language. It previews the voice, not the persona — a persona changes the words the model writes, not how the voice sounds.")
                     }
                 }
@@ -305,6 +298,7 @@ struct FirstRunAgentPane: View {
                             .foregroundColor(OWColor.inkFaint)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Show the config to apply by hand")
                     .help("Show the config to apply by hand")
                 }
                 Text(isConnected ? "Connected"
