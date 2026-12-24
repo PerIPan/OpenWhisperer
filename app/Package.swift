@@ -30,7 +30,9 @@ let package = Package(
         // Do NOT go back to hakanensari/WhisperKit's `main`: it is *diverged*, missing both
         // v1.0.0 and the EOT fix, so it is a downgrade, not an upgrade. The fork itself stays
         // reachable, but nothing here needs it any more.
-        .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "1.1.0"),
+        // 1.2.0 (18 Dec 2026) is the floor: before it, a chunk of a long dictation that failed on the
+        // Neural Engine went missing without an error, and noSpeechProb was never computed.
+        .package(url: "https://github.com/argmaxinc/WhisperKit.git", from: "1.2.0"),
         // TTS: none. FluidAudio (Kokoro, then Supertonic-3 too) was dropped on 3 Nov 2026, when the
         // owner removed both engines: Pocket TTS is the only one, and it is a bundled program
         // (`Contents/Helpers/pocket-tts`, pinned by `build-dmg.sh`), not a package. Nothing else
