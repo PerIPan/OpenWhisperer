@@ -35,7 +35,7 @@ A bug-fix release, from a review of the whole app.
 - **Silence types nothing.** A recording without speech used to be typed as "you" or "Thank you."; the app now says "Nothing heard."
 - **The end of a long dictation is no longer lost** in languages other than English or with a custom vocabulary. If a part can't be transcribed, the app says so.
 - **Recent Dictations, in the menubar menu,** holds the last 10. A click copies one. The list is never saved to disk and is gone when the app quits.
-- **A shortcut with the mouse is not a dictation:** Ctrl+click and Ctrl+scroll cancel the recording, as Ctrl+C already did.
+- **A shortcut with the mouse is not a dictation:** Ctrl+click and Ctrl+scroll cancel the recording, as Ctrl+C already did, when they come within a second of pressing the trigger key. Later clicks and scrolls change nothing.
 - **No crash without a microphone.** The app says "No microphone is connected." A microphone that changes during a recording no longer ends it.
 - **Text typed key by key stops when another app comes to the front;** the rest is not typed there and Return is not pressed.
 - **Custom vocabulary leaves real words alone:** with "Claude" in the list, "the cloud is down" stays as said.

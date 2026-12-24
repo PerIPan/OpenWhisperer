@@ -44,6 +44,15 @@ func hookCommandFailures() -> [String] {
         ("bash \"$HOME/OpenWhisperer/hooks/voice-context.sh\"", "/Users/x/OpenWhisperer/hooks/voice-context.sh"),
         ("~/OpenWhisperer/hooks/voice-context.sh", "/Users/x/OpenWhisperer/hooks/voice-context.sh"),
         ("$OW_HOME/OpenWhisperer/hooks/voice-context.sh", nil),
+        // Wrapped by hand in a command line of its own.
+        ("bash -c 'OW_TTS_STYLE=rich \(bundle)/voice-context.sh'", "\(bundle)/voice-context.sh"),
+        ("bash -lc \"export OW_TTS_VOICE=pocket:vera; \(bundle)/voice-context.sh\"", "\(bundle)/voice-context.sh"),
+        ("sh -c '/usr/bin/env OW_TTS_STYLE=rich \(bundle)/voice-context.sh'", "\(bundle)/voice-context.sh"),
+        ("bash -c 'OW_TTS_STYLE=rich $HOME/OpenWhisperer/hooks/voice-context.sh'", "/Users/x/OpenWhisperer/hooks/voice-context.sh"),
+        ("bash -c 'OW_TTS_STYLE=rich /My\\ Apps/OpenWhisperer.app/Contents/Resources/hooks/voice-context.sh'", nil),
+        ("bash '/Users/o'\\''neil/My Apps/OpenWhisperer.app/Contents/Resources/hooks/voice-context.sh'",
+         "/Users/o'neil/My Apps/OpenWhisperer.app/Contents/Resources/hooks/voice-context.sh"),
+        ("cd ~/OpenWhisperer && ./hooks/voice-context.sh", nil),
         ("/usr/local/bin/ding", nil),
     ]
     for (command, want) in scripts {

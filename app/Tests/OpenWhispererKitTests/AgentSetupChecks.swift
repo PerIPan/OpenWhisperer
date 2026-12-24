@@ -219,6 +219,19 @@ func agentSetupFailures() -> [String] {
         expect(groups?.count == 2 && last == "/bin/lint", "codex.repairKeepsOrder", f.text(".codex/hooks.json") ?? "")
         expect(!f.setup.repairHook(of: .claudeCode) && !fm.fileExists(atPath: f.home.appendingPathComponent(".claude").path), "repairAddsNothing")
     }
+    // The same for an entry the user wrapped in a command line of its own.
+    inHome { f in
+        let link = f.home.deletingLastPathComponent().appendingPathComponent("OpenWhisperer.app")
+        try fm.createSymbolicLink(at: link, withDestinationURL: f.bundle)
+        let script = link.appendingPathComponent("Contents/Resources/hooks/voice-context.sh").path
+        let hooks = #"{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"bash -c 'OW_TTS_STYLE=rich \#(script)'"}]}]}}"#
+        for (agent, path) in [(AgentSetup.Agent.claudeCode, ".claude/settings.json"), (.codexCLI, ".codex/hooks.json")] {
+            try f.write(hooks, path)
+            expect(!f.setup.repairHook(of: agent) && f.text(path) == hooks, "\(agent).wrappedEntryNotRewritten", f.text(path) ?? "")
+        }
+        try fm.removeItem(at: link)
+        expect(f.setup.repairHook(of: .codexCLI), "codex.deadWrappedEntryRepaired")
+    }
     inHome { f in
         var refused = f
         refused.app.placeProblem = "Move the app first."

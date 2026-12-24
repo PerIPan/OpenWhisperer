@@ -64,6 +64,13 @@ func pocketReadinessFailures() -> [String] {
         failures.append("PocketModelState.asOf: a rest still running stays resting")
     }
     if PocketModelState.checking.asOf(now) != .checking { failures.append("PocketModelState.asOf: other states unchanged") }
+    // When to look again: the first rest to end, and never for a state that is not a rest.
+    let rests: [PocketModelState] = [.ready, .resting(until: now.addingTimeInterval(300)), .checking,
+                                     .resting(until: now.addingTimeInterval(60)), .failed(reason: "x", retryAt: now)]
+    if PocketModelState.nextRestEnd(rests) != now.addingTimeInterval(60)
+        || PocketModelState.nextRestEnd([.ready, .failed(reason: "x", retryAt: now)]) != nil {
+        failures.append("PocketModelState.nextRestEnd: the earliest rest's end, nil without one")
+    }
     // A rest that is over is no reason: the next line runs again.
     if PocketReadiness.notSpokenMessage(for: english, state: .resting(until: now.addingTimeInterval(-1)), now: now) != nil {
         failures.append("PocketReadiness.notSpokenMessage: a rest that is over must not stop a reply")
@@ -108,15 +115,31 @@ func pocketReadinessFailures() -> [String] {
     // On its way or not asked for yet: the line waits for it, so the reply is spoken.
     for file in [PocketModelState.ready, .notStarted, .checking, .downloading(received: 1, total: 2)]
     where PocketReadiness.notSpokenMessage(for: jane, model: .ready, file: file, now: now) != nil
-        || PocketReadiness.voiceState(model: .ready, file: file) != .ready {
+        || PocketReadiness.voiceState(model: .ready, file: file, server: .running) != .ready {
         failures.append("PocketReadiness: a voice file that is \(file) must not stop a reply")
     }
     let combined: [(PocketModelState, PocketModelState, PocketModelState)] = [
         (.ready, blocked, blocked), (.checking, blocked, blocked), (.checking, .ready, .checking),
         (.unavailable(reason: "x"), blocked, .unavailable(reason: "x")),
     ]
-    for (model, file, want) in combined where PocketReadiness.voiceState(model: model, file: file) != want {
+    for (model, file, want) in combined where PocketReadiness.voiceState(model: model, file: file, server: .running) != want {
         failures.append("PocketReadiness.voiceState(\(model), \(file)): expected \(want)")
+    }
+
+    // The models deleted with the server off: nothing is loading, so no hourglass and no spinner
+    // until it starts. A download already under way still counts.
+    for server in [VoiceServerStatus.stopped, .error] {
+        let state = PocketReadiness.voiceState(model: .notStarted, file: .ready, server: server)
+        if state.isWorking || state.isReady || state.isProblem {
+            failures.append("PocketReadiness.voiceState(notStarted, server \(server)): neither loading, ready nor a problem, got \(state)")
+        }
+        if PocketReadiness.voiceState(model: .checking, file: .ready, server: server) != .checking {
+            failures.append("PocketReadiness.voiceState(checking, server \(server)): still loading")
+        }
+    }
+    for server in [VoiceServerStatus.starting, .running]
+    where !PocketReadiness.voiceState(model: .notStarted, file: .ready, server: server).isWorking {
+        failures.append("PocketReadiness.voiceState(notStarted, server \(server)): on its way")
     }
 
     // Language names: the picker's, "English" for English.

@@ -84,6 +84,9 @@ func dictationCaptureFailures() -> [String] {
     if !watched.contains("isMomentum: !event.momentumPhase.isEmpty") {
         failures.append("HotkeyManager must tell the state machine about momentum: a coasting trackpad must not cancel a dictation")
     }
+    if watched.range(of: #"case \.upAfterMouse:\s+stopReleasePoll\(\)\s+onKeyUp\?\(\)\s+case "#, options: .regularExpression) == nil {
+        failures.append("A release after a late click or scroll must finish hold-to-talk (onKeyUp) and not toggle the other modes")
+    }
 
     // MARK: Hands-Free
 

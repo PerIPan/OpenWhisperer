@@ -75,6 +75,24 @@ func speechGateFailures() -> [String] {
     let typing = [0.4, 0.7, 1.3, 1.6, 2.2].reduce(audio.noise(3, level: 0.003)) { TestAudio.add(click, to: $0, at: $1) }
     expect(typing, speech: false, "fiveClicks")
 
+    // A microphone that has just been opened can deliver zeros first. They are not the room.
+    for (zeros, seconds) in [(0.1, 0.5), (0.2, 1), (0.3, 2), (0.45, 0.5)] {
+        let silence = [Float](repeating: 0, count: Int(zeros * 16_000))
+        for level: Float in [0.00003, 0.0003, 0.001, 0.003, 0.03] {
+            expect(silence + audio.noise(seconds - zeros, level: level), speech: false,
+                   "noise \(level) after \(zeros) s of zeros, \(seconds) s in all")
+            // The microphone's constant offset arrives with the first real sample.
+            expect(silence + audio.noise(seconds - zeros, level: level).map { $0 + 0.02 }, speech: false,
+                   "noise \(level) with an offset after \(zeros) s of zeros, \(seconds) s in all")
+        }
+        for level: Float in [0.0005, 0.001, 0.01, 0.1] {
+            expect(silence + TestAudio.word(0.25, level: level), speech: true, "word \(level) right after \(zeros) s of zeros")
+            let room = audio.noise(1, level: level * 0.5)
+            expect(silence + TestAudio.add(TestAudio.word(0.25, level: level), to: room, at: 0.4), speech: true,
+                   "word \(level) in a room after \(zeros) s of zeros")
+        }
+    }
+
     // A voice, down to a whisper into a badly set microphone, held in a room or cut tight.
     for level: Float in [0.0005, 0.001, 0.01, 0.1] {
         expect(TestAudio.word(0.25, level: level), speech: true, "word \(level), tight")

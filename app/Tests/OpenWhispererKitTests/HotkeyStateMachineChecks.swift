@@ -12,8 +12,8 @@ func hotkeyStateMachineFailures() -> [String] {
     // A clean hold: down, then up.
     do {
         var m = M()
-        expect(m.keyState(held: true), .down, "clean hold press")
-        expect(m.keyState(held: false), .up, "clean hold release")
+        expect(m.keyState(held: true, at: 10), .down, "clean hold press")
+        expect(m.keyState(held: false, at: 10), .up, "clean hold release")
         if m.isDown { failures.append("HotkeyStateMachine: still down after a clean release") }
     }
 
@@ -22,37 +22,78 @@ func hotkeyStateMachineFailures() -> [String] {
     // can cancel, and the release after it must report nothing (no toggle on a shortcut).
     do {
         var m = M()
-        expect(m.keyState(held: true), .down, "combo press")
+        expect(m.keyState(held: true, at: 10), .down, "combo press")
         expect(m.otherKeyDown(), .combo, "Ctrl+C during hold")
         expect(m.otherKeyDown(), nil, "second key in the same combo (reported once)")
-        expect(m.keyState(held: false), nil, "release after a combo")
+        expect(m.keyState(held: false, at: 10), nil, "release after a combo")
         if m.isDown { failures.append("HotkeyStateMachine: still down after a combo release — next press would be ignored") }
         // The very next hold must work normally: no state leaks from the combo.
-        expect(m.keyState(held: true), .down, "press after a combo")
-        expect(m.keyState(held: false), .up, "release after a combo-free hold")
+        expect(m.keyState(held: true, at: 10), .down, "press after a combo")
+        expect(m.keyState(held: false, at: 10), .up, "release after a combo-free hold")
     }
 
     // Ctrl+click and Ctrl+scroll are shortcuts too: the recording is cancelled, once, and the
     // release types nothing.
-    for (what, use) in [("click", { (m: inout M) in m.mouseDown() }),
-                        ("scroll", { (m: inout M) in m.scrolled(deltaX: 0, deltaY: -3, isMomentum: false) }),
-                        ("sideways scroll", { (m: inout M) in m.scrolled(deltaX: 1, deltaY: 0, isMomentum: false) })] {
+    for (what, use) in [("click", { (m: inout M) in m.mouseDown(at: 10.4) }),
+                        ("scroll", { (m: inout M) in m.scrolled(deltaX: 0, deltaY: -3, isMomentum: false, at: 10.4) }),
+                        ("sideways scroll", { (m: inout M) in m.scrolled(deltaX: 1, deltaY: 0, isMomentum: false, at: 10.4) })] {
         var m = M()
         expect(use(&m), nil, "\(what) with trigger up")
-        expect(m.keyState(held: true), .down, "press before a \(what)")
+        expect(m.keyState(held: true, at: 10), .down, "press before a \(what)")
         expect(use(&m), .combo, "\(what) during hold")
         expect(use(&m), nil, "second \(what) (reported once)")
-        expect(m.keyState(held: false), nil, "release after a \(what)")
-        expect(m.keyState(held: true), .down, "press after a \(what)")
+        expect(m.keyState(held: false, at: 10), nil, "release after a \(what)")
+        expect(m.keyState(held: true, at: 10), .down, "press after a \(what)")
     }
 
     // A trackpad still coasting from a flick, or fingers resting on it, cancel nothing.
     do {
         var m = M()
-        _ = m.keyState(held: true)
-        expect(m.scrolled(deltaX: 0, deltaY: -40, isMomentum: true), nil, "momentum scroll during hold")
-        expect(m.scrolled(deltaX: 0, deltaY: 0, isMomentum: false), nil, "scroll event without distance during hold")
-        expect(m.keyState(held: false), .up, "release after a coasting trackpad")
+        _ = m.keyState(held: true, at: 10)
+        expect(m.scrolled(deltaX: 0, deltaY: -40, isMomentum: true, at: 10.4), nil, "momentum scroll during hold")
+        expect(m.scrolled(deltaX: 0, deltaY: 0, isMomentum: false, at: 10.4), nil, "scroll event without distance during hold")
+        expect(m.keyState(held: false, at: 10), .up, "release after a coasting trackpad")
+    }
+
+    // A click or a scroll in the middle of a dictation (pointing at what is talked about) must not
+    // throw it away: the release still finishes hold-to-talk, but is no tap for the toggle modes.
+    for (what, use) in [("click", { (m: inout M, at: Double) in m.mouseDown(at: at) }),
+                        ("scroll", { (m: inout M, at: Double) in m.scrolled(deltaX: 0, deltaY: -1, isMomentum: false, at: at) })] {
+        var m = M()
+        expect(m.keyState(held: true, at: 10), .down, "press before a late \(what)")
+        expect(use(&m, 11.1), nil, "\(what) 1.1 s into the hold")
+        expect(use(&m, 50), nil, "\(what) 40 s into the hold")
+        expect(m.keyState(held: false, at: 51), .upAfterMouse, "release after a late \(what)")
+        expect(m.keyState(held: true, at: 60), .down, "press after a late \(what)")
+        expect(m.keyState(held: false, at: 60.2), .up, "a tap after a late \(what)")
+
+        expect(m.keyState(held: true, at: 70), .down, "missed-release press, late \(what)")
+        expect(use(&m, 80), nil, "\(what) before a missed release")
+        _ = m.poll(held: false)
+        expect(m.poll(held: false), .upAfterMouse, "poll recovers the release after a late \(what)")
+
+        // Another key is a shortcut at any time.
+        expect(m.keyState(held: true, at: 90), .down, "press before a late \(what) and a key")
+        expect(use(&m, 95), nil, "\(what) before a key")
+        expect(m.otherKeyDown(), .combo, "key after a late \(what)")
+        expect(m.keyState(held: false, at: 96), nil, "release after a late \(what) and a key")
+
+        // One that happened before the press, however late it is delivered.
+        expect(m.keyState(held: true, at: 100), .down, "press after an earlier \(what)")
+        expect(use(&m, 99.9), nil, "\(what) from before the press")
+        expect(m.keyState(held: false, at: 100.2), .up, "release after an earlier \(what)")
+    }
+
+    // A wheel still turning when the key goes down is not meant for the key; a scroll that
+    // begins after the press is.
+    do {
+        var m = M()
+        for tick in 0..<5 { _ = m.scrolled(deltaX: 0, deltaY: -1, isMomentum: false, at: 9.2 + Double(tick) * 0.2) }
+        expect(m.keyState(held: true, at: 10.1), .down, "press while a wheel turns")
+        expect(m.scrolled(deltaX: 0, deltaY: -1, isMomentum: false, at: 10.2), nil, "wheel still turning")
+        expect(m.scrolled(deltaX: 0, deltaY: -1, isMomentum: false, at: 10.4), nil, "wheel still turning, later")
+        expect(m.scrolled(deltaX: 0, deltaY: -1, isMomentum: false, at: 10.9), .combo, "a new scroll right after the press")
+        expect(m.keyState(held: false, at: 11), nil, "release after the new scroll")
     }
 
     // Typing with the trigger NOT held is not a combo.
@@ -65,17 +106,17 @@ func hotkeyStateMachineFailures() -> [String] {
     // after two consecutive misses, so one stale read can't cut a dictation off.
     do {
         var m = M()
-        expect(m.keyState(held: true), .down, "missed-release press")
+        expect(m.keyState(held: true, at: 10), .down, "missed-release press")
         expect(m.poll(held: false), nil, "first poll miss (debounced)")
         expect(m.poll(held: false), .up, "second poll miss recovers the release")
-        expect(m.keyState(held: false), nil, "late release event after poll recovery (deduped)")
+        expect(m.keyState(held: false, at: 10), nil, "late release event after poll recovery (deduped)")
         expect(m.poll(held: false), nil, "poll after release")
     }
 
     // A held key resets the debounce: miss, held, miss is NOT a release.
     do {
         var m = M()
-        _ = m.keyState(held: true)
+        _ = m.keyState(held: true, at: 10)
         expect(m.poll(held: false), nil, "miss 1")
         expect(m.poll(held: true), nil, "held again")
         expect(m.poll(held: false), nil, "miss after a held read (counter reset)")
@@ -93,7 +134,7 @@ func hotkeyStateMachineFailures() -> [String] {
     // A missed release after a combo recovers silently (combo already reported, nothing to stop).
     do {
         var m = M()
-        _ = m.keyState(held: true)
+        _ = m.keyState(held: true, at: 10)
         _ = m.otherKeyDown()
         _ = m.poll(held: false)
         expect(m.poll(held: false), nil, "poll release after combo")
@@ -103,16 +144,16 @@ func hotkeyStateMachineFailures() -> [String] {
     // Repeated press events while already down (autorepeat-ish noise) don't re-fire .down.
     do {
         var m = M()
-        _ = m.keyState(held: true)
-        expect(m.keyState(held: true), nil, "duplicate press")
+        _ = m.keyState(held: true, at: 10)
+        expect(m.keyState(held: true, at: 10), nil, "duplicate press")
     }
 
     // reset() (trigger key changed) forgets a hold in progress.
     do {
         var m = M()
-        _ = m.keyState(held: true)
+        _ = m.keyState(held: true, at: 10)
         m.reset()
-        expect(m.keyState(held: false), nil, "release after reset")
+        expect(m.keyState(held: false, at: 10), nil, "release after reset")
     }
 
     return failures

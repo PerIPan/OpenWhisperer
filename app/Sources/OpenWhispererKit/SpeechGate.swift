@@ -9,7 +9,7 @@ import Foundation
 /// than an invented word.
 public enum SpeechGate {
     public struct Levels: Equatable, Sendable {
-        /// Level of the clip's quietest tenth: the room.
+        /// Level of the clip's quietest tenth, from its first sound on: the room.
         public let floor: Float
         /// Its loudest level.
         public let peak: Float
@@ -29,6 +29,10 @@ public enum SpeechGate {
     static let voicedRatio: Float = 1.35
     /// Below this the "room" is digital silence, and dither would look like a voice next to it.
     static let quietestRoom: Float = 0.0001
+    /// The smallest step of the recorder's 16-bit samples. A microphone that has just been
+    /// opened can deliver zeros first: they are not the room, and next to them the room itself
+    /// would count as voice.
+    static let noSound: Float = 1 / 32_768
     /// Three levels. The shortest word measured ("ja", 0.26 s in all, cut tight) has six.
     static let shortestVoice = 0.06
 
@@ -37,7 +41,7 @@ public enum SpeechGate {
     }
 
     public static func levels(of samples: [Float]) -> Levels {
-        let frames = frameLevels(samples)
+        let frames = Array(frameLevels(samples).drop { $0 < noSound })
         guard frames.count >= steadyFrames else { return Levels(floor: 0, peak: 0, voicedSeconds: 0) }
         let steady = (0...(frames.count - steadyFrames)).map {
             frames[$0..<($0 + steadyFrames)].sorted()[steadyFrames / 2]

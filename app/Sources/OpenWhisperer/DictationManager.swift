@@ -679,9 +679,9 @@ class DictationManager: ObservableObject {
         armRecordingCap()
     }
 
-    /// Called when another key or a mouse button goes down during the hold (Ctrl+C, Ctrl+click
-    /// with Ctrl as the trigger): the press was a shortcut, so the recording it started is
-    /// discarded, not transcribed.
+    /// Called when another key goes down during the hold, or the mouse is used right after the
+    /// press (Ctrl+C, Ctrl+click with Ctrl as the trigger): the press was a shortcut, so the
+    /// recording it started is discarded, not transcribed.
     func holdToTalkCancel() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
@@ -691,7 +691,7 @@ class DictationManager: ObservableObject {
         recorder.stopRecording()
         _ = recorder.exportPCMFloat()   // drain, so the next recording starts empty
         recorder.reset()
-        os_log(.default, log: dictLog, "Hold-to-talk: key, click or scroll during hold, recording discarded")
+        os_log(.default, log: dictLog, "Hold-to-talk: the press was a shortcut, recording discarded")
     }
 
     /// Stop a hold/press recording that reaches `RecordingCap` — a forgotten press-to-talk, or

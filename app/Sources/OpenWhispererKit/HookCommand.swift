@@ -33,15 +33,30 @@ public enum HookCommand {
     }
 
     /// The script one of our commands runs, as the shell would read it. `nil` when it can't be
-    /// told: not ours, or a path that needs a variable other than `$HOME`.
+    /// told: not ours, a path that needs a variable other than `$HOME`, or a relative one.
     public static func script(in command: String, home: String) -> String? {
-        guard isOwn(command), var path = words(command).last(where: { word in
-            scriptNames.contains { word.hasSuffix("/hooks/\($0).sh") }
-        }) else { return nil }
-        for prefix in ["~", "$HOME", "${HOME}"] where path.hasPrefix(prefix + "/") {
-            path = home + path.dropFirst(prefix.count)
+        guard isOwn(command), let word = scriptWord(in: command) else { return nil }
+        // A quoted word is a path with a space in it, or a whole command line (`bash -c 'X=1 /…'`).
+        if let inner = scriptWord(in: word), inner != word, word.hasSuffix(inner) {
+            let path = resolved(inner, home: home)
+            if path.hasPrefix("/") { return path.contains("$") ? nil : path }
         }
-        return path.contains("$") ? nil : path
+        let path = resolved(word, home: home)
+        // Relative: only what a shell leaves of the unquoted path with a space that 2.1.1 stored is
+        // known to be wrong. Any other (`cd … && ./hooks/…`) may well work.
+        let isCutPath = command.hasPrefix("/") && !path.contains(where: \.isWhitespace)
+        return path.contains("$") || !(path.hasPrefix("/") || isCutPath) ? nil : path
+    }
+
+    private static func scriptWord(in command: String) -> String? {
+        words(command).last { word in scriptNames.contains { word.hasSuffix("/hooks/\($0).sh") } }
+    }
+
+    private static func resolved(_ path: String, home: String) -> String {
+        for prefix in ["~", "$HOME", "${HOME}"] where path.hasPrefix(prefix + "/") {
+            return home + path.dropFirst(prefix.count)
+        }
+        return path
     }
 
     /// The command's words, with quotes and backslashes resolved.

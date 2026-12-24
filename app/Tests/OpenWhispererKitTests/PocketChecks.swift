@@ -189,6 +189,27 @@ func pocketFailures() -> [String] {
     said("The price went from $1 to $2.", "The price went from 1 dollar to 2 dollars.", "prices are not arguments")
     said("It went from $1 to $2.", "It went from 1 dollar to 2 dollars.", "amounts without a word about scripts")
     said("The script costs $5 a month.", "The script costs 5 dollars a month.", "a script with a price")
+    for (line, spoken) in [
+        ("The script saved you $5 today.", "The script saved you 5 dollars today."),
+        ("Bash scripts ran in CI and used $2 of credits.", "Bash scripts ran in CI and used 2 dollars of credits."),
+        ("The parameter sweep used $8 of compute.", "The parameter sweep used 8 dollars of compute."),
+        ("The script takes $8 of compute.", "The script takes 8 dollars of compute."),
+        ("The variable rate went from $5 to $7.", "The variable rate went from 5 dollars to 7 dollars."),
+        ("The script takes the rate from $5 to $7.", "The script takes the rate from 5 dollars to 7 dollars."),
+        ("The function takes two arguments and refunds $5.", "The function takes two arguments and refunds 5 dollars."),
+    ] {
+        said(line, spoken, "money in a line with a word about scripts")
+    }
+    for (line, spoken) in [
+        ("The script reads the path from $1.", "The script reads the path from dollar 1."),
+        ("The script takes $1 and $2.", "The script takes dollar 1 and dollar 2."),
+        ("If $1 is empty, the script stops.", "If dollar 1 is empty, the script stops."),
+        ("The shell function uses $1 as the name.", "The shell function uses dollar 1 as the name."),
+        ("The argument $2 is ignored.", "The argument dollar 2 is ignored."),
+        ("awk prints $2.", "awk prints dollar 2."),
+    ] {
+        said(line, spoken, "a script's argument")
+    }
     said("The script needs $10.", "The script needs 10 dollars.", "two digits are not an argument")
     said("5 - 3 = 2 and 10 - 4 is 6.", "5 minus 3 equals 2 and 10 minus 4 is 6.", "subtraction: was \"5 3, 2\"")
     said("3 - 5 = -2.", "3 minus 5 equals minus 2.", "subtraction below zero")

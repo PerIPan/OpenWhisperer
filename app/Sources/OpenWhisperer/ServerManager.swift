@@ -45,7 +45,7 @@ class ServerManager: ObservableObject {
     /// The state of `id`'s voice, its model and its own file (the selected voice's when nil).
     func voiceState(for id: String? = nil) -> PocketModelState {
         let voice = id.map { TTSVoiceRouter.voice(for: $0) } ?? selectedVoice
-        return PocketReadiness.voiceState(model: state(of: voice.model), file: fileState(of: voice))
+        return PocketReadiness.voiceState(model: state(of: voice.model), file: fileState(of: voice), server: status)
     }
 
     /// "English voice model: downloading, 120 of 219 MB" for `id`'s voice (the selected one when nil).
@@ -66,6 +66,8 @@ class ServerManager: ObservableObject {
     private var ttsReady = false
     /// Which `startAll` a late listener/prepare callback belongs to; a stale one is ignored.
     private var startGeneration = 0
+    /// Reads the voice states again when a resting model's pause is over (`lookAgainAfterRest`).
+    private var restEnd: DispatchWorkItem?
 
     init() {
         playback = TTSPlaybackController(tts: tts)
@@ -80,6 +82,19 @@ class ServerManager: ObservableObject {
     private func refreshVoiceStates() {
         voiceModelStates = Dictionary(uniqueKeysWithValues: PocketTTS.models.map { ($0.name, tts.status.state(of: $0)) })
         voiceFileStates = tts.status.fileStates
+        lookAgainAfterRest()
+    }
+
+    /// The board announces only changes, and a rest that ends is none: without a second look the
+    /// menubar's warning stayed until something else redrew it. By the wall clock, as the rest is
+    /// counted: a Mac asleep meanwhile looks again as it wakes.
+    private func lookAgainAfterRest() {
+        restEnd?.cancel()
+        restEnd = nil
+        guard let until = PocketModelState.nextRestEnd(voiceModelStates.values) else { return }
+        let look = DispatchWorkItem { [weak self] in self?.refreshVoiceStates() }
+        restEnd = look
+        DispatchQueue.main.asyncAfter(wallDeadline: .now() + until.timeIntervalSinceNow, execute: look)
     }
 
     /// Start the embedded server and the TTS model's background fetch. `.starting` until the
@@ -178,11 +193,12 @@ class ServerManager: ObservableObject {
     }
 
     /// Settings → Advanced → Delete models. The voice forgets what it had checked before its files
-    /// go, and a server that was on starts again, which fetches the selected voice again. Returns
-    /// whether it was on.
+    /// go, and a server that was on starts again, which fetches the selected voice again. So does one
+    /// that had failed to start: its reason ("Port 8000 is used by another program.") must not
+    /// disappear with the models. Returns whether it was started again.
     @MainActor
     func deleteModels() async -> Bool {
-        let wasOn = httpServer != nil
+        let wasOn = status != .stopped
         stopAll()
         await playback.bargeIn()
         await tts.forgetFiles()

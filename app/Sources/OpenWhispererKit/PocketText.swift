@@ -143,14 +143,24 @@ public enum PocketText {
     }
 
     /// Whether the line is about a script's arguments and not about money: it names one, has no
-    /// word for a price, and no amount an argument can't be ("$40", "$3.50").
+    /// word for a price, no amount an argument can't be ("$40", "$3.50"), and words next to an
+    /// amount that go with an argument. A word about scripts alone is not enough: "The script
+    /// saved you $5 today" is money. When in doubt it is money.
     private static func namesArguments(_ s: String) -> Bool {
         func has(_ words: String) -> Bool {
             s.range(of: #"\b(?:"# + words + ")", options: [.regularExpression, .caseInsensitive]) != nil
         }
+        // "awk", "pass $1", "argument $1", "reads the path from $1"; not "takes $5 of credits" or
+        // "takes the rate from $5 to $7".
+        let before = #"awk\b|positional\b"#
+            + #"|(?:pass(?:es|ed|ing)?|takes?|reads?|expects?|accepts?|args?|arguments?|parameters?|variables?)\s+\$[0-9](?!\s+(?:of|off|from|in|to\s+run)\b)"#
+            + #"|(?:pass(?:es|ed|ing)?|takes?|reads?|gets?|expects?|accepts?)(?:\s+[\w\-]+){1,4}\s+(?:as|from|in)\s+\$[0-9](?!\s+to\s+\$)"#
+        // "$1 as the name", "$1 is empty", "$1 and $2 to the script".
+        let after = #"\$[0-9]\s+(?:as\s+(?:the|its|an?)|is\s+(?:the|its|empty|missing|unset|not\s+set)|to\s+the\s+(?:script|function|command))\b"#
         return has(#"script|shell\b|bash\b|zsh\b|awk\b|args?\b|argument|parameter|positional|variable|regex"#)
             && s.range(of: #"\$[0-9][0-9.,]*[0-9]"#, options: .regularExpression) == nil
-            && !has(#"cost|pric|pay|paid\b|per\b|month|year|dollar|cheap|bill|fee|budget|spen[dt]|worth|charg|buy|bought|sell|sold"#)
+            && !has(#"cost|pric|pay|paid\b|per\b|month|year|dollar|cheap|bill|fee|budget|spen[dt]|worth|charg|buy|bought|sell|sold|credit|refund|amount"#)
+            && (has(before) || s.range(of: after, options: [.regularExpression, .caseInsensitive]) != nil)
     }
 
     // MARK: - Pause guard
