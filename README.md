@@ -272,7 +272,7 @@ A bug-fix release, from a review of the whole app.
 
 ## Install
 
-[**Download OpenWhisperer-2.2.0.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.2.0/OpenWhisperer-2.2.0.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
+[**Download OpenWhisperer-2.2.1.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.2.1/OpenWhisperer-2.2.1.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
 
 ### First launch on a new Mac
 
@@ -281,7 +281,7 @@ OpenWhisperer isn't signed with a paid Apple Developer ID, so macOS blocks the f
 - **macOS 15 (Sequoia) and later:** open the app and dismiss the *"Apple could not verify…"* warning. Then open **System Settings → Privacy & Security**, scroll to *"OpenWhisperer was blocked"*, and click **Open Anyway**. (Right-click → Open no longer gets past this on macOS 15.)
 - **Any macOS, from Terminal:** clear the download's quarantine flag before you open the DMG:
   ```bash
-  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.2.0.dmg
+  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.2.1.dmg
   ```
   If you already copied the app to Applications: `xattr -cr /Applications/OpenWhisperer.app`
 
@@ -536,7 +536,7 @@ cd app
 
 The app's server answers only programs on the Mac itself, and refuses every request that carries an `Origin` header (a web page). Its port is 8000, or the number in `~/Library/Application Support/OpenWhisperer/tts_port` when that file exists. Since 2.2.0 two calls let another program, such as [hcGUI](https://github.com/PerIPan/herdr-core-GUI), work beside the app: ask what it is doing, and stop one text it had spoken.
 
-- `GET /v1/state` → `{"app":"OpenWhisperer","version":"2.2.0","recording":false,"speaking":false,"muted":false,"submits":false,"focus":null,"target":null}`. `recording`: a dictation is under way, until its text is typed. `speaking`: a text sounds or waits. `muted`: Mute Spoken Replies is on. `submits`: Return is pressed after a dictation. `focus`: the App Focus app, `bundleid:<id>` or a name. `target`: the app the newest dictation was typed into, in the same form. A 404 means 2.1.2 or older
+- `GET /v1/state` → `{"app":"OpenWhisperer","version":"2.2.1","recording":false,"speaking":false,"muted":false,"submits":false,"focus":null,"target":null}`. `recording`: a dictation is under way, until its text is typed. `speaking`: a text sounds or waits. `muted`: Mute Spoken Replies is on. `submits`: Return is pressed after a dictation. `focus`: the App Focus app, `bundleid:<id>` or a name. `target`: the app the newest dictation was typed into, in the same form. A 404 means 2.1.2 or older
 - `POST /v1/audio/play` with `{"input":"…","voice":"pocket:vera"}` → `202 {"status":"accepted","id":"…"}`. `voice` is optional; the ids are those of Settings → Voice (`pocket:heart`, `pocket:jane`, `pocket:eve`, `pocket:michael`, `pocket:vera`, `pocket:alba`, `pocket:de:jane` and the five other languages). Nothing is played, and the answer says so, when replies are muted (`"muted"`) or when the text can't be spoken, or 32 texts already wait (`"not_spoken"`, with the reason in `message`)
 - `POST /v1/audio/stop` with `{"id":"…"}` → `{"status":"stopped"}`, or `{"status":"not_playing"}` when that text is over. Only that one text is stopped: the others are still spoken. Without an id the answer is 400; there is no "stop everything"
 
