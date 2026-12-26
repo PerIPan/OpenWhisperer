@@ -1,0 +1,216 @@
+import Foundation
+
+/// The overlay's face (`overlay_face` flat file).
+///
+/// Glass is the default since 2.2.0 (owner, 26 Dec 2026). It was tried on 17 Jul 2026 and
+/// reverted the same day, because the LED colours did not read over dark backdrops through plain
+/// glass; the themed face stays a choice for that reason.
+public enum OverlayFace: String, CaseIterable, Equatable {
+    /// See-through: the system's glass on macOS 26 and later, a light blur before.
+    case glass
+    /// The selected theme's page colour, nearly opaque (the face through 2.1).
+    case themed
+
+    public static let defaultFace: OverlayFace = .glass
+
+    /// Trims and parses a raw pref-file string; anything unrecognized is the default.
+    public static func parse(_ raw: String?) -> OverlayFace {
+        guard let raw else { return defaultFace }
+        return OverlayFace(rawValue: raw.trimmingCharacters(in: .whitespacesAndNewlines)) ?? defaultFace
+    }
+
+    /// The face that is drawn. "Reduce transparency" (System Settings, Accessibility, Display)
+    /// always gets the themed one: a see-through window is what that setting switches off.
+    public func shown(reduceTransparency: Bool) -> OverlayFace {
+        reduceTransparency ? .themed : self
+    }
+
+    /// The name in Settings.
+    public var label: String {
+        switch self {
+        case .glass: return "Glass"
+        case .themed: return "Theme colour"
+        }
+    }
+}
+
+/// Whether the overlay is on screen.
+public enum OverlayPresence {
+    /// Seconds the text of a dictation stays after it was typed, when it is not a pinned row:
+    /// 8 s, as "Not typed: …" stays, and more for longer text at 20 characters a second, an
+    /// unhurried reading pace; 20 s at most.
+    public static func linger(characters: Int) -> TimeInterval {
+        min(20, max(8, Double(max(characters, 0)) / 20))
+    }
+    /// Seconds it stays after the pointer left it, when the time above ran out under the pointer.
+    public static let lingerAfterHover: TimeInterval = 3
+    /// A recording shows the overlay only after this long, so a shortcut with the trigger key
+    /// (Ctrl+C with Ctrl as the key starts and cancels a recording) does not flash it.
+    public static let appearDelayForRecording: TimeInterval = 0.2
+    /// Seconds it stays after a reply ended, and after a transcription that typed nothing.
+    public static let graceAfterReply: TimeInterval = 1.5
+    public static let graceAfterTranscribing: TimeInterval = 1
+
+    public struct Inputs: Equatable {
+        /// The overlay is switched on (Settings, or Show Overlay in the menu).
+        public var enabled: Bool
+        /// "Show only while active".
+        public var activeOnly: Bool
+        public var recording: Bool
+        public var transcribing: Bool
+        /// A reply, or a voice preview, is read aloud.
+        public var speaking: Bool
+        /// A message that needs the user: "Not typed: …", Hands-Free off, the speech model failed.
+        public var problem: Bool
+        /// The text of the last dictation is still shown to be read.
+        public var freshText: Bool
+
+        public init(enabled: Bool, activeOnly: Bool, recording: Bool, transcribing: Bool,
+                    speaking: Bool, problem: Bool, freshText: Bool) {
+            self.enabled = enabled
+            self.activeOnly = activeOnly
+            self.recording = recording
+            self.transcribing = transcribing
+            self.speaking = speaking
+            self.problem = problem
+            self.freshText = freshText
+        }
+    }
+
+    /// Switched off is off. Otherwise always, or with "Show only while active" only while there
+    /// is something to see. Listening for the Hands-Free start word is not activity: the
+    /// microphone is open for hours then.
+    public static func isOnScreen(_ i: Inputs) -> Bool {
+        guard i.enabled else { return false }
+        guard i.activeOnly else { return true }
+        return i.recording || i.transcribing || i.speaking || i.problem || i.freshText
+    }
+}
+
+/// The dictations under the wave: how many, and how much room they get.
+public enum OverlayText {
+    /// The most rows the resize grip pins.
+    public static let maxPinned = 3
+
+    public static func clampPinned(_ n: Int) -> Int { max(0, min(maxPinned, n)) }
+
+    /// The row count stored the first time 2.2.0 or later runs. A fresh install shows the wave
+    /// only; an installed copy keeps the three rows it had while `overlay_lines` did not exist.
+    public static func firstPinned(setupComplete: Bool) -> Int { setupComplete ? maxPinned : 0 }
+
+    /// How many of the `available` dictations are shown: the pinned rows, and at least the newest
+    /// while it is fresh.
+    public static func rows(pinned: Int, available: Int, newestIsFresh: Bool) -> Int {
+        min(max(available, 0), max(clampPinned(pinned), newestIsFresh ? 1 : 0))
+    }
+
+    /// The least the text area gets when the screen leaves less: about one line.
+    public static let minimumArea: Double = 24
+
+    /// The part of the screen's visible height the whole overlay may take.
+    public static let screenShare: Double = 0.5
+
+    /// The height of the text area for text that measures `measured`, under `chrome` points of
+    /// wave: the text in full, until the overlay would pass half the screen; then it scrolls.
+    /// `roomAbove` is the distance from the window's bottom edge, which stays put, to the top of
+    /// the screen: the overlay never grows past it.
+    public static func area(measured: Double, chrome: Double, screenHeight: Double,
+                            roomAbove: Double = .infinity) -> (height: Double, scrolls: Bool) {
+        guard measured.isFinite, measured > 0 else { return (0, false) }
+        let cap = min((screenHeight * screenShare).rounded(.down), roomAbove)
+        let room = max(minimumArea, cap - chrome)
+        return measured <= room ? (measured, false) : (room, true)
+    }
+}
+
+/// Where the overlay sits. Coordinates as AppKit's: the origin is the bottom left corner.
+public enum OverlayPlacement {
+    public struct Rect: Equatable {
+        public var x: Double, y: Double, width: Double, height: Double
+        public init(x: Double, y: Double, width: Double, height: Double) {
+            self.x = x; self.y = y; self.width = width; self.height = height
+        }
+        var maxX: Double { x + width }
+        var maxY: Double { y + height }
+    }
+
+    /// Distance from the screen's edges where the overlay first appears.
+    public static let margin: Double = 20
+
+    /// The bottom right corner of `visible`, `margin` in.
+    public static func bottomRight(width: Double, height: Double, in visible: Rect) -> Rect {
+        Rect(x: visible.maxX - width - margin, y: visible.y + margin, width: width, height: height)
+    }
+
+    /// The stored position (`overlay_position`, "1200,20": the bottom left corner), or nil.
+    public static func parseOrigin(_ raw: String?) -> (x: Double, y: Double)? {
+        guard let raw else { return nil }
+        let parts = raw.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ",")
+        guard parts.count == 2, let x = Double(parts[0]), let y = Double(parts[1]),
+              x.isFinite, y.isFinite else { return nil }
+        return (x, y)
+    }
+
+    public static func originValue(x: Double, y: Double) -> String { "\(Int(x.rounded())),\(Int(y.rounded()))" }
+
+    /// `frame` moved, never resized, so that it lies inside `visible`: after a display was
+    /// unplugged or its resolution changed. One larger than the screen keeps its top left corner
+    /// reachable, where the wave is.
+    public static func kept(_ frame: Rect, in visible: Rect) -> Rect {
+        var moved = frame
+        moved.x = frame.width > visible.width ? visible.x
+            : min(max(frame.x, visible.x), visible.maxX - frame.width)
+        moved.y = frame.height > visible.height ? visible.maxY - frame.height
+            : min(max(frame.y, visible.y), visible.maxY - frame.height)
+        return moved
+    }
+}
+
+/// The sign in front of the wave: what the app is doing, as a symbol, so that the state is not
+/// told by colour alone.
+public enum OverlayBadge: Equatable, CaseIterable {
+    case idle, recording, transcribing, speaking, listening, loading, problem
+
+    /// The recorder's state, as the overlay needs it.
+    public enum Recorder: Equatable { case idle, recording, transcribing, listening }
+
+    /// A recording comes first: it is what the user is doing right now. Then a status (a problem
+    /// or the model loading), then a reply read aloud, then the recorder's own state.
+    public static func current(recorder: Recorder, speaking: Bool, hasStatus: Bool,
+                               statusIsError: Bool) -> OverlayBadge {
+        if recorder == .recording { return .recording }
+        if hasStatus { return statusIsError ? .problem : .loading }
+        if speaking && recorder == .idle { return .speaking }
+        switch recorder {
+        case .recording: return .recording
+        case .transcribing: return .transcribing
+        case .listening: return .listening
+        case .idle: return .idle
+        }
+    }
+
+    /// An SF Symbol, all present since macOS 14.
+    public var symbol: String {
+        switch self {
+        case .idle: return "circle.fill"
+        case .recording: return "mic.fill"
+        case .transcribing: return "ellipsis"
+        case .speaking: return "speaker.wave.2.fill"
+        case .listening: return "ear"
+        case .loading: return "hourglass"
+        case .problem: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    /// The word for the state: read by VoiceOver, shown as a tooltip, and beside the sign when
+    /// the overlay is wide. Empty at rest; a status has its own sentence.
+    public var word: String {
+        switch self {
+        case .idle, .loading, .problem: return ""
+        case .recording: return "Recording"
+        case .transcribing: return "Transcribing"
+        case .speaking: return "Speaking"
+        case .listening: return "Listening"
+        }
+    }
+}

@@ -2,7 +2,7 @@ import Foundation
 import OpenWhispererKit
 
 /// Checks for `OverlaySize` — parse/clamp/format of the overlay's persisted
-/// window size pref ("220x84").
+/// window size pref ("180x64").
 func overlaySizeFailures() -> [String] {
     var failures: [String] = []
     func expect(_ condition: Bool, _ name: String, _ detail: String) {
@@ -16,7 +16,7 @@ func overlaySizeFailures() -> [String] {
     expect(trimmed.width == 300 && trimmed.height == 120, "trims", "got \(trimmed.fileValue)")
 
     let def = OverlaySize.parse(nil)
-    expect(def.width == 220 && def.height == 84, "nilDefault", "got \(def.fileValue)")
+    expect(def.width == 180 && def.height == 64, "nilDefault", "got \(def.fileValue)")
     expect(OverlaySize.parse("garbage") == OverlaySize.defaultSize, "garbageDefault",
            "got \(OverlaySize.parse("garbage").fileValue)")
     expect(OverlaySize.parse("300x") == OverlaySize.defaultSize, "partialDefault",
@@ -29,7 +29,7 @@ func overlaySizeFailures() -> [String] {
     let mixed = OverlaySize.parse("100x120")
     expect(mixed.width == 180 && mixed.height == 120, "clampIndependent", "got \(mixed.fileValue)")
 
-    expect(def.fileValue == "220x84", "fileValue", "got \(def.fileValue)")
+    expect(def.fileValue == "180x64", "fileValue", "got \(def.fileValue)")
     let roundTrip = OverlaySize.parse(OverlaySize.parse("300x120").fileValue)
     expect(roundTrip.width == 300 && roundTrip.height == 120, "roundTrip", "got \(roundTrip.fileValue)")
 
