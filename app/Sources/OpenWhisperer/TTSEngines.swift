@@ -28,6 +28,8 @@ final class TTSEngines: Sendable {
     func prepare(voice id: String? = nil) {
         let voice = TTSVoiceRouter.voice(for: id ?? Self.selectedVoice())
         let pocket = self.pocket
+        // The first reply after launch would otherwise wait for it. On its own: nothing waits here.
+        Task.detached(priority: .utility) { TextLanguageDetector.warmUp() }
         Task.detached(priority: .utility) {
             async let file: Void = pocket.prepareFile(of: voice)
             do {

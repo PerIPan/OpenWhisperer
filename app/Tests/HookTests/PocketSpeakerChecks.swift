@@ -50,6 +50,21 @@ func wordlessLineFailures() -> [String] {
     return failures
 }
 
+/// The first language detection of a process loads Apple's language model (38 ms measured, 24 Dec
+/// 2026, then 1 to 2 ms), and the first reply after launch paid for it. It is done at launch, in a
+/// task of its own: nothing waits for it.
+func languageDetectionWarmFailures() -> [String] {
+    let file = Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer/TTSEngines.swift")
+    guard let text = try? String(contentsOf: file, encoding: .utf8),
+          let prepare = functionBody(named: "prepare", in: swiftCodeOnly(text)) else {
+        return ["TTSEngines.prepare() not found at \(file.path)"]
+    }
+    guard prepare.contains("Task.detached(priority: .utility) { TextLanguageDetector.warmUp() }") else {
+        return ["TTSEngines.prepare() must warm the language detection in a background task of its own"]
+    }
+    return []
+}
+
 /// The code between the braces that follow `start`; nil when it is not there.
 func block(after start: String, in code: String) -> String? {
     guard let head = code.range(of: start), let open = code[head.upperBound...].firstIndex(of: "{") else { return nil }
