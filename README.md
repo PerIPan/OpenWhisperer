@@ -296,6 +296,8 @@ Everything else lives in the **Settings** window (⌘,), across five tabs:
 
 **Agents** — all four agents (Claude Code, Codex CLI, Pi, Antigravity) with their own status and **Connect** and **Disconnect** buttons; connect as many as you use. Connected means that both the hook and the `speak` tool are in place; otherwise the row names what is missing. Only each agent's standard folder is used: a Claude Code or Codex folder set with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` has to be edited by hand. Each has an ⓘ explaining exactly which files get written.
 
+The tab ends with **Integrations**: programs on the same Mac that use Open Whisperer's local server. Today that is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, the answer to a dictated prompt is read aloud by Open Whisperer, in a voice for each agent. A green light means that it called in the 10 seconds before the tab was opened or **Check again** was pressed; the light does not change by itself. There is nothing to connect, and nothing is written into its files. hcGUI's releases up to 1.3.0 have no voice and never call, so the light stays off with them.
+
 **Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), the events log, and Copy Diagnostics.
 
 **General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Cream · Light · Dark · Pastel · Champagne · Sky), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
@@ -505,11 +507,13 @@ cd app
 
 ### For other programs on the same Mac
 
-The app's server answers only programs on the Mac itself, and refuses every request that carries an `Origin` header (a web page). Its port is 8000, or the number in `~/Library/Application Support/OpenWhisperer/tts_port` when that file exists. Since 2.2.0 two calls let another program work beside the app: ask what it is doing, and stop one text it had spoken.
+The app's server answers only programs on the Mac itself, and refuses every request that carries an `Origin` header (a web page). Its port is 8000, or the number in `~/Library/Application Support/OpenWhisperer/tts_port` when that file exists. Since 2.2.0 two calls let another program, such as [hcGUI](https://github.com/PerIPan/herdr-core-GUI), work beside the app: ask what it is doing, and stop one text it had spoken.
 
 - `GET /v1/state` → `{"app":"OpenWhisperer","version":"2.2.0","recording":false,"speaking":false,"muted":false,"submits":false,"focus":null,"target":null}`. `recording`: a dictation is under way, until its text is typed. `speaking`: a text sounds or waits. `muted`: Mute Spoken Replies is on. `submits`: Return is pressed after a dictation. `focus`: the App Focus app, `bundleid:<id>` or a name. `target`: the app the newest dictation was typed into, in the same form. A 404 means 2.1.2 or older
 - `POST /v1/audio/play` with `{"input":"…","voice":"pocket:vera"}` → `202 {"status":"accepted","id":"…"}`. `voice` is optional; the ids are those of Settings → Voice (`pocket:heart`, `pocket:jane`, `pocket:eve`, `pocket:michael`, `pocket:vera`, `pocket:alba`, `pocket:de:jane` and the five other languages). Nothing is played, and the answer says so, when replies are muted (`"muted"`) or when the text can't be spoken, or 32 texts already wait (`"not_spoken"`, with the reason in `message`)
 - `POST /v1/audio/stop` with `{"id":"…"}` → `{"status":"stopped"}`, or `{"status":"not_playing"}` when that text is over. Only that one text is stopped: the others are still spoken. Without an id the answer is 400; there is no "stop everything"
+
+A `User-Agent` header is optional and changes no answer. When it is the name of a program that Open Whisperer knows (`hcGUI`, or `hcGUI/<version>`), Settings → Agents → **Integrations** shows that program as connected, as described above. The name is neither logged nor stored.
 
 ## File Structure
 
