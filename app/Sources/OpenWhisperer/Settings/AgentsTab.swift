@@ -88,6 +88,8 @@ struct AgentsTab: View {
                     }
                 }
             }
+
+            IntegrationsCard()
         }
         .onAppear {
             refreshAll()

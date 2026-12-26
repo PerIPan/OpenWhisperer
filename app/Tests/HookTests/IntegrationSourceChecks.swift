@@ -1,0 +1,84 @@
+import Foundation
+
+/// What a caller says about itself, and how Settings → Agents → Integrations shows it.
+///
+/// - A caller is noted only after the server has decided that it may call: a web page's request,
+///   refused for its Origin header, could otherwise turn the light green.
+/// - The `User-Agent` is used for that and nothing else. It is never logged.
+/// - The light is read when the tab opens and when Check again is pressed, never watched (owner,
+///   26 Dec 2026: "keep the process light").
+///
+/// The app target is not unit-testable here, so its source is checked, comments stripped.
+func integrationSourceFailures() -> [String] {
+    // What the log check itself must catch and let through.
+    var failures: [String] = []
+    for line in [#"NSLog("called by \(req.userAgent ?? "nobody")")"#, #"DebugLog.log("caller: \(userAgent)")"#,
+                 #"os_log(.default, log: serverLog, "%{public}@", headerValue("user-agent:"))"#]
+    where callerLogCalls(in: line).isEmpty {
+        failures.append("callerLogCalls missed: \(line)")
+    }
+    for line in [#"NSLog("TTSHTTPServer: listener failed on port \(boundPort): \(err)")"#, #"note(userAgent: req.userAgent)"#]
+    where !callerLogCalls(in: line).isEmpty {
+        failures.append("callerLogCalls wrongly caught: \(line)")
+    }
+
+    let sources = Hook.repoRoot.appendingPathComponent("app/Sources")
+    var code: [String: String] = [:]
+    let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)
+    while let url = files?.nextObject() as? URL {
+        guard url.pathExtension == "swift", let source = try? String(contentsOf: url, encoding: .utf8) else { continue }
+        code[url.lastPathComponent] = swiftCodeOnly(source)
+    }
+    func count(_ text: String, in code: String) -> Int { code.components(separatedBy: text).count - 1 }
+
+    // The server.
+    let server = code["TTSHTTPServer.swift"] ?? ""
+    let note = "integrationCalls.note(userAgent: req.userAgent)"
+    if let route = functionBody(named: "route", in: server),
+       let trusted = route.range(of: "guard LoopbackCaller.isTrusted("),
+       let noted = route.range(of: note),
+       let answered = route.range(of: "switch (req.method") {
+        let refusal = trusted.upperBound < noted.lowerBound ? route[trusted.upperBound..<noted.lowerBound] : ""
+        if refusal.range(of: #"403 Forbidden[\s\S]*\breturn\s*\}"#, options: .regularExpression) == nil {
+            failures.append("TTSHTTPServer.route() must note a caller only after LoopbackCaller.isTrusted has let it pass")
+        }
+        if noted.lowerBound > answered.lowerBound {
+            failures.append("TTSHTTPServer.route() must note a caller before it answers, whatever is asked")
+        }
+    } else {
+        failures.append("TTSHTTPServer.route() must check the caller, then have \(note), then answer")
+    }
+    if !server.contains(#"userAgent: headerValue("user-agent:")"#) {
+        failures.append("TTSHTTPServer.parse() must read the User-Agent as it reads Origin and Host")
+    }
+
+    // The header goes to that one place: not to a log, not to a file.
+    let uses = code.values.reduce(0) { $0 + count(".userAgent", in: $1) }
+    if uses != 1 { failures.append("a request's userAgent is read \(uses) times in app/Sources; only \(note) may") }
+    for (name, text) in code {
+        for call in callerLogCalls(in: text) { failures.append("\(name) logs what a caller said about itself: \(call)") }
+    }
+
+    // The section.
+    let card = code["IntegrationsCard.swift"] ?? ""
+    if card.isEmpty { failures.append("IntegrationsCard.swift could not be read") }
+    let watching = #"\b(Timer|TimelineView|[pP]ublisher|Published|onReceive|ObservedObject|StateObject|EnvironmentObject|Observable"#
+        + #"|Combine|asyncAfter|DispatchSource\w*|Task|task|sleep|onChange)\b"#
+    if let found = card.range(of: watching, options: .regularExpression) {
+        failures.append("IntegrationsCard has \(card[found]): the light is read once when the tab opens and once per press of Check again, never watched")
+    }
+    // One reader, called from two places: the tab opening, and the button.
+    let looks = code.values.reduce(0) { $0 + count("integrationCalls.connected(", in: $1) }
+    if looks != 1 || !(functionBody(named: "look", in: card) ?? "").contains("integrationCalls.connected(") {
+        failures.append("only IntegrationsCard.look() may read who called, found \(looks) readings in app/Sources")
+    }
+    if count("look()", in: card) != 3 || count(".onAppear", in: card) != 1 {
+        failures.append("IntegrationsCard must look twice in its code and no more: in its one onAppear, and in Check again")
+    }
+    return failures
+}
+
+/// The log calls in `code` that are handed a caller's `User-Agent`, or a whole request.
+private func callerLogCalls(in code: String) -> [String] {
+    logCalls(in: code, handed: #"\b(userAgent|req|headerValue)\b"#)
+}
