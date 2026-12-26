@@ -532,6 +532,8 @@ cd app
 
 `OpenWhisperer --render-windows <folder>` does the same for the windows, in the theme that is set: every Settings tab, every step of first-run setup and the three small windows, with a list of their sizes. A theme that follows the Mac is drawn light and dark. No window is shown, no setting is changed, no permission is asked for, and no speech model or server is started. It ends with an error that names the picture when a window cuts off its content or is larger than it.
 
+`scripts/screenshots.sh <folder> [theme]` builds the app and draws the pictures for this page and the website: the windows are the app's own drawing in a staged state, and the backdrop, the blur of the glass, the shadow and the window's edge are drawn by code, so they are not photographs of a display.
+
 ### For other programs on the same Mac
 
 The app's server answers only programs on the Mac itself, and refuses every request that carries an `Origin` header (a web page). Its port is 8000, or the number in `~/Library/Application Support/OpenWhisperer/tts_port` when that file exists. Since 2.2.0 two calls let another program, such as [hcGUI](https://github.com/PerIPan/herdr-core-GUI), work beside the app: ask what it is doing, and stop one text it had spoken.
