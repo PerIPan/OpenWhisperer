@@ -37,3 +37,28 @@ public struct MicrophoneRecovery: Equatable, Sendable {
         return tries == 1 ? Self.firstDelay : Self.delay
     }
 }
+
+/// The size and the rate of an opened microphone's buffers, for one line in the log. The app asks
+/// for 512 frames; Apple's header gives 100 ms as the smallest a tap delivers.
+public struct BufferRate {
+    /// Timed from this buffer on: the first ones wait until the main thread is done opening the
+    /// microphone, and arrive together.
+    private static let from = 5
+    private static let to = 20
+
+    private var count = 0
+    private var began: TimeInterval = 0
+
+    public init() {}
+
+    /// Call for every buffer. The line, once, at the 20th. `now` is uptime.
+    public mutating func line(frames: Int, sampleRate: Double, at now: TimeInterval) -> String? {
+        guard count < Self.to else { return nil }
+        count += 1
+        if count == Self.from { began = now }
+        guard count == Self.to else { return nil }
+        let perSecond = Double(Self.to - Self.from) / (now - began)
+        return String(format: "Microphone: %d frames per buffer at %.0f Hz, %.1f buffers a second",
+                      frames, sampleRate, perSecond)
+    }
+}

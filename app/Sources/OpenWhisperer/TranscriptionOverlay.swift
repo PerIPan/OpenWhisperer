@@ -29,7 +29,7 @@ private final class OverlayPanel: NSPanel {
 /// Hosting view that takes the first click although the app is not active, and leaves moving the
 /// window to the overlay itself (`TranscriptionOverlay.leftMouse`).
 private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
-    /// The system went from light to dark or back (Cream follows it).
+    /// The system went from light to dark or back (Auto Glass and Cream follow it).
     var onAppearanceChange: (() -> Void)?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -43,7 +43,7 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 /// The overlay's measures, from the visual spec of 26 Dec 2026 (2.2.0). The build Mac has no
 /// display: they were checked in the pictures of `--render-overlay`, which carry no blur and no
 /// motion. The ones marked "by eye" are the first to tune on a real display, in the direction
-/// given.
+/// given. The glass's tint is in `OWGlass`, which the windows share.
 enum OverlayMetrics {
     static let faceRadius: CGFloat = 16
     static let plateRadius: CGFloat = 8
@@ -62,9 +62,6 @@ enum OverlayMetrics {
     static let moveThreshold: CGFloat = 3
     /// Text stops here when the window is dragged wider: longer lines are hard to read.
     static let textMeasure: CGFloat = 520
-    /// By eye: the glass's tint, the theme's page colour. Too clear: +0.10; too milky: −0.10.
-    static let glassTintLight: CGFloat = 0.20
-    static let glassTintDark: CGFloat = 0.35
     /// By eye: the plate under text, and the casing around the wave's bars and the grip. Both
     /// live in the Kit, where `OWThemeChecks` holds what sits on them readable over a black and
     /// over a white backdrop in every theme.
@@ -110,16 +107,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     // MARK: - Face
 
-    /// The page colour the themed face takes. Cream keeps its historic smoked-dark instrument
-    /// face in both appearances; every other theme shows its own page colour.
-    private static func faceplatePage() -> (color: NSColor, isLight: Bool) {
-        let theme = ThemeManager.shared.theme
-        if theme == .cream {
-            let dark = OWTheme.creamDarkPage
-            return (NSColor.ow(dark, dark), false)
-        }
-        let page = theme.palettes.light.page
-        return (NSColor.ow(page, page), luminance(page) > 0.55)
+    /// The page colour the themed face takes, in the window's own appearance: Auto Glass has a
+    /// light and a dark one. Cream keeps its historic smoked-dark instrument face in both.
+    private static func faceplatePage(in appearance: NSAppearance) -> (color: NSColor, isLight: Bool) {
+        let page = ThemeManager.shared.theme == .cream ? OWTheme.creamDarkPage : OWGlass.page(in: appearance)
+        return (NSColor.ow(page, page), OWGlass.isLight(page))
     }
 
     /// The themed face's colour for the active theme.
@@ -127,46 +119,14 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// A light page needs to sit almost opaquely: `.hudWindow` is a dark material in both
     /// appearances, so at the original 0.75 the blur dominated and every light theme came out
     /// the same muddy grey rather than its own colour. With "Reduce transparency" it is solid.
-    private static func faceplateColor(opaque: Bool) -> NSColor {
-        let page = faceplatePage()
+    private static func faceplateColor(opaque: Bool, in appearance: NSAppearance) -> NSColor {
+        let page = faceplatePage(in: appearance)
         return page.color.withAlphaComponent(opaque ? 1 : page.isLight ? 0.94 : 0.75)
     }
 
     /// Dark themes keep the HUD material; light ones would be dragged grey by it.
-    private static func faceplateMaterial() -> NSVisualEffectView.Material {
-        faceplatePage().isLight ? .windowBackground : .hudWindow
-    }
-
-    /// The page colour the glass is tinted with: the theme's, in the window's own appearance
-    /// (Cream follows the system here; its forced dark face belongs to the themed face only).
-    private static func glassPage(in appearance: NSAppearance) -> UInt32 {
-        let palettes = ThemeManager.activePalettes
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return dark ? palettes.dark.page : palettes.light.page
-    }
-
-    /// The glass's tint. For looks only: how the system weighs a tint's alpha is not documented,
-    /// so everything that has to be read sits on its own plate of the page colour.
-    private static func glassTint(in appearance: NSAppearance) -> NSColor {
-        let page = glassPage(in: appearance)
-        return NSColor.ow(page, page).withAlphaComponent(
-            luminance(page) > 0.55 ? OverlayMetrics.glassTintLight : OverlayMetrics.glassTintDark)
-    }
-
-    /// Before macOS 26 a blur with no tint stands in for the glass.
-    private static func standInMaterial(in appearance: NSAppearance) -> NSVisualEffectView.Material {
-        luminance(glassPage(in: appearance)) > 0.55 ? .popover : .hudWindow
-    }
-
-    /// Relative luminance of a 0xRRGGBB colour, 0…1.
-    private static func luminance(_ hex: UInt32) -> Double {
-        func channel(_ raw: UInt32) -> Double {
-            let c = Double(raw) / 255.0
-            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel((hex >> 16) & 0xFF)
-            + 0.7152 * channel((hex >> 8) & 0xFF)
-            + 0.0722 * channel(hex & 0xFF)
+    private static func faceplateMaterial(in appearance: NSAppearance) -> NSVisualEffectView.Material {
+        faceplatePage(in: appearance).isLight ? .windowBackground : .hudWindow
     }
 
     /// Repaint the overlay after the user picks a different theme.
@@ -184,14 +144,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// The face's colours are resolved once, in the window's appearance: set them again when
     /// the theme or that appearance changes.
     private func repaintFace() {
-        tintView?.layer?.backgroundColor = Self.faceplateColor(opaque: reducesTransparency).cgColor
-        if let effectView, let window {
-            effectView.material = drawnFace == .glass
-                ? Self.standInMaterial(in: window.effectiveAppearance) : Self.faceplateMaterial()
-        }
-        if #available(macOS 26.0, *), let glass = glassView as? NSGlassEffectView, let window {
-            glass.tintColor = Self.glassTint(in: window.effectiveAppearance)
-        }
+        guard let window else { return }
+        let appearance = window.effectiveAppearance
+        tintView?.layer?.backgroundColor = Self.faceplateColor(opaque: reducesTransparency, in: appearance).cgColor
+        if drawnFace == .themed { effectView?.material = Self.faceplateMaterial(in: appearance) }
+        if drawnFace == .glass, let glass = glassView ?? effectView { OWGlass.repaint(glass, in: appearance) }
     }
 
     /// The overlay is switched on (Settings → Dictation, or Show Overlay in the menu). Not the
@@ -246,7 +203,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     /// Current interaction mode — determines hint text during recording.
-    @Published var interactionMode: InteractionMode = .pressToTalk
+    @Published var interactionMode: InteractionMode = .holdToTalk
 
     /// Reference to dictation manager for waveform display.
     ///
@@ -813,56 +770,25 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         hasSystemGlass = false
 
         // A picture can ask for the face of macOS 14 and 15, so that it is built on a newer Mac.
-        if shown == .glass, staging?.beforeSystemGlass != true, #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
-            glass.style = .regular   // not .clear: without frost, text behind competes with ours
-            glass.cornerRadius = OverlayMetrics.faceRadius
-            glass.tintColor = Self.glassTint(in: appearance)
-            glass.contentView = content
-            // The header promises the content sits inside the glass, not that it fills it.
-            if content.isDescendant(of: glass) {
-                content.translatesAutoresizingMaskIntoConstraints = false
-                NSLayoutConstraint.activate([
-                    content.topAnchor.constraint(equalTo: glass.topAnchor),
-                    content.bottomAnchor.constraint(equalTo: glass.bottomAnchor),
-                    content.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
-                    content.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
-                ])
-            }
+        if shown == .glass, staging?.beforeSystemGlass != true,
+           let glass = OWGlass.system(holding: content, cornerRadius: OverlayMetrics.faceRadius, in: appearance) {
             glassView = glass
             hasSystemGlass = true
             return glass
         }
 
-        // A blur of whatever is behind the window. Shaped via maskImage: touching the effect
-        // view's own layer (cornerRadius/masksToBounds) silently breaks the behind-window blur.
-        let effect = NSVisualEffectView()
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.maskImage = Self.faceplateMask()
-        effectView = effect
-        var layers: [NSView] = []
+        let effect: NSVisualEffectView
         if shown == .glass {
-            effect.material = Self.standInMaterial(in: appearance)
+            effect = OWGlass.blur(OWGlass.standInMaterial(in: appearance), holding: [content])
         } else {
-            effect.material = Self.faceplateMaterial()
             let tint = NSView()
             tint.wantsLayer = true
-            tint.layer?.backgroundColor = Self.faceplateColor(opaque: reducesTransparency).cgColor
+            tint.layer?.backgroundColor = Self.faceplateColor(opaque: reducesTransparency, in: appearance).cgColor
             tintView = tint
-            layers.append(tint)
+            effect = OWGlass.blur(Self.faceplateMaterial(in: appearance), holding: [tint, content])
         }
-        layers.append(content)
-        for view in layers {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            effect.addSubview(view)
-            NSLayoutConstraint.activate([
-                view.topAnchor.constraint(equalTo: effect.topAnchor),
-                view.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
-                view.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
-                view.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            ])
-        }
+        effect.maskImage = Self.faceplateMask()
+        effectView = effect
         return effect
     }
 
@@ -915,7 +841,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     /// Stretchable rounded-rect mask for the effect view — the sanctioned way to shape
-    /// an NSVisualEffectView (touching its layer breaks the material). Cap insets on
+    /// an NSVisualEffectView (touching its layer breaks the blur). Cap insets on
     /// all four edges so the corners stay crisp at any size.
     private static func faceplateMask() -> NSImage {
         let radius = OverlayMetrics.faceRadius
@@ -1017,7 +943,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
                 if analyzerStyle == .wave { applyHeight(animated: false) }
             }
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.15
+                context.duration = 0.08   // short: a recording alone has waited already
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 w.animator().alphaValue = 1
             }
@@ -1201,8 +1127,7 @@ extension TranscriptionOverlay {
         statusIsError = scene.messageIsError
         recorderState = scene.recorder
         currentRecorder.state = scene.recorder
-        currentRecorder.levelHistory = scene.levels.isEmpty ? Array(repeating: 0, count: 50) : scene.levels
-        currentRecorder.audioLevel = scene.levels.last ?? 0
+        currentRecorder.wave = WaveLevels(showing: scene.levels)
         isHovered = scene.hovered
         buildWindow()
         guard let w = window, let face = w.contentView, let content = contentHost else { return nil }
@@ -1213,9 +1138,9 @@ extension TranscriptionOverlay {
         }
         let fill: NSColor?
         switch (drawnFace, hasSystemGlass) {
-        case (.glass, true): fill = Self.glassTint(in: w.effectiveAppearance)
+        case (.glass, true): fill = OWGlass.tint(in: w.effectiveAppearance)
         case (.glass, false): fill = nil
-        case (.themed, _): fill = Self.faceplateColor(opaque: reducesTransparency)
+        case (.themed, _): fill = Self.faceplateColor(opaque: reducesTransparency, in: w.effectiveAppearance)
         }
         return Staged(content: content, size: w.frame.size, drawnFace: drawnFace, hasSystemGlass: hasSystemGlass,
                       fill: fill, textAreaHeight: textAreaHeight, textScrolls: textScrolls)
@@ -1456,8 +1381,8 @@ struct OverlayView: View {
 // MARK: - The row with the badge and the wave
 
 /// What the overlay is doing: a badge and the wave, or a message in full in the wave's place.
-/// Reads the overlay only, never the recorder: the recorder publishes a level many times a
-/// second, and only the wave itself has to be drawn again for it.
+/// Reads the overlay only, never the recorder: only the wave itself has to be drawn again for
+/// what the microphone gives.
 struct OverlayTopRow: View {
     @ObservedObject var overlay: TranscriptionOverlay
 
@@ -1505,7 +1430,7 @@ struct OverlayTopRow: View {
                     OverlayBadgeView(badge: badge, showsWord: overlay.isWide, theme: ThemeManager.shared.theme)
                     OverlayWave(recorder: overlay.currentRecorder,
                                 speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,
-                                onGlass: overlay.onGlass, casing: casing,
+                                onScreen: overlay.isOnScreen, onGlass: overlay.onGlass, casing: casing,
                                 theme: ThemeManager.shared.theme)
                         .frame(height: OverlayMetrics.waveHeight)
                         .frame(maxWidth: .infinity)
@@ -1765,12 +1690,15 @@ struct WaveformBar: View {
 /// recording, a synthesized blend of sines while a reply is read, a row of dots at rest.
 ///
 /// On glass each bar is one solid colour inside a casing of the page colour, so it reads over
-/// any backdrop; on the themed face it keeps the gradients of 1.6.0. This is the only view that
-/// observes the recorder's levels.
+/// any backdrop; on the themed face it keeps the gradients of 1.6.0. The recorder does not publish
+/// its levels: this view reads them on its own clock.
 struct OverlayWave: View {
     @ObservedObject var recorder: AudioRecorder
     /// A reply is being read and nothing is recorded.
     var speaking: Bool
+    /// The overlay's window is on screen. A `TimelineView` runs on in a window that is not, and
+    /// Hands-Free listens for hours.
+    var onScreen: Bool
     var onGlass: Bool
     /// The opacity of the casing around each bar on glass.
     var casing: Double
@@ -1813,7 +1741,7 @@ struct OverlayWave: View {
 
     var body: some View {
         // `Canvas`, not `Shape.fill`. Both moving branches redraw constantly — the speaking
-        // animation for the whole reply, the recording wave on every `levelHistory` publish —
+        // animation for the whole reply, the recording wave while the microphone is open —
         // and a Shape rebuilds a 50-bar `Path` *and* a fresh view identity to diff on every one
         // of those frames. Measured 2026-09-06: while a reply played, the app used ~14.9% of a
         // core with the overlay visible and 4.1% with it hidden.
@@ -1822,7 +1750,7 @@ struct OverlayWave: View {
             StillWave(look: active ? .active : look, levels: active ? Self.stillLevels(count: Self.levelCount) : Self.flat,
                       onGlass: onGlass, casing: casing, theme: theme)
         } else if speaking {
-            TimelineView(.animation(minimumInterval: Self.speakingFrameInterval)) { timeline in
+            TimelineView(.animation(minimumInterval: Self.frameInterval)) { timeline in
                 Canvas { context, size in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Self.draw(Self.ttsLevels(count: Self.levelCount, time: time), look: .active,
@@ -1830,9 +1758,16 @@ struct OverlayWave: View {
                 }
             }
         } else {
-            Canvas { context, size in
-                Self.draw(recorder.levelHistory.map { CGFloat($0) }, look: look,
-                          in: &context, size: size, onGlass: onGlass, casing: casing)
+            TimelineView(.animation(
+                minimumInterval: recorder.state == .listening ? Self.listeningFrameInterval : Self.frameInterval,
+                paused: !recorder.isOpen || !onScreen)
+            ) { _ in
+                let levels = recorder.wave.shown(at: ProcessInfo.processInfo.systemUptime,
+                                                 listening: recorder.state == .listening).map { CGFloat($0) }
+                Canvas { context, size in
+                    Self.draw(levels, look: look, taper: .newestLast,
+                              in: &context, size: size, onGlass: onGlass, casing: casing)
+                }
             }
         }
     }
@@ -1857,26 +1792,27 @@ struct OverlayWave: View {
     private static let levelCount = 50
     private static let flat = [CGFloat](repeating: 0, count: levelCount)
 
-    private static func draw(_ levels: [CGFloat], look: Look, in context: inout GraphicsContext,
-                             size: CGSize, onGlass: Bool, casing: Double) {
+    private static func draw(_ levels: [CGFloat], look: Look, taper: WaveTaper = .symmetric,
+                             in context: inout GraphicsContext, size: CGSize, onGlass: Bool, casing: Double) {
         if onGlass {
             // The casing first: the same bars, a point larger all round, in the page colour.
-            context.fill(bars(levels: levels, size: size, outset: 1), with: .color(OWColor.page.opacity(casing)))
+            context.fill(bars(levels: levels, size: size, taper: taper, outset: 1),
+                         with: .color(OWColor.page.opacity(casing)))
             let color = look == .active || look == .listening ? OWColor.accentDeep : OWColor.inkSoft
-            context.fill(bars(levels: levels, size: size), with: .color(color))
+            context.fill(bars(levels: levels, size: size, taper: taper), with: .color(color))
         } else {
             context.opacity = look == .working ? 0.5 : look == .rest ? 0.4 : 1
             let colors = look == .active ? waveColors : look == .listening ? listeningColors : idleColors
-            context.fill(bars(levels: levels, size: size),
+            context.fill(bars(levels: levels, size: size, taper: taper),
                          with: .linearGradient(Gradient(colors: colors), startPoint: .zero,
                                                endPoint: CGPoint(x: size.width, y: 0)))
         }
     }
 
     /// The bars for the last levels that fit: 2 pt wide with 2 pt between them, centred; at a
-    /// width that holds them all they spread out, and grow to 4 pt at most. Tapered at both ends.
-    /// `outset` makes every bar that much larger all round (the casing).
-    static func bars(levels: [CGFloat], size: CGSize, outset: CGFloat = 0) -> Path {
+    /// width that holds them all they spread out, and grow to 4 pt at most. Narrower at the ends,
+    /// as `taper` says. `outset` makes every bar that much larger all round (the casing).
+    static func bars(levels: [CGFloat], size: CGSize, taper: WaveTaper, outset: CGFloat = 0) -> Path {
         let width = size.width - 2   // a point each side, for the casing
         guard !levels.isEmpty, width >= 2, size.height > 4 else { return Path() }
         let fit = max(1, Int((width + 2) / 4))
@@ -1896,9 +1832,7 @@ struct OverlayWave: View {
         let maxHalf = midY - 1
         var path = Path()
         for (i, level) in shown.enumerated() {
-            let t = CGFloat(i) / CGFloat(max(n - 1, 1))
-            let taper = min(t * 5, (1 - t) * 5, 1.0)
-            let half = max(1, min(max(level, 0), 1) * taper * maxHalf)
+            let half = max(1, min(max(level, 0), 1) * CGFloat(taper.factor(at: i, of: n)) * maxHalf)
             let bar = CGRect(x: first + CGFloat(i) * pitch, y: midY - half, width: barWidth, height: half * 2)
                 .insetBy(dx: -outset, dy: -outset)
             // Never more than half the bar: a corner larger than that is refused by CoreGraphics.
@@ -1908,23 +1842,27 @@ struct OverlayWave: View {
         return path
     }
 
-    /// Redraw interval for the speaking animation. `TimelineView(.animation)` quantises to the
-    /// display refresh, so on a 60 Hz panel this is every third frame — 20 fps. The wave is a
-    /// decorative sine blend, not a reading of the audio, and the redraw rate is what this view
-    /// costs: every frame recomposites the window. 0.03 (30 fps) measured ~10 points of a core
-    /// while speaking; the difference at 20 fps is not visible on a smooth wave.
-    private static let speakingFrameInterval: Double = 0.05
+    /// Redraw interval of the moving wave, speaking and recording. `TimelineView(.animation)`
+    /// quantises to the display refresh, so on a 60 Hz panel this is every third frame — 20 fps.
+    /// The redraw rate is what this view costs: every frame recomposites the window. 0.03 (30 fps)
+    /// measured ~10 points of a core while speaking; the difference at 20 fps is not visible on
+    /// the speaking wave, a smooth blend of sines.
+    private static let frameInterval: Double = 0.05
+    /// While Hands-Free only listens for its start word, which can last for hours. The row moves
+    /// one bar for each redraw then (`WaveLevels.listeningBlocks`).
+    private static let listeningFrameInterval: Double = 0.1
 
     /// The shape shown instead of a moving one when the user has Reduce Motion on.
     static func stillLevels(count: Int) -> [CGFloat] { ttsLevels(count: count, time: 0) }
 
-    /// Sine-blended levels for the TTS "speaking" animation.
+    /// Sine-blended levels for the TTS "speaking" animation. The three speeds are 1.6 times those
+    /// of 2.2.0 (the owner, 26 Dec 2026: "a little faster"). No more frames a second for it.
     private static func ttsLevels(count: Int, time: Double) -> [CGFloat] {
         (0..<count).map { i in
             let t = Double(i) / Double(max(count - 1, 1))
-            let w1 = sin(time * 3.0 + t * .pi * 4) * 0.35
-            let w2 = sin(time * 1.8 + t * .pi * 2.5) * 0.25
-            let w3 = sin(time * 5.0 + t * .pi * 7) * 0.1
+            let w1 = sin(time * 4.8 + t * .pi * 4) * 0.35
+            let w2 = sin(time * 2.88 + t * .pi * 2.5) * 0.25
+            let w3 = sin(time * 8.0 + t * .pi * 7) * 0.1
             return CGFloat(max(0.05, (w1 + w2 + w3 + 0.5) * 0.8))
         }
     }

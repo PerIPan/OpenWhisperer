@@ -5,8 +5,8 @@ import SwiftUI
 ///
 /// Deliberately NOT the native `Settings`-scene `TabView`: that renders a system
 /// AppKit toolbar strip whose background/tint cannot be recolored on any macOS
-/// version, which would leave a gray band above our cream body. Drawing our own
-/// keeps the window one continuous cream/gold surface.
+/// version, which would leave a gray band above our own ground. Drawing our own
+/// keeps the window one continuous surface.
 ///
 /// Layout: the named tabs fill from the left, then the version string, then General
 /// pinned right as the app logo.
@@ -40,9 +40,9 @@ struct OWTabBar: View {
         .padding(.horizontal, 8)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .background(OWColor.page)
-        // Warm hairline seam so the bar reads as chrome. (The system focus ring is
-        // suppressed below — it drew as a blue band across the cream.)
+        .owPlate()
+        // Hairline seam so the bar reads as chrome. (The system focus ring is
+        // suppressed below — it drew as a blue band across the bar.)
         .overlay(alignment: .bottom) {
             Rectangle().fill(OWColor.line).frame(height: 1)
         }
@@ -78,9 +78,7 @@ private struct OWTabButton: View {
         Button(action: action) {
             VStack(spacing: 3) {
                 if tab.usesAppLogo, let icon = NSApp.applicationIconImage {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .frame(width: 24, height: 24)
+                    OWAppLogo(icon: icon, side: 24)
                         .overlay(alignment: .topTrailing) {
                             if needsAttention {
                                 Circle()

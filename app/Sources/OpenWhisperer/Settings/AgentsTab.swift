@@ -51,7 +51,7 @@ struct AgentsTab: View {
                                                           override: selectedPersona) {
                         Text(line)
                             .font(OWFont.caption())
-                            .foregroundColor(.secondary)
+                            .foregroundColor(OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -88,6 +88,8 @@ struct AgentsTab: View {
                     }
                 }
             }
+
+            IntegrationsCard()
         }
         .onAppear {
             refreshAll()

@@ -1,0 +1,75 @@
+import Foundation
+import OpenWhispererKit
+
+/// The overlay's recording wave, which only its source can show (no microphone and no display
+/// here). Its numbers are in the Kit and tested there (`WaveLevels`).
+///
+/// - **The levels are not published.** The wave reads them on its own clock; a publish for every
+///   microphone buffer would redraw it on top of that. The same goes for what silence detection
+///   writes for every buffer.
+/// - **The clock stands still when nothing can be seen to move:** with the microphone closed, and
+///   with the overlay off screen. A `TimelineView` runs on in a window that is not shown, and
+///   Hands-Free listens for hours.
+/// - **No more than 20 frames a second.** The redraw rate is what the overlay costs.
+/// - **While Hands-Free only listens the row moves one bar a redraw:** it has bars of its own then,
+///   each as long as that state's redraw interval.
+/// - **Hands-Free judges silence by the whole buffer,** never by the wave's 20 ms blocks.
+func overlayWaveFailures() -> [String] {
+    var failures: [String] = []
+    let files = swiftFiles(in: Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer"))
+    func code(_ name: String) -> String { files.first { $0.name == name }?.code ?? "" }
+    func matches(_ pattern: String, in text: String) -> Bool {
+        text.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    let recorder = code("AudioRecorder.swift")
+    if !matches(#"\n    var wave = WaveLevels\(\)"#, in: recorder) || matches(#"@Published[^\n]*WaveLevels"#, in: recorder) {
+        failures.append("AudioRecorder.wave must not be published: the wave reads it on its own clock")
+    }
+    if !matches(#"didSet \{ if isOpen != \(engine != nil\) \{ isOpen = engine != nil \} \}"#, in: recorder) {
+        failures.append("AudioRecorder.isOpen must follow the engine: the wave's clock runs by it")
+    }
+    let silence = functionBody(named: "updateSilenceState", in: recorder) ?? ""
+    if !silence.contains("if isSilent != nowSilent { isSilent = nowSilent }")
+        || !silence.contains("if silenceStart != nil { silenceStart = nil }") {
+        failures.append("updateSilenceState() runs for every buffer: it may publish only what changed")
+    }
+    if !silence.contains("let nowSilent = safeRawRMS < threshold") || silence.contains("wave")
+        || !(functionBody(named: "measure", in: recorder) ?? "").contains("rawRMS = blocks.rms") {
+        failures.append("Hands-Free must judge silence by the whole buffer's RMS (rawRMS), not by the wave's blocks")
+    }
+    if !(functionBody(named: "closeEngine", in: recorder) ?? "").contains("wave = WaveLevels()") {
+        failures.append("closeEngine() must clear the wave, or the last recording's bars stay")
+    }
+
+    let overlay = code("TranscriptionOverlay.swift")
+    guard let start = overlay.range(of: "struct OverlayWave: View"),
+          let end = overlay.range(of: "struct SilenceProgressBar", range: start.upperBound..<overlay.endIndex) else {
+        return failures + ["TranscriptionOverlay.swift: OverlayWave not found before SilenceProgressBar"]
+    }
+    let wave = String(overlay[start.lowerBound..<end.lowerBound])
+    if !matches(#"paused: !recorder\.isOpen \|\| !onScreen\b"#, in: wave)
+        || !matches(#"onScreen: overlay\.isOnScreen\b"#, in: overlay) {
+        failures.append("The recording wave's clock must pause while the microphone is closed and while the overlay is off screen")
+    }
+    if !matches(#"recorder\.state == \.listening \? Self\.listeningFrameInterval : Self\.frameInterval"#, in: wave) {
+        failures.append("The wave must be drawn on the slower clock while Hands-Free only listens")
+    }
+    if !matches(#"wave\.shown\(at: [^{}]*listening: recorder\.state == \.listening\)"#, in: wave) {
+        failures.append("The wave must ask for the listening bars while Hands-Free only listens, or the row jumps five bars a redraw")
+    }
+    let limits: [(name: String, least: Double)] = [("frameInterval", 0.05), ("listeningFrameInterval", 0.1)]
+    for (name, least) in limits {
+        let declared = wave.range(of: "static let \(name): Double = [0-9.]+", options: .regularExpression)
+        let number = declared.flatMap { wave[$0].components(separatedBy: "= ").last } ?? ""
+        guard let value = Double(number), value >= least else {
+            failures.append("OverlayWave.\(name) must be \(least) s or more, got \(number): the redraw rate is what the overlay costs")
+            continue
+        }
+        let bar = WaveLevels.blockSeconds * Double(WaveLevels.listeningBlocks)
+        if name == "listeningFrameInterval", abs(value - bar) > 1e-9 {
+            failures.append("One listening bar must be as long as the redraw interval of that state, \(number) s, or the row does not move one bar a redraw: it is \(bar) s")
+        }
+    }
+    return failures
+}

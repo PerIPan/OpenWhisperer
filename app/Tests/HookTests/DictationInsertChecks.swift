@@ -86,7 +86,7 @@ func dictationInsertFailures() -> [String] {
             failures.append("insertText(): \(call) must sit inside `\(gate)` (DictationDelivery: an empty text is not typed and writes no voice_turn, a bare trigger word only presses Enter)")
         }
     }
-    // Another program sees the note and asks GET /v1/state where that dictation went. Stored after
+    // Another program (hcGUI) sees the note and asks GET /v1/state where that dictation went. Stored after
     // the note, or in a later step, the answer would name the app of the dictation before it.
     if let target = insert.range(of: "publishTarget(targetPID)"), let note = insert.range(of: "voiceTurns.record("),
        target.lowerBound > note.lowerBound {

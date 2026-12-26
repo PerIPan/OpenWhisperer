@@ -1,9 +1,12 @@
 import Foundation
 
 /// Voice interaction mode — determines how recording is triggered.
+///
+/// The pickers list the cases in this order: the default comes first (owner, 26 Dec 2026). The raw
+/// strings are what `interaction_mode` holds.
 enum InteractionMode: String, CaseIterable {
-    case pressToTalk = "pressToTalk"
     case holdToTalk = "holdToTalk"
+    case pressToTalk = "pressToTalk"
     case handsFree = "handsFree"
 
     var label: String {

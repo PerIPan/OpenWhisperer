@@ -33,9 +33,18 @@ public enum OverlayFace: String, CaseIterable, Equatable {
         }
     }
 
-    /// Under the picker in Settings.
+    /// The picker's label in Settings.
+    public static let settingLabel = "Overlay face"
+    /// Behind the info icon next to that label.
     public static let explanation = "Glass shows what is behind the overlay; text and wave sit on plates of the theme's colour. "
         + "Theme colour fills the whole overlay. With Reduce Transparency on in macOS, the overlay is always filled."
+
+    /// Under the picker, on the page itself, while the face drawn is not the one chosen: Glass
+    /// selected above a filled overlay reads as a fault to whoever does not open the icon.
+    public func filledNote(reduceTransparency: Bool) -> String? {
+        shown(reduceTransparency: reduceTransparency) == self
+            ? nil : "The overlay is filled: Reduce Transparency is on in macOS."
+    }
 
     /// On glass, the opacity of the plate of the page colour under text. Set from pictures
     /// drawn without the glass's blur (`--render-overlay`), over a page of sharp text: at 0.72
@@ -56,11 +65,13 @@ public enum OverlayPresence {
     public static func linger(characters: Int) -> TimeInterval {
         min(20, max(8, Double(max(characters, 0)) / 20))
     }
-    /// "Show only while active", in Settings.
+    /// That time in words, for both explanations that name it: "8 to 20 seconds".
+    static let lingerRange = "\(Int(linger(characters: 0))) to \(Int(linger(characters: .max))) seconds"
+
+    /// "Show only while active", in Settings; the explanation is behind the info icon next to it.
     public static let activeOnlyLabel = "Show only while active"
     public static let activeOnlyExplanation = "Hidden at rest. Shown while recording, transcribing and reading aloud, "
-        + "and for messages. The text of a dictation stays \(Int(linger(characters: 0))) to "
-        + "\(Int(linger(characters: .max))) seconds."
+        + "and for messages. The text of a dictation stays \(lingerRange)."
 
     /// Seconds it stays after the pointer left it, when the time above ran out under the pointer.
     public static let lingerAfterHover: TimeInterval = 3
@@ -148,8 +159,14 @@ public enum OverlayText {
     }
 
     public static let pinnedSettingLabel = "Dictations kept in view"
-    public static let pinnedSettingExplanation = "Wave only. The text of a dictation is shown under the wave for 8 to 20 seconds; "
-        + "the ones kept stay. The grip at the overlay's top edge sets the same."
+    /// Behind the info icon next to that label.
+    public static let pinnedSettingExplanation = "Wave only. The text of a dictation is shown under the wave for "
+        + "\(OverlayPresence.lingerRange); the ones kept stay. The grip at the overlay's top edge sets the same."
+
+    /// Under that row, on the page itself: why it is dimmed. Nil with Wave, where the setting works.
+    public static func pinnedSettingNote(style: OverlayStyle) -> String? {
+        style == .wave ? nil : "Only the Wave overlay shows the text of a dictation."
+    }
 
     /// The least the text area gets when the screen leaves less: about one line.
     public static let minimumArea: Double = 24

@@ -25,6 +25,10 @@ final class TTSHTTPServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "tts.http.server")
     private var listener: NWListener?
 
+    /// When each known integration last called, for Settings → Agents. Kept when the server starts
+    /// again; nobody reads it in `--serve-tts`.
+    static let integrationCalls = IntegrationCalls()
+
     init(port: UInt16, tts: TTSEngines, playback: TTSPlaybackController) {
         self.port = NWEndpoint.Port(rawValue: port)!
         self.tts = tts
@@ -132,6 +136,8 @@ final class TTSHTTPServer: @unchecked Sendable {
         /// Both decide whether a web page sent the request (`LoopbackCaller`).
         let origin: String?
         let host: String?
+        /// Who calls, if it says so. Only for `integrationCalls`: never logged, never stored.
+        let userAgent: String?
     }
 
     /// Parse an HTTP request from `buf`, returning nil if more bytes are still needed.
@@ -160,7 +166,8 @@ final class TTSHTTPServer: @unchecked Sendable {
         guard buf.distance(from: bodyStart, to: buf.endIndex) >= contentLength else { return nil }
         let body = buf.subdata(in: bodyStart..<buf.index(bodyStart, offsetBy: contentLength))
         return Request(method: request[0], path: request[1], body: body,
-                       origin: headerValue("origin:"), host: headerValue("host:"))
+                       origin: headerValue("origin:"), host: headerValue("host:"),
+                       userAgent: headerValue("user-agent:"))
     }
 
     private func route(_ conn: NWConnection, _ req: Request) {
@@ -170,6 +177,7 @@ final class TTSHTTPServer: @unchecked Sendable {
                     contentType: "application/json")
             return
         }
+        Self.integrationCalls.note(userAgent: req.userAgent)
         switch (req.method, req.path.split(separator: "?").first.map(String.init) ?? req.path) {
         case ("GET", "/v1/models"):
             let json = #"{"object":"list","data":[{"id":"kyutai/pocket-tts","object":"model"}]}"#

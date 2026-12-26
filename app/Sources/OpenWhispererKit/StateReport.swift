@@ -1,7 +1,7 @@
 import Foundation
 
-/// The answer of `GET /v1/state`: what the app is doing now, for other programs on this Mac (one
-/// may ask once a second). They rely on the keys, so a key is never renamed or left out.
+/// The answer of `GET /v1/state`: what the app is doing now, for other programs on this Mac
+/// (hcGUI asks once a second). They rely on the keys, so a key is never renamed or left out.
 public struct StateReport {
     private let fields: [String: Any]
 

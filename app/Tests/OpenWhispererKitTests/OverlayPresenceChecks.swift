@@ -172,8 +172,33 @@ func overlayPresenceFailures() -> [String] {
     if !OverlayPresence.activeOnlyExplanation.contains("stays 8 to 20 seconds") {
         failures.append("OverlayPresence.activeOnlyExplanation must name linger's range: \(OverlayPresence.activeOnlyExplanation)")
     }
-    if OverlayFace.explanation.isEmpty || OverlayPresence.activeOnlyLabel.isEmpty {
+    if !OverlayText.pinnedSettingExplanation.contains("for 8 to 20 seconds") {
+        failures.append("OverlayText.pinnedSettingExplanation must name linger's range: \(OverlayText.pinnedSettingExplanation)")
+    }
+    let lingerRange = "\(Int(OverlayPresence.linger(characters: 0))) to \(Int(OverlayPresence.linger(characters: .max))) seconds"
+    for text in [OverlayPresence.activeOnlyExplanation, OverlayText.pinnedSettingExplanation] where !text.contains(lingerRange) {
+        failures.append("Settings must say \(lingerRange), as linger(characters:) does: \(text)")
+    }
+    if [OverlayFace.settingLabel, OverlayFace.explanation, OverlayPresence.activeOnlyLabel,
+        OverlayText.pinnedSettingLabel].contains(where: \.isEmpty) {
         failures.append("the overlay's Settings wording must not be empty")
+    }
+    // The two lines that stay on the page, each only while it applies.
+    for face in OverlayFace.allCases {
+        for reduced in [false, true] {
+            let note = face.filledNote(reduceTransparency: reduced)
+            let overruled = face.shown(reduceTransparency: reduced) != face
+            expect((note != nil) == overruled, "face.filledNote.\(face.rawValue).reduced=\(reduced)",
+                   "said only while the face drawn is not the one chosen: got \(note ?? "nothing")")
+        }
+    }
+    expect(OverlayFace.glass.filledNote(reduceTransparency: true)?.contains("Reduce Transparency") == true,
+           "face.filledNote.names", "it names the macOS setting that does it")
+    expect(OverlayText.pinnedSettingNote(style: .wave) == nil, "text.pinnedSettingNote.wave",
+           "with Wave the setting works, and nothing is said")
+    for style in OverlayStyle.allCases where style != .wave {
+        expect(OverlayText.pinnedSettingNote(style: style)?.contains("Wave") == true,
+               "text.pinnedSettingNote.\(style.rawValue)", "a dimmed row says which style it needs")
     }
     for face in OverlayFace.allCases where !OverlayFace.explanation.contains(face.label) {
         failures.append("OverlayFace.explanation must name \(face.label), as the picker does")

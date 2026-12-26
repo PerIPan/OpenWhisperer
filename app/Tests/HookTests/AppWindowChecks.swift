@@ -1,9 +1,12 @@
 import Foundation
 
-/// Three things in the app target that only its source can show (it is not unit-testable here).
+/// Things in the app target that only its source can show (it is not unit-testable here).
 ///
 /// - Every window takes the theme: a fixed light theme on a Mac in Dark Mode otherwise draws the
 ///   system's white text on white cards, as first-run setup did through 2.1.1.
+/// - Every titled window has the backdrop, and only `ThemeManager` makes one see-through, only
+///   while the backdrop draws glass in it: `windowGlassFailures`.
+/// - The logo is drawn by `OWAppLogo`, which cuts off the white corners of the icon file.
 /// - The trigger key is stored in one place, which also puts it in force. Through 2.1.1 two pickers
 ///   stored it and neither did, so the new key worked only after a restart.
 /// - The menubar holds "Recent Dictations", which the messages for a dictation that was not typed name.
@@ -33,11 +36,21 @@ func appWindowFailures() -> [String] {
         if made > count(#"\bThemeManager\.style\("#, in: text) {
             failures.append("\(name) makes a window without ThemeManager.style(_:) — its labels can be invisible in Dark Mode")
         }
+        // SnapshotHome sets the icon, for the pictures.
+        if name != "SnapshotHome.swift",
+           count(#"\bapplicationIconImage\b"#, in: text) > count(#"\bOWAppLogo\("#, in: text) {
+            failures.append("\(name) draws the app's icon without OWAppLogo — it is a white square there")
+        }
         if name != "TriggerKey.swift", text.contains("Paths.pttHotkey") {
             failures.append("\(name) uses Paths.pttHotkey — only TriggerKey may, so that a chosen key works at once")
         }
     }
     if windows == 0 { failures.append("no window found in app/Sources/OpenWhisperer — the window check reads nothing") }
+    failures += windowGlassFailures(in: code, count: count)
+
+    if code["SettingsControls.swift"]?.contains(".clipShape(RoundedRectangle(cornerRadius: side * 0.2237, style: .continuous))") != true {
+        failures.append("OWAppLogo must cut the icon to the shape macOS gives it: the file has white corners")
+    }
 
     let trigger = code["TriggerKey.swift"] ?? ""
     let choose = functionBody(named: "choose", in: trigger) ?? ""
@@ -49,6 +62,91 @@ func appWindowFailures() -> [String] {
     }
     if code["OpenWhispererApp.swift"]?.contains(#"Menu("Recent Dictations")"#) != true {
         failures.append("the menubar menu must hold \"Recent Dictations\": messages for a dictation that was not typed send the user there")
+    }
+    return failures
+}
+
+/// Glass behind the app's windows, tried on 31 Jul 2026, showed the raw desktop in the titlebar and
+/// left windows without an edge and without a place to drag them by. Each of these keeps one way
+/// back to that shut. `code` is the app target, file by file, without its comments.
+private func windowGlassFailures(in code: [String: String], count: (String, String) -> Int) -> [String] {
+    var failures: [String] = []
+    for (name, text) in code {
+        if count(#"\b(NSWindow|NSPanel)\s*\("#, text) > count(#"\.owWindowBackdrop\(\)"#, text) {
+            failures.append("\(name) makes a titled window without .owWindowBackdrop() on its root view — it has no ground of its own")
+        }
+        // Windows the count above would not see.
+        if count(#"class\s+\w+\s*:\s*(NSWindow|NSPanel)\b"#, text) > count(#"class\s+OverlayPanel\s*:"#, text) {
+            failures.append("\(name) has a window class of its own — the window checks know NSWindow, NSPanel and OverlayPanel only")
+        }
+        if count(#"\b(Window|WindowGroup)\s*[({]"#, text) > 0 {
+            failures.append("\(name) has a SwiftUI window scene — ThemeManager.style and the backdrop do not reach it")
+        }
+        if name != "ThemeManager.swift" {
+            for word in ["titlebarAppearsTransparent", "titlebarSeparatorStyle", "fullSizeContentView"] where text.contains(word) {
+                failures.append("\(name) sets \(word) — only ThemeManager may, together with the backdrop")
+            }
+            // The overlay has no titlebar and draws its own face.
+            if name != "TranscriptionOverlay.swift",
+               count(#"\.isOpaque\s*="#, text) + count(#"\.backgroundColor\s*=\s*(NSColor)?\.clear"#, text) > 0 {
+                failures.append("\(name) makes a window see-through — only ThemeManager may, and only with a backdrop that draws glass")
+            }
+        }
+        if name != "OWGlass.swift",
+           count(#"\b(NSGlassEffectView|NSVisualEffectView)\s*\(|\.glassEffect\(|GlassEffectContainer|\.(ultraThin|thin|regular|thick|ultraThick)Material\b"#, text) > 0 {
+            failures.append("\(name) makes glass or a blur of its own — OWGlass makes it, for the overlay and the windows alike")
+        }
+        // The backdrop's ink colour reaches a link too: "Check now" was plain text in every theme.
+        if count(#"\.buttonStyle\(\.link\)"#, text) > count(#"\.foregroundColor\(OWColor\.link\)"#, text) {
+            failures.append("\(name) has a link without .foregroundColor(OWColor.link) — it looks like plain text")
+        }
+        if count(#"\bNSAlert\s*\("#, text) > count(#"\bThemeManager\.styleAlert\("#, text) {
+            failures.append("\(name) shows an alert without ThemeManager.styleAlert(_:) — it opens white over a dark theme")
+        }
+    }
+
+    // With Reduce Transparency a glass theme's windows are solid, and its details stay its own:
+    // through the first cut of 2.2.1 "Check now" turned the system's blue there.
+    let tokens = code["Theme.swift"] ?? ""
+    for detail in ["link", "track", "listBorder", "listArrows"]
+    where count(#"static var \#(detail): Color \{ ThemeManager\.isGlassTheme \? "#, tokens) != 1 {
+        failures.append("OWColor.\(detail) must follow the theme (ThemeManager.isGlassTheme), not whether a window is see-through")
+    }
+
+    let manager = code["ThemeManager.swift"] ?? ""
+    // Why a glass theme's windows are filled is said under its summary, and comes and goes with the
+    // switch in macOS: the value is part of the observed look, not asked of the system by the view.
+    let general = (code["Settings/GeneralTab.swift"] ?? "").components(separatedBy: .whitespacesAndNewlines).joined()
+    if !general.contains("themeLine(themeManager.theme.summary)ifletnote=themeManager.theme.filledNote(reduceTransparency:ThemeManager.reducesTransparency){themeLine(note)}") {
+        failures.append("GeneralTab must draw OWTheme.filledNote under the theme's summary, from ThemeManager.reducesTransparency")
+    }
+    if !manager.contains("static var reducesTransparency: Bool { shared.look.reducesTransparency }") {
+        failures.append("ThemeManager.reducesTransparency must be read from the observed look: else the note does not change while the window is open")
+    }
+    // What the look answers: the theme for "a glass theme", macOS for "Reduce Transparency". With
+    // the first asked of the surfaces, links turn blue in a filled glass theme; with the second a
+    // constant, the note never shows. And the look is observed, and made again when macOS changes.
+    for line in [
+        "static var isGlassTheme: Bool { shared.look.isGlassTheme }",
+        "let reduces = options.accessibilityDisplayShouldReduceTransparency",
+        "isGlassTheme: theme.isGlass, reducesTransparency: reduces)",
+        "registrar.access(self, keyPath: \\.look)",
+        "forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main\n        ) { [weak self] _ in self?.apply() }",
+    ] where !manager.contains(line) {
+        failures.append("ThemeManager must hold \"\(line)\": the glass themes' details and the filled note go by it")
+    }
+    let style = functionBody(named: "style", in: manager) ?? ""
+    if !style.contains("window.styleMask.contains(.titled)") || !style.contains("paintGround(of: window)") {
+        failures.append("ThemeManager.style must paint the ground of every titled window")
+    }
+    let ground = functionBody(named: "paintGround", in: manager) ?? ""
+    for line in ["let glass = backdrop != nil && surfaces.isGlass", "window.isOpaque = !glass",
+                 "window.backgroundColor = glass ? groundClear :", "window.titlebarAppearsTransparent = glass"]
+    where !ground.contains(line) {
+        failures.append("ThemeManager.paintGround must hold \"\(line)\": a window is see-through only while its backdrop draws glass")
+    }
+    if count(#"\.isOpaque\s*="#, manager) != 1 || count(#"\.titlebarAppearsTransparent\s*="#, manager) != 1 {
+        failures.append("ThemeManager must decide in one place, paintGround, whether a window is see-through")
     }
     return failures
 }
