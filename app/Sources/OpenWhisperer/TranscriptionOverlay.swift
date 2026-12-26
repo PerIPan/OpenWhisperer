@@ -368,6 +368,9 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// and the dictated text at the window's width.
     private var measuredTop: CGFloat = OverlayMetrics.rowHeight
     private var measuredText: CGFloat = 0
+    /// The height an animation of the window is on its way to. The window's own frame is
+    /// somewhere in between until it ends, so the next fit compares against this.
+    private var heightInFlight: CGFloat?
     /// The room the text gets: all of it, until the overlay would pass half the screen.
     @Published private(set) var textAreaHeight: CGFloat = 0
     @Published private(set) var textScrolls = false
@@ -383,6 +386,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     private func forgetMeasures() {
         measuredTop = OverlayMetrics.rowHeight
         measuredText = 0
+        heightInFlight = nil
         if textAreaHeight != 0 { textAreaHeight = 0 }
         if textScrolls { textScrolls = false }
     }
@@ -415,20 +419,24 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         if textScrolls != area.scrolls { textScrolls = area.scrolls }
         var frame = w.frame
         let height = area.height > 0 ? chrome + CGFloat(area.height) : top
-        guard abs(frame.height - height) > 0.5 else { return }
-        frame.size.height = height
         // Out of sight (ordered out, or about to fade in): it takes its size at once.
         let still = !animated || isGripDragging || isMoving || !w.isVisible || w.alphaValue == 0
             || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if still {
-            w.setFrame(frame, display: true)
-        } else {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.2
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                w.animator().setFrame(frame, display: true)
-            }
-        }
+        // Nothing to do when it has that height, or is on its way to it. One that is on its way
+        // and must now stand still is ended below.
+        let inFlight = heightInFlight
+        if abs((inFlight ?? frame.height) - height) <= 0.5, !(still && inFlight != nil) { return }
+        frame.size.height = height
+        heightInFlight = still ? nil : height
+        NSAnimationContext.runAnimationGroup({ context in
+            // Through the animator in both cases: a plain setFrame would not end an animation
+            // that is under way, which would then carry the window to its old target.
+            context.duration = still ? 0 : 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            w.animator().setFrame(frame, display: true)
+        }, completionHandler: { [weak self] in
+            if self?.heightInFlight == height { self?.heightInFlight = nil }
+        })
     }
 
     /// The height the user gave LED Bars, Graph and Curtain (used when leaving the Wave style).
@@ -508,6 +516,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
                 guard dx * dx + dy * dy >= OverlayMetrics.moveThreshold * OverlayMetrics.moveThreshold else { return }
                 isMoving = true
                 pressMoved = true
+                // A growth under way would pull the window back to where it started.
+                if heightInFlight != nil { applyHeight(animated: false) }
             }
             w.setFrameOrigin(NSPoint(x: start.origin.x + dx, y: start.origin.y + dy))
         case .leftMouseUp:
