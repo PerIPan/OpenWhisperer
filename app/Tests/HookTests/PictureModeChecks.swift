@@ -50,13 +50,12 @@ func pictureModeFailures() -> [String] {
     if !enter.contains("let folder = FileManager.default.temporaryDirectory.appendingPathComponent(") {
         failures.append("SnapshotHome.enter must make its folder in the temporary folder: it is removed at the end")
     }
-    // Each a line of its own, so under no condition.
-    let end = statements(of: "end", in: home)
-    if let removed = end.firstIndex(of: "try? FileManager.default.removeItem(at: folder)"), end.last == "exit(code)" {
-        if end[..<removed].contains(where: { $0.contains("exit(") }) {
-            failures.append("SnapshotHome.end leaves before it has removed its folder")
-        }
-    } else {
+    // The whole list, so under no condition: a removal inside an `if` over three lines passed a
+    // check that only looked for the line.
+    if statements(of: "end", in: home) != [
+        #"if let failure { FileHandle.standardError.write(Data("\(mode): \(failure)\n".utf8)) }"#,
+        "try? FileManager.default.removeItem(at: folder)", "exit(code)",
+    ] {
         failures.append("SnapshotHome.end must remove its folder, whatever happened, and then end the program")
     }
     let paths = code["Paths.swift"] ?? ""

@@ -123,6 +123,18 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
     if !manager.contains("static var reducesTransparency: Bool { shared.look.reducesTransparency }") {
         failures.append("ThemeManager.reducesTransparency must be read from the observed look: else the note does not change while the window is open")
     }
+    // What the look answers: the theme for "a glass theme", macOS for "Reduce Transparency". With
+    // the first asked of the surfaces, links turn blue in a filled glass theme; with the second a
+    // constant, the note never shows. And the look is observed, and made again when macOS changes.
+    for line in [
+        "static var isGlassTheme: Bool { shared.look.isGlassTheme }",
+        "let reduces = options.accessibilityDisplayShouldReduceTransparency",
+        "isGlassTheme: theme.isGlass, reducesTransparency: reduces)",
+        "registrar.access(self, keyPath: \\.look)",
+        "forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main\n        ) { [weak self] _ in self?.apply() }",
+    ] where !manager.contains(line) {
+        failures.append("ThemeManager must hold \"\(line)\": the glass themes' details and the filled note go by it")
+    }
     let style = functionBody(named: "style", in: manager) ?? ""
     if !style.contains("window.styleMask.contains(.titled)") || !style.contains("paintGround(of: window)") {
         failures.append("ThemeManager.style must paint the ground of every titled window")
