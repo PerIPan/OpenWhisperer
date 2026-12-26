@@ -67,8 +67,15 @@ struct FirstRunView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             // Not on a card, so on glass it needs a plate: from the header down to just
-            // below it and as wide as the window. It takes no room.
-            .background(OWColor.plate.padding(.horizontal, -Self.margin).padding(.top, -Self.margin).padding(.bottom, -6))
+            // below it and as wide as the window. It takes no room. Its lower edge gets the line
+            // the other plates have.
+            .background {
+                OWColor.plate
+                    .overlay(alignment: .bottom) {
+                        if ThemeManager.surfaces.isGlass { OWColor.line.frame(height: 1) }
+                    }
+                    .padding(.horizontal, -Self.margin).padding(.top, -Self.margin).padding(.bottom, -6)
+            }
             pane
         }
         .padding(Self.margin)

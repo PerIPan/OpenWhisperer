@@ -122,9 +122,9 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public var summary: String {
         switch self {
         case .lightGlass:
-            return "What is behind a window shows through it. Text stays on white cards. Stays light whatever your Mac is set to."
+            return "White cards on clear glass, edged in champagne gold. What is behind a window shows around them. Stays light whatever your Mac is set to."
         case .darkGlass:
-            return "What is behind a window shows through it. Text stays on dark cards. Stays dark whatever your Mac is set to."
+            return "Near-black cards on smoked glass, edged in champagne gold. What is behind a window shows around them. Stays dark whatever your Mac is set to."
         case .autoGlass:
             return "Light Glass or Dark Glass, as your Mac is set."
         case .cream:
@@ -182,24 +182,35 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
 
     // MARK: - Palettes
 
-    /// Light Glass. Cool, near-neutral ground with the brand's champagne accent. Its text colours
-    /// are stronger than the solid themes': they are read on cards that let about a seventh
-    /// of the desktop through (`OWSurfaces`), and `OWThemeChecks` holds each at 4.5:1 there, over a black
-    /// and over a white desktop, with no help from the glass's blur.
-    static let lightGlassPalette = OWPalette(
-        page: 0xF2F5F9, surface: 0xFFFFFF, line: 0xD5DCE5,
-        ink: 0x101820, inkSoft: 0x3E4852, inkFaint: 0x4C5661,
-        accent: 0xC29E6B, accentDeep: 0x64491F, onAccent: 0x0B1017,
-        pillFill: 0xE3E9F0, pickerBg: 0xEEF2F7, pickerBorder: 0xC9D2DD, checkboxBorder: 0x98A5B4,
-        recording: 0x9E2F2F, warn: 0x6B4808, live: 0x3A6A2C)
+    // Light Glass and Dark Glass are one design, with the overlay: clear or smoked glass, plain
+    // white or near-black cards on it, and one colour, the champagne gold of the logo. It is the
+    // line around every card and under every strip, the marks and the links; `accent` is a fill,
+    // with `onAccent` on it, and `accentDeep` the same gold where it has to be read. Everything
+    // else is neutral, so whatever colour comes through the glass is the desktop's own.
+    //
+    // Text is read on cards that let about a twentieth of the desktop through (`OWSurfaces`), and
+    // `OWThemeChecks` holds each pair at 4.5:1 there, over a black and over a white desktop, with no
+    // help from the glass's blur. A checkbox's edge is held at 3:1; the lines are not.
+    //
+    // `warn` is more orange than in the solid themes, away from `accentDeep`: beside gold links, an
+    // amber warning reads as one more link.
 
-    /// Dark Glass, held to the same.
+    /// Light Glass: white cards, a page a shade warmer than white, near-black text.
+    static let lightGlassPalette = OWPalette(
+        page: 0xF8F7F5, surface: 0xFFFFFF, line: 0xDCCFB9,
+        ink: 0x15181E, inkSoft: 0x434953, inkFaint: 0x5C626C,
+        accent: 0xC8A672, accentDeep: 0x78581F, onAccent: 0x17130C,
+        pillFill: 0xEFECE6, pickerBg: 0xFBFAF8, pickerBorder: 0xBDB19B, checkboxBorder: 0x8F8776,
+        recording: 0xB02A2A, warn: 0x8E4E00, live: 0x2F7D46)
+
+    /// Dark Glass: a page near black, cards one step up from it, warm white text. This dark because
+    /// a white desktop shows through: a grey one turns to mud.
     static let darkGlassPalette = OWPalette(
-        page: 0x14171C, surface: 0x20242B, line: 0x3A414B,
-        ink: 0xF4F6F8, inkSoft: 0xC9CFD6, inkFaint: 0xBAC1C9,
-        accent: 0xD2B07C, accentDeep: 0xE6C895, onAccent: 0x17130C,
-        pillFill: 0x2E343D, pickerBg: 0x2A3039, pickerBorder: 0x444D59, checkboxBorder: 0x667282,
-        recording: 0xFFA79B, warn: 0xF0C47C, live: 0x8AD49A)
+        page: 0x0B0D11, surface: 0x15181E, line: 0x564B39,
+        ink: 0xF6F4F0, inkSoft: 0xC6C8CD, inkFaint: 0xA2A6AE,
+        accent: 0xD6B47E, accentDeep: 0xE8CB98, onAccent: 0x17130C,
+        pillFill: 0x272B33, pickerBg: 0x1E222A, pickerBorder: 0x5F5748, checkboxBorder: 0x7F7969,
+        recording: 0xFF8B80, warn: 0xF7AE5A, live: 0x6FD08C)
 
     /// Open Whisperer's own identity, unchanged from 1.x.
     static let creamLight = OWPalette(

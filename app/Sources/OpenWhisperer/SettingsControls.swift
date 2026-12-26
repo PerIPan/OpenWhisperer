@@ -22,17 +22,7 @@ struct OWCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(OWColor.card)
-                    // None under a see-through fill: it would show through and grey the card.
-                    .shadow(color: Color(red: 0.18, green: 0.14, blue: 0.08)
-                        .opacity(ThemeManager.surfaces.card < 1 ? 0 : 0.08), radius: 5, x: 0, y: 2)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(OWColor.line, lineWidth: 0.6)
-            )
+            .background(OWCardFace())
     }
 }
 
@@ -158,7 +148,7 @@ struct OWMenuPicker<T: Hashable>: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.accent.opacity(0.6))
+                    .foregroundColor(OWColor.listArrows)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
@@ -167,7 +157,7 @@ struct OWMenuPicker<T: Hashable>: View {
                     .fill(OWColor.pickerBg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.checkboxBorder, lineWidth: 1)
+                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
                     )
             )
         }
@@ -247,7 +237,7 @@ struct OWSearchablePicker: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.accent.opacity(0.6))
+                    .foregroundColor(OWColor.listArrows)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
@@ -256,7 +246,7 @@ struct OWSearchablePicker: View {
                     .fill(OWColor.pickerBg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.checkboxBorder, lineWidth: 1)
+                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
                     )
             )
             .contentShape(Rectangle())
@@ -422,7 +412,7 @@ struct OWAppPicker: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.accent.opacity(0.6))
+                    .foregroundColor(OWColor.listArrows)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
@@ -431,7 +421,7 @@ struct OWAppPicker: View {
                     .fill(OWColor.pickerBg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.checkboxBorder, lineWidth: 1)
+                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
                     )
             )
             .contentShape(Rectangle())
@@ -673,7 +663,7 @@ struct OWSlider: View {
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(OWColor.pillFill)
+                    .fill(OWColor.track)
                     .frame(height: Self.track)
                 Capsule()
                     .fill(OWColor.accent)

@@ -155,31 +155,42 @@ func owSurfacesFailures() -> [String] {
                     failures.append("\(at): glass only in a glass theme, and never with Reduce Transparency")
                 }
                 let solid = !s.isGlass || contrast
-                if s.card != (solid ? 1 : OWSurfaces.cardOpacity) || s.plate != (solid ? 1 : OWSurfaces.plateOpacity) {
-                    failures.append("\(at): cards and plates are solid outside glass and with Increase Contrast, see-through otherwise")
+                for (name, drawn, set) in [("light", s.light, OWSurfaces.lightGlass), ("dark", s.dark, OWSurfaces.darkGlass)] {
+                    if drawn.card != (solid ? 1 : set.card) || drawn.plate != (solid ? 1 : set.plate) {
+                        failures.append("\(at) [\(name)]: cards and plates are solid outside glass and with Increase Contrast, see-through otherwise")
+                    }
+                    if drawn.wash != (s.isGlass ? set.wash : 1) {
+                        failures.append("\(at) [\(name)]: the ground is the wash in a see-through window, and the solid page in every other")
+                    }
+                }
+                if s.hasSeeThroughCards == solid {
+                    failures.append("\(at): hasSeeThroughCards must say whether a card is see-through")
                 }
             }
         }
     }
-    for (name, value) in [("wash", OWSurfaces.washOpacity), ("card", OWSurfaces.cardOpacity), ("plate", OWSurfaces.plateOpacity)]
-    where value <= 0 || value >= 1 {
-        failures.append("OWSurfaces: the \(name)'s opacity must be between 0 and 1, both excluded")
+    for (glass, set) in [("lightGlass", OWSurfaces.lightGlass), ("darkGlass", OWSurfaces.darkGlass)] {
+        for (name, value) in [("wash", set.wash), ("card", set.card), ("plate", set.plate)] where value <= 0 || value >= 1 {
+            failures.append("OWSurfaces.\(glass): the \(name)'s opacity must be between 0 and 1, both excluded")
+        }
     }
 
     // Held as if the glass did not blur, over the two extremes a desktop can be: the wash over the
     // desktop, then the card or the plate over the wash, then the button's or badge's own fill.
     for theme in OWTheme.allCases where theme.isGlass {
         for (name, p) in [("light", theme.palettes.light), ("dark", theme.palettes.dark)] {
+            // What the system draws in the titlebar, and which opacities are taken: a fixed theme's
+            // window is light or dark whatever the Mac is set to.
+            let isDarkWindow = theme.appearance == .dark || (theme.appearance == .followsSystem && name == "dark")
+            let opacity = isDarkWindow ? OWSurfaces.darkGlass : OWSurfaces.lightGlass
             for (behind, desktop) in [("black", UInt32(0x000000)), ("white", UInt32(0xFFFFFF))] {
-                let wash = mix(p.page, over: desktop, OWSurfaces.washOpacity)
-                let card = mix(p.surface, over: wash, OWSurfaces.cardOpacity)
-                let plate = mix(p.page, over: wash, OWSurfaces.plateOpacity)
+                let wash = mix(p.page, over: desktop, opacity.wash)
+                let card = mix(p.surface, over: wash, opacity.card)
+                let plate = mix(p.page, over: wash, opacity.plate)
                 let at = "OWTheme.\(theme.rawValue) [\(name)] over a \(behind) desktop"
 
                 var pairs = textPairs(p, card: card, page: plate)
-                // What the system draws in the titlebar: black at 85% in a light window, white in a
-                // dark one. A fixed theme's window is the one or the other whatever the Mac is set to.
-                let isDarkWindow = theme.appearance == .dark || (theme.appearance == .followsSystem && name == "dark")
+                // The titlebar's text is black at 85% in a light window, white in a dark one.
                 let title = mix(isDarkWindow ? 0xFFFFFF : 0x000000, over: plate, 0.85)
                 pairs += [
                     ("ink on a card", contrastRatio(p.ink, card)),
@@ -195,8 +206,10 @@ func owSurfacesFailures() -> [String] {
                 for pair in pairs where pair.ratio < 4.5 {
                     failures.append("\(at): \(pair.name) is \(String(format: "%.2f", pair.ratio)):1, below the 4.5:1 needed for text")
                 }
-                // Signs without words: a tick, a warning triangle, the icons beside a title.
-                for (mark, color) in [("live", p.live), ("warn", p.warn), ("recording", p.recording), ("inkFaint", p.inkFaint)] {
+                // Signs without words: a tick, a warning triangle, the icons beside a title, and
+                // the edge of an empty checkbox, which is all there is of it.
+                for (mark, color) in [("live", p.live), ("warn", p.warn), ("recording", p.recording),
+                                      ("inkFaint", p.inkFaint), ("checkboxBorder", p.checkboxBorder)] {
                     let ratio = contrastRatio(color, card)
                     if ratio < 3 {
                         failures.append("\(at): the sign in \(mark) on a card is \(String(format: "%.2f", ratio)):1, below 3:1")

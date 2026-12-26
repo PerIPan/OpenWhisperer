@@ -19,6 +19,9 @@ final class ThemeManager: ObservableObject, Observable {
     static var activePalettes: (light: OWPalette, dark: OWPalette) { shared.look.palettes }
     /// How see-through the windows, their cards and their plates are.
     static var surfaces: OWSurfaces { shared.look.surfaces }
+    /// A glass theme is in force, see-through or not: with Reduce Transparency its windows are
+    /// solid, and its lines and controls stay its own.
+    static var isGlassTheme: Bool { shared.look.isGlassTheme }
 
     @Published var theme: OWTheme {
         didSet {
@@ -35,6 +38,7 @@ final class ThemeManager: ObservableObject, Observable {
     private struct Look {
         let palettes: (light: OWPalette, dark: OWPalette)
         let surfaces: OWSurfaces
+        let isGlassTheme: Bool
     }
 
     private let registrar = ObservationRegistrar()
@@ -63,7 +67,7 @@ final class ThemeManager: ObservableObject, Observable {
         return Look(palettes: theme.palettes, surfaces: OWSurfaces(
             theme: theme,
             reduceTransparency: options.accessibilityDisplayShouldReduceTransparency,
-            increaseContrast: options.accessibilityDisplayShouldIncreaseContrast))
+            increaseContrast: options.accessibilityDisplayShouldIncreaseContrast), isGlassTheme: theme.isGlass)
     }
 
     /// The AppKit appearance a theme's own windows should draw with, or `nil` to follow the

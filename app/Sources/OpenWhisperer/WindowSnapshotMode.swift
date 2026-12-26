@@ -54,7 +54,7 @@ enum WindowSnapshotMode {
         let theme = ThemeManager.shared.theme
         let surfaces = ThemeManager.surfaces
         var report = ["theme: \(theme.rawValue)" + (surfaces.isGlass
-            ? ", wash \(OWSurfaces.washOpacity), card \(surfaces.card), plate \(surfaces.plate)" : ", solid windows")]
+            ? ", light \(surfaces.light), dark \(surfaces.dark)" : ", solid windows")]
         var failed = false
         for form in forms(of: theme) {
             for scene in app.scenes {

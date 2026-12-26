@@ -14,13 +14,7 @@ extension View {
     func owGlassCard(inset: CGFloat) -> some View {
         background {
             if ThemeManager.surfaces.isGlass {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(OWColor.card)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(OWColor.line, lineWidth: 0.6)
-                    )
-                    .padding(inset)
+                OWCardFace().padding(inset)
             }
         }
     }
@@ -30,6 +24,30 @@ extension View {
     /// has the backdrop's own plate: one on the other would show as a darker band.
     func owPlate() -> some View {
         background(OWColor.plate, ignoresSafeAreaEdges: [])
+    }
+}
+
+/// What a card is drawn with, in every window.
+///
+/// In a glass theme its line is champagne, and lit from above: full at the top, softer at the
+/// bottom, as light runs along the rim of a glass. It is what tells a white card from a white
+/// desktop. No shadow under a see-through fill: it would show through and grey the card.
+struct OWCardFace: View {
+    var body: some View {
+        let glass = ThemeManager.isGlassTheme
+        let shape = RoundedRectangle(cornerRadius: glass ? 14 : 12, style: .continuous)
+        shape
+            .fill(OWColor.card)
+            .shadow(color: Color(red: 0.18, green: 0.14, blue: 0.08)
+                .opacity(ThemeManager.surfaces.hasSeeThroughCards ? 0 : 0.08), radius: 5, x: 0, y: 2)
+            .overlay {
+                if glass {
+                    shape.strokeBorder(LinearGradient(colors: [OWColor.line, OWColor.line.opacity(0.6)],
+                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1)
+                } else {
+                    shape.strokeBorder(OWColor.line, lineWidth: 0.6)
+                }
+            }
     }
 }
 
@@ -146,8 +164,9 @@ private final class OWBackdropFills: NSView {
     func paint(_ surfaces: OWSurfaces) {
         let palettes = ThemeManager.activePalettes
         ground.color = .ow(palettes.light.page, palettes.dark.page,
-                           opacity: surfaces.isGlass ? OWSurfaces.washOpacity : 1)
-        titlePlate.color = .ow(palettes.light.page, palettes.dark.page, opacity: surfaces.plate)
+                           opacity: (surfaces.light.wash, surfaces.dark.wash))
+        titlePlate.color = .ow(palettes.light.page, palettes.dark.page,
+                               opacity: (surfaces.light.plate, surfaces.dark.plate))
         titlePlate.isHidden = !surfaces.isGlass
         needsLayout = true
     }
