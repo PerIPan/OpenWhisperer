@@ -30,6 +30,26 @@ func sealCheckedAgainFailures() -> [String] {
     return failures
 }
 
+/// A line without a letter or a digit (`PocketText.hasWords`, Kit) never reaches the speech program,
+/// which makes a noise of it, and a whole text like that is not answered "Speaking.".
+func wordlessLineFailures() -> [String] {
+    func body(of name: String, in file: String) -> String? {
+        let url = Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer/\(file)")
+        return (try? String(contentsOf: url, encoding: .utf8)).flatMap { functionBody(named: name, in: swiftCodeOnly($0)) }
+    }
+    var failures: [String] = []
+    if let samples = body(of: "samples", in: "PocketSpeaker.swift"),
+       let rule = samples.range(of: "guard PocketText.hasWords(spoken) else { throw Failure.nothingToSay }"),
+       let run = samples.range(of: "PocketProcess.run("), rule.lowerBound < run.lowerBound {} else {
+        failures.append("PocketSpeaker.samples() must refuse a line without a letter or a digit before it runs the speech program")
+    }
+    if body(of: "notSpokenReason", in: "TTSEngines.swift")?
+        .contains("guard PocketText.hasWords(text) else { return PocketReadiness.noWordsMessage }") != true {
+        failures.append("TTSEngines.notSpokenReason() must say that a text without a letter or a digit is not spoken")
+    }
+    return failures
+}
+
 /// The code between the braces that follow `start`; nil when it is not there.
 func block(after start: String, in code: String) -> String? {
     guard let head = code.range(of: start), let open = code[head.upperBound...].firstIndex(of: "{") else { return nil }

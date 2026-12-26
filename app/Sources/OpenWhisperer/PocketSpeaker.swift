@@ -45,7 +45,7 @@ actor PocketSpeaker {
             case .changed(let f): return "\(f) is not the pinned file"
             case .download(let why): return "download failed: \(why)"
             case .run(let why): return "run failed: \(why)"
-            case .nothingToSay: return "no text"
+            case .nothingToSay: return "no letter and no digit to say"
             case .tooLong: return "more speech than one run may make"
             }
         }
@@ -316,7 +316,7 @@ actor PocketSpeaker {
     func samples(_ text: String, voice: PocketVoice) async throws -> [Float] {
         guard Self.program != nil else { throw Failure.noProgram }
         let spoken = PocketText.spoken(text, language: voice.language)
-        guard !spoken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.nothingToSay }
+        guard PocketText.hasWords(spoken) else { throw Failure.nothingToSay }
         let model = voice.model
         let now = Date()
         guard health[model.name]?.isResting(at: now) != true else { throw Failure.resting }

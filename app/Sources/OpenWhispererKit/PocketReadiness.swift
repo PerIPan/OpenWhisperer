@@ -133,6 +133,9 @@ public enum PocketReadiness {
             + "Do not retry; reply in text only."
     }
 
+    /// What `speak` answers for a text that `PocketText.hasWords` refuses.
+    public static let noWordsMessage = "Not spoken: the text has no letter and no digit. Do not retry; reply in text only."
+
     // MARK: - A voice: its model and its own file
 
     /// Where a voice stands: its model, or its own file when that could not be fetched. Through

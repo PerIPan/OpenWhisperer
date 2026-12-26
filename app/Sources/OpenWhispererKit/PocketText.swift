@@ -40,6 +40,13 @@ public enum PocketText {
         language == PocketTTS.english.language ? spoken(text) : paced(oneLine(text))
     }
 
+    /// Whether `text` holds a letter or a digit. Of a line without one ("-----", "|---|---|", a lone
+    /// emoji) the program makes a noise of about a second (measured, 24 Dec 2026), so it is not
+    /// spoken. U+FE0F makes an emoji of a letter or a digit: 1️⃣, ℹ️.
+    public static func hasWords(_ text: String) -> Bool {
+        text.contains { ($0.isLetter || $0.isNumber) && !$0.unicodeScalars.contains("\u{FE0F}") }
+    }
+
     /// Smart apostrophes plain (the config also maps them; doing it here keeps the rules below
     /// simple) and one line — a newline is a paragraph to us but nothing to the program.
     static func oneLine(_ text: String) -> String {

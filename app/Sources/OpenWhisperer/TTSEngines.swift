@@ -61,12 +61,13 @@ final class TTSEngines: Sendable {
     var status: PocketStatus { pocket.status }
 
     /// Why a reply of `text` in voice `id` can't be spoken now, in words for the model that asked
-    /// (`PocketReadiness`): a language Pocket has no model for, or the model it would be said in
-    /// not ready (downloading, failed, resting, no program), or a voice file that could not be
-    /// fetched. Nil when it can be. Decided on the
-    /// whole text the way each sentence is (`TTSVoiceRouter.speaker`), from a snapshot — the
-    /// `speak` handler calls it on the HTTP queue and must answer at once.
+    /// (`PocketReadiness`): no letter or digit in it, a language Pocket has no model for, the model
+    /// it would be said in not ready (downloading, failed, resting, no program), or a voice file
+    /// that could not be fetched. Nil when it can be. Decided on the whole text the way each
+    /// sentence is (`TTSVoiceRouter.speaker`), from a snapshot — the `speak` handler calls it on
+    /// the HTTP queue and must answer at once.
     func notSpokenReason(voice id: String, text: String) -> String? {
+        guard PocketText.hasWords(text) else { return PocketReadiness.noWordsMessage }
         guard let voice = wholeTextSpeaker(for: id, text: text) else { return PocketReadiness.noLanguageMessage }
         return PocketReadiness.notSpokenMessage(for: voice, model: status.state(of: voice.model),
                                                 file: status.fileState(of: voice), now: Date())
