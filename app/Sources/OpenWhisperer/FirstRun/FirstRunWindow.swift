@@ -40,25 +40,33 @@ final class FirstRunWindow: NSObject, NSWindowDelegate {
             let selection = FirstRunSelection()
             owner.selection = selection
 
-            let root = FirstRunView()
-                .environmentObject(selection)
-                .environmentObject(appDelegate.serverManager)
-                .environmentObject(appDelegate.dictationManager)
-                .environmentObject(appDelegate.accessibilityManager)
-
-            let controller = NSHostingController(rootView: AnyView(root.owWindowBackdrop()))
-            let w = NSWindow(contentViewController: controller)
-            w.title = "Welcome to Open Whisperer"
-            w.styleMask = [.titled, .closable]
-            w.isReleasedWhenClosed = false
+            let w = make(selection, server: appDelegate.serverManager, dictation: appDelegate.dictationManager,
+                         accessibility: appDelegate.accessibilityManager)
             w.delegate = owner
-            ThemeManager.style(w)
             w.center()
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
 
             owner.window = w
         }
+    }
+
+    /// The window, not yet on screen. `scrolls` is false for a picture of the whole pane.
+    static func make(_ selection: FirstRunSelection, server: ServerManager, dictation: DictationManager,
+                     accessibility: AccessibilityManager, scrolls: Bool = true) -> NSWindow {
+        let root = FirstRunView(scrolls: scrolls)
+            .environmentObject(selection)
+            .environmentObject(server)
+            .environmentObject(dictation)
+            .environmentObject(accessibility)
+
+        let controller = NSHostingController(rootView: AnyView(root.owWindowBackdrop()))
+        let w = NSWindow(contentViewController: controller)
+        w.title = "Welcome to Open Whisperer"
+        w.styleMask = [.titled, .closable]
+        w.isReleasedWhenClosed = false
+        ThemeManager.style(w)
+        return w
     }
 
     /// Close from inside the view (Done / Skip setup). Routes through `performClose` so it

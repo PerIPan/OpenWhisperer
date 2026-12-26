@@ -96,8 +96,13 @@ class AudioRecorder: ObservableObject {
         return fmt
     }()
 
+    /// False for a recorder that is only looked at and never opens the microphone: the overlay's
+    /// placeholder, and the one behind the pictures of `--render-windows`.
+    private let checksPermission: Bool
+
     init(skipPermissionCheck: Bool = false) {
-        if !skipPermissionCheck {
+        checksPermission = !skipPermissionCheck
+        if checksPermission {
             checkPermission()
             watchInput()
         }
@@ -106,6 +111,7 @@ class AudioRecorder: ObservableObject {
     // MARK: - Permissions
 
     func checkPermission() {
+        guard checksPermission else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else {
             DispatchQueue.main.async { self.refreshPermission() }
             return

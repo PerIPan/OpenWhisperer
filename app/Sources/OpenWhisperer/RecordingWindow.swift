@@ -22,22 +22,28 @@ final class RecordingWindow: NSObject, NSWindowDelegate {
             let owner = RecordingWindow()
             active.append(owner)
 
-            let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 312, height: 152),
-                styleMask: [.titled, .closable],
-                backing: .buffered,
-                defer: false
-            )
-            w.title = "Record Voice & Text"
-            w.center()
-            w.isReleasedWhenClosed = false
+            let w = make()
             w.delegate = owner
-            w.contentView = NSHostingView(rootView: RecordingPlaceholderView().owWindowBackdrop())
-            ThemeManager.style(w)
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             owner.window = w
         }
+    }
+
+    /// The window, not yet on screen.
+    static func make() -> NSWindow {
+        let w = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 312, height: 152),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        w.title = "Record Voice & Text"
+        w.center()
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: RecordingPlaceholderView().owWindowBackdrop())
+        ThemeManager.style(w)
+        return w
     }
 
     func windowWillClose(_ notification: Notification) {

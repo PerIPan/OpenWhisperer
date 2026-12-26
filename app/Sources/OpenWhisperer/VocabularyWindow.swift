@@ -21,22 +21,28 @@ final class VocabularyWindow: NSObject, NSWindowDelegate {
             let owner = VocabularyWindow()
             active.append(owner)
 
-            let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 440, height: 360),
-                styleMask: [.titled, .closable, .resizable],
-                backing: .buffered,
-                defer: false
-            )
-            w.title = "Custom Vocabulary"
-            w.center()
-            w.isReleasedWhenClosed = false
+            let w = make()
             w.delegate = owner
-            w.contentView = NSHostingView(rootView: VocabularyEditorView().owWindowBackdrop())
-            ThemeManager.style(w)
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             owner.window = w
         }
+    }
+
+    /// The window, not yet on screen.
+    static func make() -> NSWindow {
+        let w = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 440, height: 360),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        w.title = "Custom Vocabulary"
+        w.center()
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: VocabularyEditorView().owWindowBackdrop())
+        ThemeManager.style(w)
+        return w
     }
 
     func windowWillClose(_ notification: Notification) {

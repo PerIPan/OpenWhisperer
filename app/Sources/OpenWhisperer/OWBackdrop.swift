@@ -75,12 +75,25 @@ final class OWBackdropView: NSView {
             glass?.removeFromSuperview()
             fills.removeFromSuperview()
             glass = surfaces.isGlass ? makeGlass() : nil
-            let back = glass ?? fills
-            addSubview(back)
-            OWGlass.pin(back, to: self)
+            place(glass ?? fills)
         }
         fills.paint(surfaces)
         repaintGlass()
+    }
+
+    private func place(_ back: NSView) {
+        addSubview(back)
+        OWGlass.pin(back, to: self)
+    }
+
+    /// For a picture (`--render-windows`): take the glass away and leave the wash and the title's
+    /// plate as they are. Off screen the system's glass draws an opaque fill in its own place.
+    func dropGlass() {
+        guard let glass else { return }
+        glass.removeFromSuperview()
+        fills.removeFromSuperview()
+        self.glass = nil
+        place(fills)
     }
 
     /// The fills go inside the glass, not beside it: only its content has a promised place in front.

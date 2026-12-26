@@ -16,27 +16,35 @@ struct SettingsView: View {
 
     /// Owned by `SettingsWindow` so re-opening can switch tabs on a live window.
     @EnvironmentObject var selection: SettingsSelection
+    /// False only for a picture: the tab at its full height, so that nothing is below the fold.
+    var scrolls = true
 
     var body: some View {
         VStack(spacing: 0) {
             OWTabBar(selection: $selection.tab, needsAttention: needsAttention)
 
-            ScrollView {
-                Group {
-                    switch selection.tab {
-                    case .general:   GeneralTab()
-                    case .dictation: DictationTab()
-                    case .voice:     VoiceTab()
-                    case .agents:    AgentsTab()
-                    case .advanced:  AdvancedTab()
-                    }
-                }
-                .padding(18)
-                .frame(width: Self.contentWidth, alignment: .topLeading)
+            if scrolls {
+                ScrollView { tab }
+                    .frame(width: Self.contentWidth, height: Self.contentHeight)
+            } else {
+                tab.fixedSize(horizontal: false, vertical: true)   // the height it takes in a ScrollView
             }
-            .frame(width: Self.contentWidth, height: Self.contentHeight)
         }
         .frame(width: Self.contentWidth)
+    }
+
+    private var tab: some View {
+        Group {
+            switch selection.tab {
+            case .general:   GeneralTab()
+            case .dictation: DictationTab()
+            case .voice:     VoiceTab()
+            case .agents:    AgentsTab()
+            case .advanced:  AdvancedTab()
+            }
+        }
+        .padding(18)
+        .frame(width: Self.contentWidth, alignment: .topLeading)
     }
 
     /// General says what is wrong — badges its (logo) tab from anywhere.

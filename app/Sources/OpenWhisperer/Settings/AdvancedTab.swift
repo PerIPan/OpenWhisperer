@@ -275,9 +275,7 @@ struct AdvancedTab: View {
     private func probeServer() {
         serverReachable = nil
         guard serverManager.status == .running else { return }
-        ConfigManager.testTTS(port: serverManager.port) { ok in
-            DispatchQueue.main.async { serverReachable = ok }
-        }
+        serverManager.probe { serverReachable = $0 }
     }
 
     /// A SwiftUI `.alert` was unreliable inside the old popover; the standalone

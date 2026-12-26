@@ -4,10 +4,28 @@ import OpenWhispererKit
 enum Paths {
     /// ~/Library/Application Support/OpenWhisperer
     static let appSupport: URL = {
+        if let standInHome { return standInHome.appendingPathComponent("Library/Application Support/OpenWhisperer") }
+        return settingsFolder
+    }()
+
+    /// The user's own settings folder, also while a stand-in is in use.
+    static var settingsFolder: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("OpenWhisperer")
-    }()
+    }
+
+    /// Main thread only, before anything reads a path: the paths are worked out once.
+    private nonisolated(unsafe) static var standInHome: URL?
+
+    /// Read and write every setting and every agent's file in `home` instead of the user's home
+    /// folder, for the whole life of the process. For the pictures of `--render-windows`: a tab that
+    /// opens stores what it has just read, and one that finds a chosen voice fetches its model.
+    /// False when a path had been read before, and so still leads to the user's files.
+    static func useStandIn(home: URL) -> Bool {
+        standInHome = home
+        return appSupport.path.hasPrefix(home.path + "/") && agentFiles.home.path == home.path
+    }
 
     /// App Resources directory (safe unwrap)
     private static let resources: URL = {
@@ -153,7 +171,7 @@ enum Paths {
     static let selectedPlatform = appSupport.appendingPathComponent("selected_platform")
 
     /// The agents' own config files (`AgentFiles`, Kit).
-    static let agentFiles = AgentFiles(home: FileManager.default.homeDirectoryForCurrentUser)
+    static let agentFiles = AgentFiles(home: standInHome ?? FileManager.default.homeDirectoryForCurrentUser)
     static let claudeSettings = agentFiles.claudeSettings
     static let codexConfig = agentFiles.codexConfig
     static let piExtensionDest = agentFiles.piExtension
