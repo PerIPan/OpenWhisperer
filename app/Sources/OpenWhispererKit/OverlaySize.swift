@@ -6,15 +6,10 @@ import Foundation
 public struct OverlaySize: Equatable {
     public static let minWidth: Double = 180, minHeight: Double = 64
     public static let maxWidth: Double = 1_600, maxHeight: Double = 1_000
-    /// A fresh install starts at the smallest size (owner, 26 Dec 2026).
+    /// The smallest size is the default (owner, 26 Dec 2026: "by default should be minimal
+    /// size"): for a fresh install, and for every copy whose size was never changed by hand.
+    /// Through 2.1 it was 220x84.
     public static let defaultSize = OverlaySize(width: minWidth, height: minHeight)
-    /// The default through 2.1, kept by copies installed before 2.2.0.
-    public static let installedSize = OverlaySize(width: 220, height: 84)
-
-    /// The size stored the first time 2.2.0 or later runs with no `overlay_size` yet.
-    public static func first(setupComplete: Bool) -> OverlaySize {
-        setupComplete ? installedSize : defaultSize
-    }
 
     public let width: Double
     public let height: Double

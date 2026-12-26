@@ -112,9 +112,9 @@ public enum OverlayText {
 
     public static func clampPinned(_ n: Int) -> Int { max(0, min(maxPinned, n)) }
 
-    /// The row count stored the first time 2.2.0 or later runs. A fresh install shows the wave
-    /// only; an installed copy keeps the three rows it had while `overlay_lines` did not exist.
-    public static func firstPinned(setupComplete: Bool) -> Int { setupComplete ? maxPinned : 0 }
+    /// The rows kept in view until the grip says otherwise: none, the wave only (owner, 26 Dec
+    /// 2026: "by default should be minimal size"). Through 2.1 it was three.
+    public static let defaultPinned = 0
 
     /// How many of the `available` dictations are shown: the pinned rows, and at least the newest
     /// while it is fresh.

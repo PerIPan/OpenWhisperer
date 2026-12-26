@@ -55,10 +55,8 @@ func overlayPresenceFailures() -> [String] {
 
     expect(OverlayText.clampPinned(-1) == 0 && OverlayText.clampPinned(9) == OverlayText.maxPinned,
            "text.clamp")
-    expect(OverlayText.firstPinned(setupComplete: false) == 0, "text.fresh",
-           "a fresh install shows the wave only")
-    expect(OverlayText.firstPinned(setupComplete: true) == 3, "text.installed",
-           "an installed copy keeps its three rows")
+    expect(OverlayText.defaultPinned == 0, "text.default",
+           "with nothing stored the overlay is the wave only (owner: minimal by default)")
     expect(OverlayText.rows(pinned: 0, available: 5, newestIsFresh: false) == 0, "text.rows.none")
     expect(OverlayText.rows(pinned: 0, available: 5, newestIsFresh: true) == 1, "text.rows.fresh",
            "the dictation just typed shows even with no pinned row")
@@ -138,9 +136,10 @@ func overlayPresenceFailures() -> [String] {
 
     // MARK: Size
 
-    expect(OverlaySize.first(setupComplete: true).fileValue == "220x84", "size.installed",
-           "an installed copy keeps 2.1's size")
-    expect(OverlaySize.first(setupComplete: false) == OverlaySize.defaultSize, "size.fresh")
+    expect(OverlaySize.parse(nil) == OverlaySize.defaultSize, "size.nothingStored",
+           "with nothing stored every copy gets the default")
+    expect(OverlaySize.defaultSize.fileValue == "180x64", "size.default",
+           "the default is the smallest size (owner): got \(OverlaySize.defaultSize.fileValue)")
     expect(OverlaySize.defaultSize.width <= 220 && OverlaySize.defaultSize.height <= 84, "size.minimal",
            "the default is no larger than 2.1's: got \(OverlaySize.defaultSize.fileValue)")
 

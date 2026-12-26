@@ -90,9 +90,6 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     override init() {
         super.init()
-        // The first size is settled now, with the first row count (`loadTranscriptLines`): both
-        // ask whether first-run setup was finished before, and it can finish while the app runs.
-        _ = Self.storedSize()
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(displayOptionsChanged),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -302,25 +299,18 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     /// The one place `overlay_lines` is read (`HookTests` holds it to one read and one write: a
-    /// "legacy cleanup" once deleted the grip's value at every launch). With no file yet, the
-    /// first value is chosen and stored: none on a fresh install, three for an installed copy.
+    /// "legacy cleanup" once deleted the grip's value at every launch). With no file, the
+    /// default: no kept rows.
     private static func loadTranscriptLines() -> Int {
         let raw = (try? String(contentsOf: Paths.overlayLines, encoding: .utf8))?
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if let stored = Int(raw ?? "") { return OverlayText.clampPinned(stored) }
-        let first = OverlayText.firstPinned(setupComplete: isInstalledCopy)
-        store(lines: first)
-        return first
+        guard let stored = Int(raw ?? "") else { return OverlayText.defaultPinned }
+        return OverlayText.clampPinned(stored)
     }
     private static func store(lines: Int) {
         try? String(lines).write(to: Paths.overlayLines, atomically: true, encoding: .utf8)
     }
     func persistTranscriptLines() { Self.store(lines: transcriptLines) }
-
-    /// First-run setup was finished before: a copy installed before 2.2.0 keeps its size and rows.
-    private static var isInstalledCopy: Bool {
-        FileManager.default.fileExists(atPath: Paths.setupComplete.path)
-    }
 
     private func add(_ text: String) {
         nextLineId += 1
@@ -447,13 +437,9 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         w.setFrame(frame, display: true)
     }
 
-    /// The stored window size. With no file yet, the first one is chosen and stored: the
-    /// smallest on a fresh install, 2.1's for an installed copy.
+    /// The size the user gave the overlay; with no file, the default: the smallest.
     private static func storedSize() -> OverlaySize {
-        if let raw = try? String(contentsOf: Paths.overlaySize, encoding: .utf8) { return OverlaySize.parse(raw) }
-        let first = OverlaySize.first(setupComplete: isInstalledCopy)
-        store(first)
-        return first
+        OverlaySize.parse(try? String(contentsOf: Paths.overlaySize, encoding: .utf8))
     }
     private static func store(_ size: OverlaySize) {
         try? size.fileValue.write(to: Paths.overlaySize, atomically: true, encoding: .utf8)
