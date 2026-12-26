@@ -95,6 +95,14 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
         }
     }
 
+    // With Reduce Transparency a glass theme's windows are solid, and its details stay its own:
+    // through the first cut of 2.2.1 "Check now" turned the system's blue there.
+    let tokens = code["Theme.swift"] ?? ""
+    for detail in ["link", "track", "listBorder", "listArrows"]
+    where count(#"static var \#(detail): Color \{ ThemeManager\.isGlassTheme \? "#, tokens) != 1 {
+        failures.append("OWColor.\(detail) must follow the theme (ThemeManager.isGlassTheme), not whether a window is see-through")
+    }
+
     let manager = code["ThemeManager.swift"] ?? ""
     let style = functionBody(named: "style", in: manager) ?? ""
     if !style.contains("window.styleMask.contains(.titled)") || !style.contains("paintGround(of: window)") {
