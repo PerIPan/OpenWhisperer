@@ -21,8 +21,8 @@ class DictationManager: ObservableObject {
 
     @Published var lastTranscription: String = ""
     @Published var error: String?
-    /// Why the last dictation was not typed, or typed but not sent (`DeliveryRefusal`,
-    /// Kit), for the overlay. Cleared after `DeliveryRefusal.overlaySeconds`, by the next
+    /// What went wrong with the last dictation: not transcribed, not typed, or typed but not sent
+    /// (`DeliveryRefusal`, Kit), for the overlay. Cleared after `DeliveryRefusal.overlaySeconds`, by the next
     /// delivery, and when the next recording starts, so the line never covers a live
     /// recording or stands in for Hands-Free's "Listening…" for long.
     @Published var deliveryRefusal: String?
@@ -52,7 +52,11 @@ class DictationManager: ObservableObject {
     /// True once the STT model is loaded and ready to transcribe.
     @Published var sttModelReady = false
     /// True when the speech-model load failed (offers a Retry in the UI).
-    @Published var sttFailed = false
+    @Published var sttFailed = false {
+        didSet { if !sttFailed { lostWithModel = false } }
+    }
+    /// A dictation waited for the speech model that failed to load, and is lost with it.
+    private var lostWithModel = false
     /// "Translate to English" — mirrors the `stt_translate` flag file. Published (rather than
     /// each surface holding its own `@State`) so the menubar toggle and Settings → Advanced
     /// cannot disagree about it. Set it through `setTranslate(_:)`, never directly: it selects
@@ -89,8 +93,9 @@ class DictationManager: ObservableObject {
     private static let minSampleCount = 1600
     /// Pending `RecordingCap` stop for the current hold/press recording.
     private var recordingCap: DispatchWorkItem?
-    /// Set when the cap stopped the recording: the transcript is kept, never typed.
-    private var cappedRecording = false
+    /// Why the recording being finished is transcribed but never typed: it is kept in Recent
+    /// Dictations. Nil for a dictation the user ended.
+    private var untypedReason: DeliveryRefusal?
     /// Set when the microphone went away during the recording: its end is missing.
     private var recordingCutShort = false
 
@@ -379,7 +384,7 @@ class DictationManager: ObservableObject {
                 await MainActor.run {
                     guard generation == self.sttLoadGeneration else { return }  // superseded
                     self.sttFailed = true
-                    self.sttStatus = message
+                    self.sttStatus = self.failureStatus(message)
                     self.error = error.localizedDescription
                 }
             }
@@ -504,6 +509,18 @@ class DictationManager: ObservableObject {
         return waits ? kept + status : status
     }
 
+    /// The failed model's status, with a word about a dictation that is lost with it.
+    private func failureStatus(_ status: String) -> String {
+        lostWithModel ? DeliveryRefusal.withLostDictation(status) : status
+    }
+
+    /// The load failed under a dictation that waited for it. The model's status is what the
+    /// overlay shows first; it may be set before this or after.
+    private func dictationWentWithTheModel() {
+        lostWithModel = true
+        if sttFailed, let status = sttStatus { sttStatus = failureStatus(status) }
+    }
+
     /// Transcribe a finished recording; `finished` or `timedOut` is called on main, neither
     /// after a cancel. The watchdog starts once the speech model is loaded: a first download
     /// takes longer than any budget, and these samples are the only copy of what was said.
@@ -539,6 +556,8 @@ class DictationManager: ObservableObject {
                 // Dropped by a mode switch or the watchdog: it must not type into the wrong app.
                 if Task.isCancelled { return }
                 self.activeTranscribeTask = nil
+                // Armed once the model is ready: without one, the model never was.
+                if case .failure = result, self.uploadWatchdog == nil { self.dictationWentWithTheModel() }
                 self.uploadWatchdog?.cancel()
                 self.uploadWatchdog = nil
                 finished(result)
@@ -555,7 +574,7 @@ class DictationManager: ObservableObject {
             self.activeTranscribeTask = nil
             self.isTyping = false  // Clear isTyping so dictation isn't bricked (C-1)
             timedOut()
-            self.error = "Transcription timed out"
+            self.refuse(.transcriptionTimedOut)
         }
         uploadWatchdog = watchdog
         DispatchQueue.main.asyncAfter(deadline: .now() + budget, execute: watchdog)
@@ -597,7 +616,7 @@ class DictationManager: ObservableObject {
                 await MainActor.run {
                     guard generation == self.sttLoadGeneration else { return }  // superseded
                     self.sttFailed = true
-                    self.sttStatus = Self.sttFailureMessage(for: error)
+                    self.sttStatus = self.failureStatus(Self.sttFailureMessage(for: error))
                 }
             }
         }
@@ -749,13 +768,13 @@ class DictationManager: ObservableObject {
     /// exactly that.
     private func armRecordingCap() {
         recordingCap?.cancel()
-        cappedRecording = false
+        untypedReason = nil
         recordingCutShort = false
         recordingTarget = targetPID
         let cap = DispatchWorkItem { [weak self] in
             guard let self, self.recorder.state == .recording, self.interactionMode != .handsFree else { return }
             os_log(.default, log: dictLog, "Recording reached the %.0fs cap: stopping; transcript kept, not typed", RecordingCap.seconds)
-            self.cappedRecording = true
+            self.untypedReason = .recordingTooLong
             self.playClick()
             self.finishAndTranscribe()
         }
@@ -1030,7 +1049,7 @@ class DictationManager: ObservableObject {
             let trimmed = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let text = held == .endMissing ? trimmed : SubmitTrigger.process(trimmed).cleaned
             if transcript.missing == .middle {
-                keepUntyped(trimmed)
+                keepUntyped(trimmed, .partMissing)
             } else if !text.isEmpty {
                 os_log(.default, log: dictLog, "HF transcribed %d chars", text.count)
                 lastTranscription = text
@@ -1045,8 +1064,7 @@ class DictationManager: ObservableObject {
                 return
             }
         case .failure(let err):
-            os_log(.default, log: dictLog, "HF transcription failed: %{public}@", err.localizedDescription)
-            error = err.localizedDescription
+            transcriptionFailed(err)
         }
 
         // Empty result, a part missing or failure — resume listening only if still hands-free (T1.4)
@@ -1062,11 +1080,19 @@ class DictationManager: ObservableObject {
         return modelWasSlow ? .modelWasSlow : nil
     }
 
-    /// A text with a hole in it is kept, never typed.
-    private func keepUntyped(_ text: String) {
-        os_log(.default, log: dictLog, "A part of the dictation failed: %d chars kept, not typed", text.count)
+    /// Keep a text that must not be typed in Recent Dictations, and say why.
+    private func keepUntyped(_ text: String, _ reason: DeliveryRefusal) {
+        os_log(.default, log: dictLog, "%d chars kept, not typed: %{public}@", text.count, reason.message)
         if !text.isEmpty { lastTranscription = text }
-        refuse(.partMissing, kept: !text.isEmpty)
+        refuse(reason, kept: !text.isEmpty)
+    }
+
+    /// Nothing came back, and the samples were the only copy of what was said. Settings and
+    /// Diagnostics get the cause as well.
+    private func transcriptionFailed(_ cause: Error) {
+        os_log(.default, log: dictLog, "Transcription failed: %{public}@", cause.localizedDescription)
+        refuse(.notTranscribed)
+        error = "\(DeliveryRefusal.notTranscribed.message) (\(cause.localizedDescription))"
     }
 
     // MARK: - Barge-in
@@ -1128,8 +1154,8 @@ class DictationManager: ObservableObject {
     private func finishAndTranscribe() {
         recordingCap?.cancel()
         recordingCap = nil
-        let capped = cappedRecording
-        cappedRecording = false
+        let untyped = untypedReason
+        untypedReason = nil
         recorder.stopRecording()  // → .uploading; engine stopped, buffers complete
 
         let pid = targetPID  // capture on main thread right now
@@ -1157,15 +1183,15 @@ class DictationManager: ObservableObject {
         startTranscription(samples, timedOut: { [weak self] in
             self?.recorder.reset()
         }, finished: { [weak self] result in
-            self?.handlePushToTalkResult(result, pid: pid, typeIt: !capped)
+            self?.handlePushToTalkResult(result, pid: pid, untyped: untyped)
         })
     }
 
     /// Main-thread completion for a push-to-talk transcription. When the auto-submit
     /// flag is set, strip the trailing trigger phrase (as the server used to) and let
     /// `insertText` press Enter — it already does so whenever the flag exists, so there
-    /// is exactly one Enter and no double-submit.
-    private func handlePushToTalkResult(_ result: Result<Transcript, Error>, pid: pid_t, typeIt: Bool = true) {
+    /// is exactly one Enter and no double-submit. `untyped`: keep the text and say why, instead.
+    private func handlePushToTalkResult(_ result: Result<Transcript, Error>, pid: pid_t, untyped: DeliveryRefusal?) {
         recorder.reset()
 
         switch result {
@@ -1178,15 +1204,8 @@ class DictationManager: ObservableObject {
             let autoSubmit = FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)
             let held = transcript.missing == .end || recordingCutShort || autoSubmit ? heldEnter(transcript) : nil
             let finalText = autoSubmit && held != .endMissing ? SubmitTrigger.process(trimmed).cleaned : trimmed
-            guard typeIt else {
-                // Capped recording: keep it where the user can find it, type nowhere.
-                os_log(.default, log: dictLog, "Transcribed %d chars from a capped recording; kept in history, not typed", finalText.count)
-                lastTranscription = finalText
-                error = "Recording stopped after \(Int(RecordingCap.seconds / 60)) minutes: not typed. \(DeliveryRefusal.whereKept)"
-                return
-            }
-            guard transcript.missing != .middle else {
-                keepUntyped(finalText)
+            if let reason = untyped ?? (transcript.missing == .middle ? .partMissing : nil) {
+                keepUntyped(finalText, reason)
                 return
             }
             os_log(.default, log: dictLog, "Transcribed %d chars, inserting into PID %d", finalText.count, pid)
@@ -1199,8 +1218,7 @@ class DictationManager: ObservableObject {
                 if let held, self.deliveryRefusal == nil { self.refuse(held) }
             }
         case .failure(let err):
-            os_log(.default, log: dictLog, "Transcription failed: %{public}@", err.localizedDescription)
-            error = err.localizedDescription
+            transcriptionFailed(err)
         }
     }
 
@@ -1456,7 +1474,7 @@ class DictationManager: ObservableObject {
 
     // MARK: - Delivery refusals
 
-    /// Show why a dictation was not typed (or not sent): the overlay's status line for
+    /// Show why a dictation was not transcribed, typed or sent: the overlay's status line for
     /// `DeliveryRefusal.overlaySeconds`, and `error` (Settings → Dictation, Diagnostics).
     /// `kept`: whether its text is in Recent Dictations.
     private func refuse(_ refusal: DeliveryRefusal, kept: Bool = true) {

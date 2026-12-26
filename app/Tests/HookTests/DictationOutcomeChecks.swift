@@ -30,5 +30,47 @@ func dictationOutcomeFailures() -> [String] {
     for step in ["activeTranscribeTask?.cancel()", "recorder.stopEngine()"] where !leaving.contains(step) {
         failures.append("deactivateHandsFree() must call \(step): what Hands-Free heard is never typed in another mode")
     }
+
+    // MARK: It failed, took too long, or was stopped at the cap
+
+    // Through 2.1.2 these set only `error`, which Settings shows and the overlay does not.
+    for function in ["handlePushToTalkResult", "handleHandsFreeResult"] {
+        let handler = body(function)
+        if handler.range(of: #"case \.failure\(let \w+\):\s+transcriptionFailed\("#, options: .regularExpression) == nil {
+            failures.append("\(function)() must hand a failure to transcriptionFailed(), which shows it in the overlay")
+        }
+        if !handler.contains("keepUntyped(") {
+            failures.append("\(function)() must keep a text that is not typed with keepUntyped()")
+        }
+    }
+    if !body("transcriptionFailed").contains("refuse(.notTranscribed)") {
+        failures.append("transcriptionFailed() must refuse(.notTranscribed): the overlay shows it")
+    }
+    if !body("armUploadWatchdog").contains("refuse(.transcriptionTimedOut)") {
+        failures.append("A transcription that ran out of time must refuse(.transcriptionTimedOut): the overlay shows it")
+    }
+    let keeping = body("keepUntyped")
+    if !keeping.contains("lastTranscription = text") || !keeping.contains("refuse(") {
+        failures.append("keepUntyped() must put the text in Recent Dictations (lastTranscription) and say why it was not typed (refuse)")
+    }
+    // The general rule: a message goes through showProblem, so that the overlay has it too. The
+    // two others set `error` beside a line the overlay shows (the model's status, the refusal).
+    func messages(in code: String) -> Int {
+        let pattern = try! NSRegularExpression(pattern: #"(?<![\w.] )(?<![\w.])(self\.)?error = (?!nil\b)"#)
+        return pattern.numberOfMatches(in: code, range: NSRange(code.startIndex..., in: code))
+    }
+    let allowed = ["showProblem", "transcriptionFailed", "prepareSTT"].reduce(0) { $0 + messages(in: body($1)) }
+    if messages(in: code) != allowed || allowed < 2 {
+        failures.append("DictationManager must show a problem with refuse() or showProblem(): a bare `error = …` reaches Settings only (\(messages(in: code)) found, \(allowed) allowed)")
+    }
+    // A model that never got ready takes the dictation with it, and its status is what the
+    // overlay shows first. No watchdog: it is armed once the model is ready.
+    if body("startTranscription").range(of: #"if case \.failure = result, self\.uploadWatchdog == nil \{ self\.dictationWentWithTheModel\(\) \}"#,
+                                        options: .regularExpression) == nil {
+        failures.append("startTranscription() must tell when the speech model never got ready and the dictation is lost with it")
+    }
+    for function in ["prepareSTT", "prewarmSTTIfNeeded"] where !body(function).contains("sttStatus = self.failureStatus(") {
+        failures.append("\(function)() must say in the model's failure that a dictation was lost with it (failureStatus)")
+    }
     return failures
 }

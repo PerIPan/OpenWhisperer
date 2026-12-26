@@ -65,6 +65,9 @@ func autoFocusResolutionFailures() -> [String] {
         (.endMissing, "Typed, not sent: the last part could not be transcribed."),
         (.modelWasSlow, "Not sent: the speech model took several minutes to get ready."),
         (.microphoneStopped, "Typed, not sent: the microphone stopped during the recording."),
+        (.recordingTooLong, "Not typed: the recording was stopped after 10 minutes."),
+        (.notTranscribed, "Not transcribed: the speech model failed. The dictation is lost."),
+        (.transcriptionTimedOut, "Not transcribed: the speech model took too long. The dictation is lost."),
     ]
     for (refusal, expected) in lines where refusal.message != expected {
         failures.append("DeliveryRefusal.\(refusal): got \(refusal.message.debugDescription); expected \(expected.debugDescription)")
@@ -80,6 +83,13 @@ func autoFocusResolutionFailures() -> [String] {
         if refusal.status(kept: false) != message {
             failures.append("DeliveryRefusal.\(refusal): with no text kept, status is \(refusal.status(kept: false).debugDescription)")
         }
+    }
+    // A dictation that waited for a speech model that then failed to load: the model's own message
+    // is what the overlay shows, so it says that the dictation went with it. Said once.
+    let modelFailed = "Speech model failed to load."
+    let withLoss = DeliveryRefusal.withLostDictation(modelFailed)
+    if withLoss != "The dictation is lost. " + modelFailed || DeliveryRefusal.withLostDictation(withLoss) != withLoss {
+        failures.append("DeliveryRefusal.withLostDictation: got \(withLoss.debugDescription), then \(DeliveryRefusal.withLostDictation(withLoss).debugDescription)")
     }
     if !(DeliveryRefusal.overlaySeconds >= 4 && DeliveryRefusal.overlaySeconds <= 15) {
         failures.append("DeliveryRefusal.overlaySeconds = \(DeliveryRefusal.overlaySeconds); keep it readable but short (4–15 s)")
