@@ -29,7 +29,7 @@ private final class OverlayPanel: NSPanel {
 /// Hosting view that takes the first click although the app is not active, and leaves moving the
 /// window to the overlay itself (`TranscriptionOverlay.leftMouse`).
 private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
-    /// The system went from light to dark or back (Cream follows it).
+    /// The system went from light to dark or back (Auto Glass and Cream follow it).
     var onAppearanceChange: (() -> Void)?
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -43,7 +43,7 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
 /// The overlay's measures, from the visual spec of 26 Dec 2026 (2.2.0). The build Mac has no
 /// display: they were checked in the pictures of `--render-overlay`, which carry no blur and no
 /// motion. The ones marked "by eye" are the first to tune on a real display, in the direction
-/// given.
+/// given. The glass's tint is in `OWGlass`, which the windows share.
 enum OverlayMetrics {
     static let faceRadius: CGFloat = 16
     static let plateRadius: CGFloat = 8
@@ -62,9 +62,6 @@ enum OverlayMetrics {
     static let moveThreshold: CGFloat = 3
     /// Text stops here when the window is dragged wider: longer lines are hard to read.
     static let textMeasure: CGFloat = 520
-    /// By eye: the glass's tint, the theme's page colour. Too clear: +0.10; too milky: −0.10.
-    static let glassTintLight: CGFloat = 0.20
-    static let glassTintDark: CGFloat = 0.35
     /// By eye: the plate under text, and the casing around the wave's bars and the grip. Both
     /// live in the Kit, where `OWThemeChecks` holds what sits on them readable over a black and
     /// over a white backdrop in every theme.
@@ -110,16 +107,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     // MARK: - Face
 
-    /// The page colour the themed face takes. Cream keeps its historic smoked-dark instrument
-    /// face in both appearances; every other theme shows its own page colour.
-    private static func faceplatePage() -> (color: NSColor, isLight: Bool) {
-        let theme = ThemeManager.shared.theme
-        if theme == .cream {
-            let dark = OWTheme.creamDarkPage
-            return (NSColor.ow(dark, dark), false)
-        }
-        let page = theme.palettes.light.page
-        return (NSColor.ow(page, page), luminance(page) > 0.55)
+    /// The page colour the themed face takes, in the window's own appearance: Auto Glass has a
+    /// light and a dark one. Cream keeps its historic smoked-dark instrument face in both.
+    private static func faceplatePage(in appearance: NSAppearance) -> (color: NSColor, isLight: Bool) {
+        let page = ThemeManager.shared.theme == .cream ? OWTheme.creamDarkPage : OWGlass.page(in: appearance)
+        return (NSColor.ow(page, page), OWGlass.isLight(page))
     }
 
     /// The themed face's colour for the active theme.
@@ -127,46 +119,14 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// A light page needs to sit almost opaquely: `.hudWindow` is a dark material in both
     /// appearances, so at the original 0.75 the blur dominated and every light theme came out
     /// the same muddy grey rather than its own colour. With "Reduce transparency" it is solid.
-    private static func faceplateColor(opaque: Bool) -> NSColor {
-        let page = faceplatePage()
+    private static func faceplateColor(opaque: Bool, in appearance: NSAppearance) -> NSColor {
+        let page = faceplatePage(in: appearance)
         return page.color.withAlphaComponent(opaque ? 1 : page.isLight ? 0.94 : 0.75)
     }
 
     /// Dark themes keep the HUD material; light ones would be dragged grey by it.
-    private static func faceplateMaterial() -> NSVisualEffectView.Material {
-        faceplatePage().isLight ? .windowBackground : .hudWindow
-    }
-
-    /// The page colour the glass is tinted with: the theme's, in the window's own appearance
-    /// (Cream follows the system here; its forced dark face belongs to the themed face only).
-    private static func glassPage(in appearance: NSAppearance) -> UInt32 {
-        let palettes = ThemeManager.activePalettes
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return dark ? palettes.dark.page : palettes.light.page
-    }
-
-    /// The glass's tint. For looks only: how the system weighs a tint's alpha is not documented,
-    /// so everything that has to be read sits on its own plate of the page colour.
-    private static func glassTint(in appearance: NSAppearance) -> NSColor {
-        let page = glassPage(in: appearance)
-        return NSColor.ow(page, page).withAlphaComponent(
-            luminance(page) > 0.55 ? OverlayMetrics.glassTintLight : OverlayMetrics.glassTintDark)
-    }
-
-    /// Before macOS 26 a blur with no tint stands in for the glass.
-    private static func standInMaterial(in appearance: NSAppearance) -> NSVisualEffectView.Material {
-        luminance(glassPage(in: appearance)) > 0.55 ? .popover : .hudWindow
-    }
-
-    /// Relative luminance of a 0xRRGGBB colour, 0…1.
-    private static func luminance(_ hex: UInt32) -> Double {
-        func channel(_ raw: UInt32) -> Double {
-            let c = Double(raw) / 255.0
-            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * channel((hex >> 16) & 0xFF)
-            + 0.7152 * channel((hex >> 8) & 0xFF)
-            + 0.0722 * channel(hex & 0xFF)
+    private static func faceplateMaterial(in appearance: NSAppearance) -> NSVisualEffectView.Material {
+        faceplatePage(in: appearance).isLight ? .windowBackground : .hudWindow
     }
 
     /// Repaint the overlay after the user picks a different theme.
@@ -184,14 +144,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// The face's colours are resolved once, in the window's appearance: set them again when
     /// the theme or that appearance changes.
     private func repaintFace() {
-        tintView?.layer?.backgroundColor = Self.faceplateColor(opaque: reducesTransparency).cgColor
-        if let effectView, let window {
-            effectView.material = drawnFace == .glass
-                ? Self.standInMaterial(in: window.effectiveAppearance) : Self.faceplateMaterial()
-        }
-        if #available(macOS 26.0, *), let glass = glassView as? NSGlassEffectView, let window {
-            glass.tintColor = Self.glassTint(in: window.effectiveAppearance)
-        }
+        guard let window else { return }
+        let appearance = window.effectiveAppearance
+        tintView?.layer?.backgroundColor = Self.faceplateColor(opaque: reducesTransparency, in: appearance).cgColor
+        if drawnFace == .themed { effectView?.material = Self.faceplateMaterial(in: appearance) }
+        if drawnFace == .glass, let glass = glassView ?? effectView { OWGlass.repaint(glass, in: appearance) }
     }
 
     /// The overlay is switched on (Settings → Dictation, or Show Overlay in the menu). Not the
@@ -813,56 +770,25 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         hasSystemGlass = false
 
         // A picture can ask for the face of macOS 14 and 15, so that it is built on a newer Mac.
-        if shown == .glass, staging?.beforeSystemGlass != true, #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
-            glass.style = .regular   // not .clear: without frost, text behind competes with ours
-            glass.cornerRadius = OverlayMetrics.faceRadius
-            glass.tintColor = Self.glassTint(in: appearance)
-            glass.contentView = content
-            // The header promises the content sits inside the glass, not that it fills it.
-            if content.isDescendant(of: glass) {
-                content.translatesAutoresizingMaskIntoConstraints = false
-                NSLayoutConstraint.activate([
-                    content.topAnchor.constraint(equalTo: glass.topAnchor),
-                    content.bottomAnchor.constraint(equalTo: glass.bottomAnchor),
-                    content.leadingAnchor.constraint(equalTo: glass.leadingAnchor),
-                    content.trailingAnchor.constraint(equalTo: glass.trailingAnchor),
-                ])
-            }
+        if shown == .glass, staging?.beforeSystemGlass != true,
+           let glass = OWGlass.system(holding: content, cornerRadius: OverlayMetrics.faceRadius, in: appearance) {
             glassView = glass
             hasSystemGlass = true
             return glass
         }
 
-        // A blur of whatever is behind the window. Shaped via maskImage: touching the effect
-        // view's own layer (cornerRadius/masksToBounds) silently breaks the behind-window blur.
-        let effect = NSVisualEffectView()
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.maskImage = Self.faceplateMask()
-        effectView = effect
-        var layers: [NSView] = []
+        let effect: NSVisualEffectView
         if shown == .glass {
-            effect.material = Self.standInMaterial(in: appearance)
+            effect = OWGlass.blur(OWGlass.standInMaterial(in: appearance), holding: [content])
         } else {
-            effect.material = Self.faceplateMaterial()
             let tint = NSView()
             tint.wantsLayer = true
-            tint.layer?.backgroundColor = Self.faceplateColor(opaque: reducesTransparency).cgColor
+            tint.layer?.backgroundColor = Self.faceplateColor(opaque: reducesTransparency, in: appearance).cgColor
             tintView = tint
-            layers.append(tint)
+            effect = OWGlass.blur(Self.faceplateMaterial(in: appearance), holding: [tint, content])
         }
-        layers.append(content)
-        for view in layers {
-            view.translatesAutoresizingMaskIntoConstraints = false
-            effect.addSubview(view)
-            NSLayoutConstraint.activate([
-                view.topAnchor.constraint(equalTo: effect.topAnchor),
-                view.bottomAnchor.constraint(equalTo: effect.bottomAnchor),
-                view.leadingAnchor.constraint(equalTo: effect.leadingAnchor),
-                view.trailingAnchor.constraint(equalTo: effect.trailingAnchor),
-            ])
-        }
+        effect.maskImage = Self.faceplateMask()
+        effectView = effect
         return effect
     }
 
@@ -915,7 +841,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     /// Stretchable rounded-rect mask for the effect view — the sanctioned way to shape
-    /// an NSVisualEffectView (touching its layer breaks the material). Cap insets on
+    /// an NSVisualEffectView (touching its layer breaks the blur). Cap insets on
     /// all four edges so the corners stay crisp at any size.
     private static func faceplateMask() -> NSImage {
         let radius = OverlayMetrics.faceRadius
@@ -1212,9 +1138,9 @@ extension TranscriptionOverlay {
         }
         let fill: NSColor?
         switch (drawnFace, hasSystemGlass) {
-        case (.glass, true): fill = Self.glassTint(in: w.effectiveAppearance)
+        case (.glass, true): fill = OWGlass.tint(in: w.effectiveAppearance)
         case (.glass, false): fill = nil
-        case (.themed, _): fill = Self.faceplateColor(opaque: reducesTransparency)
+        case (.themed, _): fill = Self.faceplateColor(opaque: reducesTransparency, in: w.effectiveAppearance)
         }
         return Staged(content: content, size: w.frame.size, drawnFace: drawnFace, hasSystemGlass: hasSystemGlass,
                       fill: fill, textAreaHeight: textAreaHeight, textScrolls: textScrolls)

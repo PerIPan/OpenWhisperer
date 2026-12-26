@@ -3,10 +3,10 @@ import SwiftUI
 import CoreText
 import OpenWhispererKit
 
-// MARK: - Color helpers (warm "Open Whisperer" palette from openwhisperer.com)
+// MARK: - Color helpers
 //
-// Tokens are appearance-aware: a light value (the site's cream/gold) and a warm-dark
-// value so the menubar popover never shows a bright cream panel against a dark menu bar.
+// Tokens are appearance-aware: a light value and a dark one. They differ only in the themes that
+// follow the Mac's light and dark setting (`OWTheme.appearance`).
 
 extension NSColor {
     /// Build an opaque sRGB color from a 0xRRGGBB literal.
@@ -19,19 +19,21 @@ extension NSColor {
         )
     }
 
-    /// A dynamic color that resolves to `light` in Aqua and `dark` in Dark Aqua.
-    static func ow(_ light: UInt32, _ dark: UInt32) -> NSColor {
+    /// A dynamic color that resolves to `light` in Aqua and `dark` in Dark Aqua, each at its own
+    /// opacity.
+    static func ow(_ light: UInt32, _ dark: UInt32,
+                   opacity: (light: Double, dark: Double) = (1, 1)) -> NSColor {
         NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(owHex: isDark ? dark : light)
+            return NSColor(owHex: isDark ? dark : light).withAlphaComponent(isDark ? opacity.dark : opacity.light)
         }
     }
 }
 
 extension Color {
     /// Wrap a dynamic NSColor as a SwiftUI Color (keeps light/dark adaptation).
-    static func ow(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(nsColor: .ow(light, dark))
+    static func ow(_ light: UInt32, _ dark: UInt32, opacity: (light: Double, dark: Double) = (1, 1)) -> Color {
+        Color(nsColor: .ow(light, dark, opacity: opacity))
     }
 }
 
@@ -40,8 +42,8 @@ extension Color {
 /// Live colour tokens for the selected theme.
 ///
 /// Every token is a computed `var`, not a `let`: the palette changes at runtime when the user
-/// picks a theme, and a stored constant would freeze the launch-time appearance. `ThemeManager`
-/// publishes the change so SwiftUI re-renders and re-reads these.
+/// picks a theme, and a stored constant would freeze the launch-time appearance. What they read is
+/// observed (`ThemeManager`), so a view that used one in its body is drawn again at a change.
 enum OWColor {
     private static var light: OWPalette { ThemeManager.activePalettes.light }
     private static var dark: OWPalette { ThemeManager.activePalettes.dark }
@@ -50,9 +52,22 @@ enum OWColor {
         .ow(light[keyPath: keyPath], dark[keyPath: keyPath])
     }
 
-    // Surfaces
+    /// A token as see-through as this surface is now, in a light window and in a dark one.
+    private static func token(_ keyPath: KeyPath<OWPalette, UInt32>,
+                              as surface: KeyPath<OWSurfaces.Opacity, Double>) -> Color {
+        let surfaces = ThemeManager.surfaces
+        return .ow(light[keyPath: keyPath], dark[keyPath: keyPath],
+                   opacity: (surfaces.light[keyPath: surface], surfaces.dark[keyPath: surface]))
+    }
+
+    // Surfaces. `page` and `surface` are solid in every theme: help bubbles, lists that open, a
+    // slider's knob and the overlay's plates are filled with them.
     static var page: Color { token(\.page) }
     static var surface: Color { token(\.surface) }
+    /// A card in a window: `surface`, see-through on glass.
+    static var card: Color { token(\.surface, as: \.card) }
+    /// Behind text in a window that has no card: `page`, see-through on glass (`owPlate`).
+    static var plate: Color { token(\.page, as: \.plate) }
     // Lines
     static var line: Color { token(\.line) }
     // Text ramp
@@ -64,11 +79,21 @@ enum OWColor {
     static var accentDeep: Color { token(\.accentDeep) }
     static var onAccent: Color { token(\.onAccent) }
     static var success: Color { accentDeep }
+    /// A button drawn as a link. The system's blue, but on glass a colour the contrast checks cover.
+    static var link: Color { ThemeManager.surfaces.isGlass ? accentDeep : Color(nsColor: .linkColor) }
     // Fills
     static var pillFill: Color { token(\.pillFill) }
     static var pickerBg: Color { token(\.pickerBg) }
     static var pickerBorder: Color { token(\.pickerBorder) }
     static var checkboxBorder: Color { token(\.checkboxBorder) }
+    // Details of the controls that the glass themes draw in their own way.
+    /// The empty part of a slider. On a white card the plain fill is hardly there.
+    static var track: Color { ThemeManager.isGlassTheme ? checkboxBorder.opacity(0.4) : pillFill }
+    /// The edge of a control that opens a list. Softer than a checkbox's, which has nothing but
+    /// its edge: here the words and the arrows say what it is.
+    static var listBorder: Color { ThemeManager.isGlassTheme ? pickerBorder : checkboxBorder }
+    /// The arrows on it: the gold that can be seen on a white card.
+    static var listArrows: Color { ThemeManager.isGlassTheme ? accentDeep : accent.opacity(0.6) }
     // Status semantics — warm equivalents of system red/amber/green so dots + badges don't
     // clash with the palette (the system colors are especially jarring in dark mode).
     static var recording: Color { token(\.recording) }

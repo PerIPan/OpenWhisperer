@@ -22,19 +22,45 @@ func owThemeFailures() -> [String] {
             failures.append("OWTheme.parse(\(raw ?? "nil")) should fall back to the default")
         }
     }
-    if OWTheme.default != .champagne {
-        failures.append("OWTheme.default should be .champagne (the brand palette) as of 2.0.1")
+    // The owner, 26 Dec 2026: "the default should be Light Glass". It leads the picker too.
+    if OWTheme.default != .lightGlass {
+        failures.append("OWTheme.default must be .lightGlass (owner, 26 Dec 2026)")
+    }
+    if Array(OWTheme.allCases.prefix(3)) != [.lightGlass, .darkGlass, .autoGlass] {
+        failures.append("the three glass themes must lead OWTheme.allCases, the order of the picker")
+    }
+    // `parse` lowercases before it looks a value up: one with a capital is stored and never found.
+    for theme in OWTheme.allCases where theme.rawValue != theme.rawValue.lowercased() {
+        failures.append("OWTheme raw value '\(theme.rawValue)' must be lowercase: parse can never find it")
     }
 
-    // Cream is the only theme that tracks the system appearance; every other theme must hold
-    // its look, so its two palettes are identical.
-    if OWTheme.cream.palettes.light == OWTheme.cream.palettes.dark {
-        failures.append("OWTheme.cream must differ between light and dark")
-    }
-    for theme in OWTheme.allCases where theme != .cream {
-        if theme.palettes.light != theme.palettes.dark {
-            failures.append("OWTheme.\(theme.rawValue) must not vary with system appearance")
+    // A theme that follows the Mac has two palettes; every other one must hold its look, so its
+    // two are the same.
+    for theme in OWTheme.allCases {
+        let differs = theme.palettes.light != theme.palettes.dark
+        if differs != (theme.appearance == .followsSystem) {
+            failures.append("OWTheme.\(theme.rawValue): its palettes must differ exactly when it follows the system appearance")
         }
+        // The other half of a fixed theme: its windows take light or dark system controls and
+        // labels, which must match the page they are on.
+        let pageIsDark = relativeLuminance(theme.palettes.light.page) < 0.2
+        if theme.appearance != .followsSystem, (theme.appearance == .dark) != pageIsDark {
+            failures.append("OWTheme.\(theme.rawValue): appearance is \(theme.appearance), but its page is \(pageIsDark ? "dark" : "light")")
+        }
+        if theme.appearance == .followsSystem,
+           relativeLuminance(theme.palettes.light.page) < 0.2 || relativeLuminance(theme.palettes.dark.page) >= 0.2 {
+            failures.append("OWTheme.\(theme.rawValue): must have a light page for light and a dark one for dark")
+        }
+    }
+    if OWTheme.allCases.filter({ $0.appearance == .followsSystem }) != [.autoGlass, .cream] {
+        failures.append("Auto Glass and Cream, and no other theme, follow the Mac's light and dark setting")
+    }
+    if OWTheme.autoGlass.palettes.light != OWTheme.lightGlass.palettes.light
+        || OWTheme.autoGlass.palettes.dark != OWTheme.darkGlass.palettes.dark {
+        failures.append("Auto Glass must be Light Glass on a light Mac and Dark Glass on a dark one")
+    }
+    if OWTheme.allCases.filter(\.isGlass) != [.lightGlass, .darkGlass, .autoGlass] {
+        failures.append("Light Glass, Dark Glass and Auto Glass, and no other theme, are glass")
     }
 
     // Every palette must be legible: page and ink can't collide, and no token may be left at
@@ -59,33 +85,11 @@ func owThemeFailures() -> [String] {
                         + "(\(String(format: "%.2f", luminanceGap(p.accent, p.onAccent))))")
             }
 
-            // Text the user has to read, held to WCAG AA's 4.5:1 where it is really drawn: a
-            // card, the window or Wave overlay behind it, and a button's or row's own tint.
-            // `accentDeep` is "Grant" and "Speaking...", `inkFaint` the grey explanations,
-            // `warn` the warnings and "Transcribing...", `recording` "Recording..." and errors.
-            let tint = OWTheme.tintOpacity
-            let readable: [(String, UInt32, String, UInt32)] = [
-                ("inkSoft", p.inkSoft, "surface", p.surface),
-                ("inkSoft", p.inkSoft, "page", p.page),
-                ("inkSoft", p.inkSoft, "a button", mix(p.pillFill, over: p.surface, 0.7)),
-                ("inkFaint", p.inkFaint, "surface", p.surface),
-                ("inkFaint", p.inkFaint, "page", p.page),
-                ("accentDeep", p.accentDeep, "surface", p.surface),
-                ("accentDeep", p.accentDeep, "page", p.page),
-                ("accentDeep", p.accentDeep, "its own tint", mix(p.accentDeep, over: p.surface, tint)),
-                ("warn", p.warn, "surface", p.surface),
-                ("warn", p.warn, "page", p.page),
-                ("warn", p.warn, "its own tint", mix(p.warn, over: p.surface, tint)),
-                ("recording", p.recording, "surface", p.surface),
-                ("recording", p.recording, "page", p.page),
-            ]
-            for (text, color, place, background) in readable {
-                let ratio = contrastRatio(color, background)
-                if ratio < 4.5 {
-                    failures.append(
-                        "OWTheme.\(theme.rawValue) [\(name)]: \(text) on \(place) is "
-                            + "\(String(format: "%.2f", ratio)):1, below the 4.5:1 needed for text")
-                }
+            // Text the user has to read, held to WCAG AA's 4.5:1 on solid surfaces: every theme
+            // is drawn on them, a glass one with Reduce Transparency or Increase Contrast.
+            for pair in textPairs(p, card: p.surface, page: p.page) where pair.ratio < 4.5 {
+                failures.append("OWTheme.\(theme.rawValue) [\(name)]: \(pair.name) is "
+                    + "\(String(format: "%.2f", pair.ratio)):1, below the 4.5:1 needed for text")
             }
 
             // The overlay's glass face (2.2.0): text and marks sit on plates of the page colour
@@ -117,8 +121,127 @@ func owThemeFailures() -> [String] {
     if OWTheme.allCases.contains(where: { $0.summary.isEmpty }) {
         failures.append("OWTheme has an empty summary")
     }
+    // The themes the explanation names by label, and what the summaries promise about the Mac.
+    for theme in OWTheme.allCases where theme.isGlass || theme.appearance == .followsSystem {
+        if !OWTheme.explanation.contains(theme.label) {
+            failures.append("OWTheme.explanation must name \(theme.label), as the picker does")
+        }
+    }
+    for theme in OWTheme.allCases {
+        let follows = theme.summary.contains("as your Mac is set.")
+        let stays = theme.summary.contains("whatever your Mac is set to.")
+        if follows != (theme.appearance == .followsSystem) || stays == follows {
+            failures.append("OWTheme.\(theme.rawValue): its summary must say whether it follows the Mac's light and dark setting")
+        }
+        if theme.summary.contains("only theme") {
+            failures.append("OWTheme.\(theme.rawValue): two themes follow the Mac, none is the only one")
+        }
+    }
 
     return failures
+}
+
+/// The windows' surfaces (`OWSurfaces`): when they are see-through, and that every text can be read
+/// on them whatever is behind the window.
+func owSurfacesFailures() -> [String] {
+    var failures: [String] = []
+
+    for theme in OWTheme.allCases {
+        for reduce in [false, true] {
+            for contrast in [false, true] {
+                let s = OWSurfaces(theme: theme, reduceTransparency: reduce, increaseContrast: contrast)
+                let at = "OWSurfaces(\(theme.rawValue), reduce \(reduce), contrast \(contrast))"
+                if s.isGlass != (theme.isGlass && !reduce) {
+                    failures.append("\(at): glass only in a glass theme, and never with Reduce Transparency")
+                }
+                let solid = !s.isGlass || contrast
+                for (name, drawn, set) in [("light", s.light, OWSurfaces.lightGlass), ("dark", s.dark, OWSurfaces.darkGlass)] {
+                    if drawn.card != (solid ? 1 : set.card) || drawn.plate != (solid ? 1 : set.plate) {
+                        failures.append("\(at) [\(name)]: cards and plates are solid outside glass and with Increase Contrast, see-through otherwise")
+                    }
+                    if drawn.wash != (s.isGlass ? set.wash : 1) {
+                        failures.append("\(at) [\(name)]: the ground is the wash in a see-through window, and the solid page in every other")
+                    }
+                }
+                if s.hasSeeThroughCards == solid {
+                    failures.append("\(at): hasSeeThroughCards must say whether a card is see-through")
+                }
+            }
+        }
+    }
+    for (glass, set) in [("lightGlass", OWSurfaces.lightGlass), ("darkGlass", OWSurfaces.darkGlass)] {
+        for (name, value) in [("wash", set.wash), ("card", set.card), ("plate", set.plate)] where value <= 0 || value >= 1 {
+            failures.append("OWSurfaces.\(glass): the \(name)'s opacity must be between 0 and 1, both excluded")
+        }
+    }
+
+    // Held as if the glass did not blur, over the two extremes a desktop can be: the wash over the
+    // desktop, then the card or the plate over the wash, then the button's or badge's own fill.
+    for theme in OWTheme.allCases where theme.isGlass {
+        for (name, p) in [("light", theme.palettes.light), ("dark", theme.palettes.dark)] {
+            // What the system draws in the titlebar, and which opacities are taken: a fixed theme's
+            // window is light or dark whatever the Mac is set to.
+            let isDarkWindow = theme.appearance == .dark || (theme.appearance == .followsSystem && name == "dark")
+            let opacity = isDarkWindow ? OWSurfaces.darkGlass : OWSurfaces.lightGlass
+            for (behind, desktop) in [("black", UInt32(0x000000)), ("white", UInt32(0xFFFFFF))] {
+                let wash = mix(p.page, over: desktop, opacity.wash)
+                let card = mix(p.surface, over: wash, opacity.card)
+                let plate = mix(p.page, over: wash, opacity.plate)
+                let at = "OWTheme.\(theme.rawValue) [\(name)] over a \(behind) desktop"
+
+                var pairs = textPairs(p, card: card, page: plate)
+                // The titlebar's text is black at 85% in a light window, white in a dark one.
+                let title = mix(isDarkWindow ? 0xFFFFFF : 0x000000, over: plate, 0.85)
+                pairs += [
+                    ("ink on a card", contrastRatio(p.ink, card)),
+                    ("ink on a plate", contrastRatio(p.ink, plate)),
+                    ("the window's title on its plate", contrastRatio(title, plate)),
+                    ("ink on a picker", contrastRatio(p.ink, p.pickerBg)),
+                    ("inkSoft on a hovered tab", contrastRatio(p.inkSoft, p.pillFill)),
+                    ("onAccent on the selected tab", contrastRatio(p.onAccent, p.accent)),
+                    ("recording on a button", contrastRatio(p.recording, mix(p.pillFill, over: card, 0.7))),
+                    ("accentDeep on a permission row", contrastRatio(p.accentDeep, mix(p.warn, over: card, 0.10))),
+                    ("ink on an error badge", contrastRatio(p.ink, mix(p.recording, over: card, 0.14))),
+                ]
+                for pair in pairs where pair.ratio < 4.5 {
+                    failures.append("\(at): \(pair.name) is \(String(format: "%.2f", pair.ratio)):1, below the 4.5:1 needed for text")
+                }
+                // Signs without words: a tick, a warning triangle, the icons beside a title, and
+                // the edge of an empty checkbox, which is all there is of it.
+                for (mark, color) in [("live", p.live), ("warn", p.warn), ("recording", p.recording),
+                                      ("inkFaint", p.inkFaint), ("checkboxBorder", p.checkboxBorder)] {
+                    let ratio = contrastRatio(color, card)
+                    if ratio < 3 {
+                        failures.append("\(at): the sign in \(mark) on a card is \(String(format: "%.2f", ratio)):1, below 3:1")
+                    }
+                }
+            }
+        }
+    }
+    return failures
+}
+
+/// The text the user has to read, where it is really drawn: a card, the window behind it, a
+/// button's or row's own tint. `accentDeep` is "Grant" and "Speaking...", `inkFaint` the grey
+/// explanations, `warn` the warnings and "Transcribing...", `recording` "Recording..." and errors.
+private func textPairs(_ p: OWPalette, card: UInt32, page: UInt32) -> [(name: String, ratio: Double)] {
+    let tint = OWTheme.tintOpacity
+    let pairs: [(String, UInt32, String, UInt32)] = [
+        ("inkSoft", p.inkSoft, "surface", card),
+        ("inkSoft", p.inkSoft, "page", page),
+        ("inkSoft", p.inkSoft, "a button", mix(p.pillFill, over: card, 0.7)),
+        ("inkFaint", p.inkFaint, "surface", card),
+        ("inkFaint", p.inkFaint, "page", page),
+        ("accentDeep", p.accentDeep, "surface", card),
+        ("accentDeep", p.accentDeep, "page", page),
+        ("accentDeep", p.accentDeep, "its own tint", mix(p.accentDeep, over: card, tint)),
+        ("warn", p.warn, "surface", card),
+        ("warn", p.warn, "page", page),
+        ("warn", p.warn, "its own tint", mix(p.warn, over: card, tint)),
+        ("recording", p.recording, "surface", card),
+        ("recording", p.recording, "page", page),
+    ]
+    return pairs.map { (name: "\($0.0) on \($0.2)", ratio: contrastRatio($0.1, $0.3)) }
 }
 
 /// `color` drawn at `opacity` over an opaque `background`, as 0xRRGGBB.

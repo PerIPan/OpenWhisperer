@@ -29,37 +29,57 @@ struct FirstRunView: View {
     @EnvironmentObject var serverManager: ServerManager
     @EnvironmentObject var dictationManager: DictationManager
     @EnvironmentObject var accessibilityManager: AccessibilityManager
+    /// False only for a picture: the pane at its full height, so that nothing is below the fold.
+    var scrolls = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
+            header.owPlate()
             Divider().overlay(OWColor.line)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(selection.pane.title)
-                            .font(OWFont.body(15).weight(.semibold))
-                            .foregroundColor(OWColor.ink)
-                        Text(selection.pane.subtitle)
-                            .font(OWFont.caption(11))
-                            .foregroundColor(OWColor.inkSoft)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    pane
-                }
-                .padding(16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if scrolls {
+                ScrollView { page }.frame(height: 330)
+            } else {
+                page.fixedSize(horizontal: false, vertical: true)   // the height it takes in a ScrollView
             }
-            .frame(height: 330)
 
             Divider().overlay(OWColor.line)
-            downloadStrip
+            downloadStrip.owPlate()
             Divider().overlay(OWColor.line)
-            footer
+            footer.owPlate()
         }
         .frame(width: 520)
-        .background(OWColor.page)
+    }
+
+    /// Around the panes.
+    private static let margin: CGFloat = 16
+
+    private var page: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(selection.pane.title)
+                    .font(OWFont.body(15).weight(.semibold))
+                    .foregroundColor(OWColor.ink)
+                Text(selection.pane.subtitle)
+                    .font(OWFont.caption(11))
+                    .foregroundColor(OWColor.inkSoft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // Not on a card, so on glass it needs a plate: from the header down to just
+            // below it and as wide as the window. It takes no room. Its lower edge gets the line
+            // the other plates have.
+            .background {
+                OWColor.plate
+                    .overlay(alignment: .bottom) {
+                        if ThemeManager.surfaces.isGlass { OWColor.line.frame(height: 1) }
+                    }
+                    .padding(.horizontal, -Self.margin).padding(.top, -Self.margin).padding(.bottom, -6)
+            }
+            pane
+        }
+        .padding(Self.margin)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Chrome
@@ -150,6 +170,9 @@ struct FirstRunView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+        // The window grows for more lines. Without this the strip gave way instead: from two lines
+        // on, they were drawn over the footer and over the pane.
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
     }

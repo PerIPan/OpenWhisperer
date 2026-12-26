@@ -221,6 +221,7 @@ struct AdvancedTab: View {
             return
         }
         let alert = NSAlert()
+        ThemeManager.styleAlert(alert)
         alert.alertStyle = .warning
         alert.messageText = "Remove the old Kokoro and Supertonic-3 files?"
         alert.informativeText = "Frees \(ModelStorage.format(total)):\n\n"
@@ -274,9 +275,7 @@ struct AdvancedTab: View {
     private func probeServer() {
         serverReachable = nil
         guard serverManager.status == .running else { return }
-        ConfigManager.testTTS(port: serverManager.port) { ok in
-            DispatchQueue.main.async { serverReachable = ok }
-        }
+        serverManager.probe { serverReachable = $0 }
     }
 
     /// A SwiftUI `.alert` was unreliable inside the old popover; the standalone
@@ -284,6 +283,7 @@ struct AdvancedTab: View {
     private func deleteModels() {
         let total = ModelStorage.breakdown().total
         let alert = NSAlert()
+        ThemeManager.styleAlert(alert)
         alert.alertStyle = .warning
         alert.messageText = "Delete downloaded models?"
         alert.informativeText = ModelStorage.confirmationMessage()

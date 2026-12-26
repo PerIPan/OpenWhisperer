@@ -325,7 +325,7 @@ The tab ends with **Integrations**: programs on the same Mac that use Open Whisp
 
 **Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), the events log, and Copy Diagnostics.
 
-**General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Cream · Light · Dark · Pastel · Champagne · Sky), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
+**General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Light Glass, the default · Dark Glass · Auto Glass · Cream · Light · Dark · Pastel · Champagne · Sky; Auto Glass and Cream follow the light and dark setting of the Mac, the others never change; with Reduce Transparency on in macOS, every window is solid), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
 
 Hover the **ⓘ** on any section, or next to one of the overlay's settings, for in-app help.
 
@@ -526,9 +526,11 @@ cd app
 
 `swift run OpenWhisperer --serve-tts` also starts the server, but nothing is spoken there: `/v1/audio/speech` answers 500.
 
-### Pictures of the overlay
+### Pictures of the overlay and the windows
 
 `OpenWhisperer --render-overlay <folder>` draws the overlay in 25 states into PNG files, each over a white, a black and a coloured page, and exits. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
+
+`OpenWhisperer --render-windows <folder>` does the same for the windows, in the theme that is set: every Settings tab, every step of first-run setup and the three small windows, with a list of their sizes. A theme that follows the Mac is drawn light and dark. No window is shown, no setting is changed, no permission is asked for, and no speech model or server is started. It ends with an error that names the picture when a window cuts off its content or is larger than it.
 
 ### For other programs on the same Mac
 
