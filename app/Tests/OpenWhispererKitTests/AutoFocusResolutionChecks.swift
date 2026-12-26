@@ -66,6 +66,7 @@ func autoFocusResolutionFailures() -> [String] {
         (.modelWasSlow, "Not sent: the speech model took several minutes to get ready."),
         (.microphoneStopped, "Typed, not sent: the microphone stopped during the recording."),
         (.otherKeyPressed, "Not typed: another key was pressed during the recording."),
+        (.lastNotFinished, "Not recording: the last dictation was not finished yet."),
         (.recordingTooLong, "Not typed: the recording was stopped after 10 minutes."),
         (.notTranscribed, "Not transcribed: the speech model failed. The dictation is lost."),
         (.transcriptionTimedOut, "Not transcribed: the speech model took too long. The dictation is lost."),

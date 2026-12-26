@@ -20,7 +20,8 @@ public enum HoldTiming {
         age <= shortcutWindow ? .discard : .finishUntyped
     }
 
-    /// Whether a hold is long enough to be a dictation. A shorter one is a tap, or the start of a
+    /// A hold longer than this is meant as a dictation. A shorter one is a tap, or the start of a
     /// shortcut, and nobody waits for a word about it.
-    public static func isMeantAsDictation(_ age: Double) -> Bool { age > 0.5 }
+    public static let dictationFrom = 0.5
+    public static func isMeantAsDictation(_ age: Double) -> Bool { age > dictationFrom }
 }

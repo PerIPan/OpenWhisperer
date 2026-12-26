@@ -91,6 +91,8 @@ class DictationManager: ObservableObject {
 
     /// Minimum sample count to bother transcribing (~0.1s at 16kHz mono).
     private static let minSampleCount = 1600
+    /// Pending word that this hold records nothing (`tellNotRecording`).
+    private var notRecording: DispatchWorkItem?
     /// Pending `RecordingCap` stop for the current recording.
     private var recordingCap: DispatchWorkItem?
     /// Why the recording being finished is transcribed but never typed: it is kept in Recent
@@ -718,7 +720,7 @@ class DictationManager: ObservableObject {
 
         switch recorder.state {
         case .idle:
-            guard !isTyping else { return }
+            guard !isTyping else { return refuse(.lastNotFinished) }
             killTTS()
             playClick()
             prewarmSTTIfNeeded()
@@ -728,7 +730,9 @@ class DictationManager: ObservableObject {
         case .recording:
             playClick()
             finishAndTranscribe()
-        case .uploading, .listening:
+        case .uploading:
+            refuse(.lastNotFinished)
+        case .listening:
             break
         }
     }
@@ -739,13 +743,28 @@ class DictationManager: ObservableObject {
     func holdToTalkDown() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
-        guard recorder.state == .idle, !isTyping else { return }
+        guard recorder.state == .idle, !isTyping else {
+            if recorder.state != .recording { tellNotRecording(after: HoldTiming.dictationFrom) }
+            return
+        }
         killTTS()
         playClick()
         prewarmSTTIfNeeded()
         captureTargetApp()
         guard recorder.startRecording() else { return }
         armRecordingCap()
+    }
+
+    /// This hold started no recording, and none starts later in it: say so, unless the hold is over
+    /// before `delay` (a tap, a shortcut). No sound: a shortcut would make it too.
+    private func tellNotRecording(after delay: TimeInterval) {
+        notRecording?.cancel()
+        let tell = DispatchWorkItem { [weak self] in
+            guard let self, self.interactionMode == .holdToTalk else { return }
+            self.refuse(.lastNotFinished)
+        }
+        notRecording = tell
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: tell)
     }
 
     /// Called when another key goes down during the hold, or the mouse is used right after the
@@ -755,6 +774,7 @@ class DictationManager: ObservableObject {
     func holdToTalkCancel() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
+        notRecording?.cancel()
         guard recorder.state == .recording else { return }
         switch HoldTiming.otherKey(after: recordingAge) {
         case .discard:
@@ -811,6 +831,7 @@ class DictationManager: ObservableObject {
     func holdToTalkUp() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
+        notRecording?.cancel()
         guard recorder.state == .recording else { return }
         playClick()
         finishAndTranscribe()
@@ -1087,7 +1108,7 @@ class DictationManager: ObservableObject {
                 insertText(text, intoPID: pid, forceSubmit: true, holdEnter: held != nil) { [weak self] in
                     guard let self else { return }
                     self.isTyping = false
-                    if let held, self.deliveryRefusal == nil { self.refuse(held) }
+                    if let held, !self.showsDeliveryRefusal { self.refuse(held) }
                     self.resumeHandsFreeListening()
                 }
                 return
@@ -1247,7 +1268,7 @@ class DictationManager: ObservableObject {
             insertText(finalText, intoPID: pid, holdEnter: held != nil) { [weak self] in
                 guard let self else { return }
                 self.isTyping = false
-                if let held, self.deliveryRefusal == nil { self.refuse(held) }
+                if let held, !self.showsDeliveryRefusal { self.refuse(held) }
             }
         case .failure(let err):
             transcriptionFailed(err)
@@ -1355,7 +1376,7 @@ class DictationManager: ObservableObject {
             return
         }
         let targetName = NSRunningApplication(processIdentifier: targetPID)?.localizedName ?? "The app"
-        clearDeliveryRefusal()
+        if showsDeliveryRefusal { clearDeliveryRefusal() }
 
         // A bare trigger word ("send" with Auto-Submit) leaves an empty text: nothing to type
         // and no voice_turn, only the Enter (`DictationDelivery`, Kit). Through 2.1.0 the
@@ -1525,6 +1546,12 @@ class DictationManager: ObservableObject {
         }
         deliveryRefusalClear = clear
         DispatchQueue.main.asyncAfter(deadline: .now() + DeliveryRefusal.overlaySeconds, execute: clear)
+    }
+
+    /// The line now shown is about a delivery, not about a press that came too early: that one
+    /// stays while the dictation before it is typed, and hides nothing wrong with it.
+    private var showsDeliveryRefusal: Bool {
+        deliveryRefusal != nil && deliveryRefusal != DeliveryRefusal.lastNotFinished.message
     }
 
     private func clearDeliveryRefusal() {

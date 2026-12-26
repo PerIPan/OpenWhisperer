@@ -104,6 +104,9 @@ public enum DeliveryRefusal: Equatable {
     case otherKeyPressed
     /// The recording reached `RecordingCap`. Transcribed, never typed: nobody is watching.
     case recordingTooLong
+    /// The trigger key was pressed while the dictation before was still transcribed or typed:
+    /// that press records nothing.
+    case lastNotFinished
     /// The speech model failed on the whole recording, or could not be loaded.
     case notTranscribed
     /// The transcription ran past its `TranscriptionBudget`.
@@ -124,6 +127,7 @@ public enum DeliveryRefusal: Equatable {
         case .microphoneStopped: return "Typed, not sent: the microphone stopped during the recording."
         case .otherKeyPressed: return "Not typed: another key was pressed during the recording."
         case .recordingTooLong: return "Not typed: the recording was stopped after \(Int(RecordingCap.seconds / 60)) minutes."
+        case .lastNotFinished: return "Not recording: the last dictation was not finished yet."
         case .notTranscribed: return "Not transcribed: the speech model failed. \(Self.lost)"
         case .transcriptionTimedOut: return "Not transcribed: the speech model took too long. \(Self.lost)"
         }
@@ -149,7 +153,7 @@ public enum DeliveryRefusal: Equatable {
              .recordingTooLong:
             return kept ? message + " " + Self.whereKept : message
         case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped,
-             .notTranscribed, .transcriptionTimedOut:
+             .lastNotFinished, .notTranscribed, .transcriptionTimedOut:
             return message
         }
     }

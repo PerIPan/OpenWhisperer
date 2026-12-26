@@ -77,6 +77,37 @@ func dictationOutcomeFailures() -> [String] {
         failures.append("startHandsFreeRecording() must arm the recording cap")
     }
 
+    // MARK: A press while the last dictation is transcribed or typed
+
+    // It starts no recording. Through 2.1.2 the only sign was a missing click: the user spoke to
+    // nobody. A hold says so only once it is no shortcut any more; a tap of the toggle at once.
+    let down = body("holdToTalkDown")
+    if down.range(of: #"guard recorder\.state == \.idle, !isTyping else \{\s*if recorder\.state != \.recording \{ tellNotRecording\(after: HoldTiming\.dictationFrom\) \}\s*return"#,
+                  options: .regularExpression) == nil {
+        failures.append("holdToTalkDown() must tell of a hold that records nothing, after HoldTiming.dictationFrom")
+    }
+    for release in ["holdToTalkUp", "holdToTalkCancel"] {
+        let ends = body(release)
+        guard let cancel = ends.range(of: "notRecording?.cancel()"), let recording = ends.range(of: "guard recorder.state == .recording"),
+              cancel.lowerBound < recording.lowerBound else {
+            failures.append("\(release)() must cancel that line before it looks at the recorder: a shortcut or a tap asked for no recording")
+            continue
+        }
+    }
+    let tap = body("toggle")
+    if tap.range(of: #"case \.idle:\s*guard !isTyping else \{ return refuse\(\.lastNotFinished\) \}"#, options: .regularExpression) == nil
+        || tap.range(of: #"case \.uploading:\s*refuse\(\.lastNotFinished\)"#, options: .regularExpression) == nil {
+        failures.append("toggle() must refuse(.lastNotFinished) while the last dictation is transcribed or typed")
+    }
+    // The last dictation is delivered a moment later: that must not wipe the line, nor the line
+    // hide what is wrong with the delivery.
+    if !body("insertText").contains("if showsDeliveryRefusal { clearDeliveryRefusal() }") {
+        failures.append("insertText() must leave the line about a press alone (showsDeliveryRefusal)")
+    }
+    for handler in ["handlePushToTalkResult", "handleHandsFreeResult"] where !body(handler).contains("if let held, !self.showsDeliveryRefusal { self.refuse(held) }") {
+        failures.append("\(handler)() must say why Return was not pressed, also over the line about a press (showsDeliveryRefusal)")
+    }
+
     // MARK: It failed, took too long, or was stopped at the cap
 
     // Through 2.1.2 these set only `error`, which Settings shows and the overlay does not.
