@@ -190,6 +190,7 @@ By default (**Speak = Only when I dictate**, Settings → Voice) only **voice-di
 **What other programs may rely on** (hcGUI does, since 26 Dec 2026). Keep these true, or tell its developer first:
 - `voice_turns/<hash>` is written before the first character of a dictation is typed. Its name is the SHA-256 of the typed text, as UTF-8 and without the whitespace and newlines around it, in lowercase hex. It holds that hash on the first line and the unix time in seconds on the second.
 - It is removed early only when the text was not typed, or not all of it, or when a hook (or Pi) claimed it. Otherwise it stays 900 s and is then swept by the app. It can stay longer when the app is not running or the Mac slept, so a reader checks the time inside. The same text dictated again is the same file, with a new time.
+- The typed text holds no no-break space: `TypedText.clean` turns U+00A0 and U+202F into a plain one before the text is hashed and typed (hcGUI's terminal reads U+00A0 as Option+Space).
 - No file is written for a bare trigger word ("send"), nor for a dictation that is refused before typing.
 - `tts_port` holds the server's port only when it is not 8000. No file means 8000.
 
