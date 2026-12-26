@@ -10,17 +10,17 @@ import OpenWhispererKit
 /// .usesSpectrumBands`). So on default settings the filterbank was computed and thrown
 /// away on every callback, and with the overlay hidden it was computed for nobody at all.
 ///
-/// It cost more than it looks on the playback side. `AudioPlaybackEngine` installs its tap
-/// once for the engine's lifetime, and the only things that stop that engine are barge-in
-/// and an `AVAudioEngineConfigurationChange` (sleep/wake, output-device switch) — a normal
-/// drain does not. So after the first spoken reply it keeps running and keeps delivering
-/// *silent* buffers; taps are not skipped for silence. At a 44.1 kHz mixer with 2048-frame
-/// buffers that is ~21.5 callbacks/s indefinitely (the rate follows the output device's
-/// sample rate), ~0.5 ms of Goertzel each — about 1% of a core, forever, plus a main-queue
-/// hop per callback publishing all-zero bands nobody read.
+/// What that saved is small: ~0.5 ms per 2048-frame playback buffer and ~0.12 ms per 512-frame
+/// microphone buffer, while audio is rendered. Measured on hardware on 2026-09-06 (2.0.4 against
+/// 2.0.5): no drain at idle after a reply (0.08% against 0.03% of a core) and no measurable
+/// saving while one played. An earlier text here said "about 1% of a core, forever" after the
+/// first reply; that was wrong. With no player node playing, the engine does not pull and the
+/// tap does not fire, and since 2.1.2 the engine is stopped 2 s after the last reply anyway.
+/// The gate is kept because the work it removes is provably for nobody.
 ///
 /// **`TranscriptionOverlay` is the sole writer.** The gate encodes "does anyone need bands?"
-/// as "is the overlay visible on a band-drawing style", so deleting or replacing the overlay
+/// as "is the overlay on screen on a band-drawing style" (on screen, not merely switched on:
+/// with "Show only while active" it is on and out of sight at rest), so deleting or replacing the overlay
 /// silently disables every analyzer style with no compiler or test failure — relevant to
 /// `docs/superpowers/plans/2026-07-13-notch-status-indicator.md`, which retires
 /// `TranscriptionOverlay`. A *second* simultaneous consumer (a Settings live preview, a notch

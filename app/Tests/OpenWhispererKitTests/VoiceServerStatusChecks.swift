@@ -38,6 +38,11 @@ func voiceServerStatusFailures() -> [String] {
           VoiceServerStatus.error.line(port: 8000, reachable: nil, failure: inUse) == .init(inUse, .problem))
     check("another failure keeps the system's words",
           VoiceServerStatus.startFailure(port: 8000, inUse: false, reason: "No route").contains("No route"))
+    // A server that ran and then failed did start, so it must not say that it could not.
+    let died = VoiceServerStatus.runFailure(port: 8000, reason: "Network is down")
+    check("a server that failed while it ran says so (got \(died))",
+          died == "The voice server stopped by itself on port 8000 (Network is down).")
+    check("and the Server card shows it", VoiceServerStatus.error.line(port: 8000, reachable: true, failure: died) == .init(died, .problem))
     check("stopped", VoiceServerStatus.stopped.line(port: 8000, reachable: nil, failure: "") == .init("Stopped", .neutral))
 
     return failures

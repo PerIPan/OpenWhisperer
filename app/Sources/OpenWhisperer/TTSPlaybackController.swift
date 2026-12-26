@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import os
 import OpenWhispererKit
 
 /// Orchestrates in-process TTS playback: splits text into sentences, synthesizes each via
@@ -8,20 +9,28 @@ import OpenWhispererKit
 /// stood in for (owner, 3 Nov 2026), and the sentences after it still play. Owns the `tts_playing.lock` file and publishes the same
 /// "Speaking…" state in-process via `TTSPlaybackState` (overlay waveform + hands-free
 /// mic-muting subscribe to it). Barge-in cancels pending synthesis — freeing
-/// the ANE for STT — and stops audio instantly.
+/// the ANE for STT — and stops audio instantly; `stop(id:)` does that for one text only, and
+/// `pause()` stops only the sound, until it is known whether the user dictates.
 actor TTSPlaybackController {
     private let tts: TTSEngines
     private let engine = AudioPlaybackEngine()
     private var playTask: Task<Void, Never>?
 
-    private struct QueueItem {
-        let text: String
-        let voice: String
-        let parentGeneration: Int
+    /// The texts to speak, the one being spoken included.
+    private var queue = ReplyQueue() {
+        didSet {
+            let now = queue
+            mirror.withLock { $0 = now }
+        }
     }
+    /// `queue` for the HTTP server, which must not wait for this actor: it can be busy opening the
+    /// audio output. Written only by `queue`'s `didSet`, so the two cannot drift apart.
+    private nonisolated let mirror = OSAllocatedUnfairLock(initialState: ReplyQueue())
+    /// A text sounds, is being synthesized or waits (`GET /v1/state`).
+    nonisolated var isSpeaking: Bool { !mirror.withLock { $0.isIdle } }
+    /// A text more would not be spoken (`ReplyQueue.fullMessage`).
+    nonisolated var isFull: Bool { mirror.withLock { $0.isFull } }
 
-    private var playQueue: [QueueItem] = []
-    private var currentItem: QueueItem?
     private var drainWatchdog: Task<Void, Never>?
 
     /// Slack added to the scheduled audio's own duration before the drain watchdog gives up.
@@ -34,8 +43,8 @@ actor TTSPlaybackController {
     private var idleStop: Task<Void, Never>?
     private static let idleDelay: TimeInterval = 2
 
-    /// Goes on with the reply after the audio output changed. The new device may not be ready at
-    /// once (Bluetooth), so it is tried for 5 s.
+    /// Goes on with the reply after the audio output changed or a pause. The device may not be
+    /// ready at once (Bluetooth), so it is tried for 5 s.
     private var restart: Task<Void, Never>?
     private static let restartDelay: TimeInterval = 0.25
     private static let restartTries = 20
@@ -53,20 +62,18 @@ actor TTSPlaybackController {
     /// Longest single utterance accepted. The 1 MB request cap already lets one call queue
     /// hours of speech; spoken summaries are a paragraph at most.
     private static let maxTextLength = 8_000
-    /// Queue depth cap. A caller looping `/v1/audio/play` would otherwise grow this without
-    /// bound. Barge-in clears it, so this only bounds the damage between barge-ins.
-    private static let maxQueueDepth = 32
 
-    /// Speak `text`, queueing it for sequential playback.
-    func play(text: String, voice: String) {
-        guard !text.isEmpty, playQueue.count < Self.maxQueueDepth else { return }
+    /// Speak `text` after the texts already waiting. Returns the id `stop(id:)` takes, or nil when
+    /// the queue is full and it will not be spoken.
+    @discardableResult
+    func play(text: String, voice: String) -> String? {
         let clipped = text.count > Self.maxTextLength
             ? String(text.prefix(Self.maxTextLength)) : text
-        let item = QueueItem(text: clipped, voice: voice, parentGeneration: generation)
-        playQueue.append(item)
-        if currentItem == nil {
+        guard let id = queue.add(text: clipped, voice: voice) else { return nil }
+        if queue.current == nil {
             startNext()
         }
+        return id
     }
 
     /// Barge in and speak `text` — one actor hop, so it cannot interleave with another caller.
@@ -83,22 +90,20 @@ actor TTSPlaybackController {
     }
 
     private func startNext() {
-        guard !playQueue.isEmpty else {
+        guard let item = queue.next() else {
             removeLock()
             stopEngineWhenIdle()
             return
         }
-        let item = playQueue.removeFirst()
         startItem(item)
     }
 
-    private func startItem(_ item: QueueItem) {
-        guard item.parentGeneration == generation else { return }
+    private func startItem(_ item: ReplyQueue.Item) {
         activeItemGen += 1
         let itemGen = activeItemGen
-        let parentGen = item.parentGeneration
+        // Barge-in empties the queue, so what comes out of it always belongs to this generation.
+        let parentGen = generation
 
-        currentItem = item
         synthDone = false
 
         let sentences = SentenceSplitter.split(item.text)
@@ -118,8 +123,8 @@ actor TTSPlaybackController {
 
         playTask = Task {
             var scheduledFrames = 0
-            // Hold off playing if the user is currently speaking/recording.
-            while await self.isUserRecording() {
+            // Hold off playing if the user is currently speaking/recording, or may be about to.
+            while await self.mustWait() {
                 if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { return }
                 try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
             }
@@ -128,7 +133,7 @@ actor TTSPlaybackController {
             self.writeLock()
             // Runs while the first sentence is synthesized, so the device is open before its
             // first sound and nothing waits for it.
-            Task { if itemGen == self.activeItemGen, self.currentItem != nil { self.engine.wake() } }
+            Task { if itemGen == self.activeItemGen, self.queue.current != nil { self.engine.wake() } }
 
             var skipped = 0
             for sentence in sentences {
@@ -156,28 +161,81 @@ actor TTSPlaybackController {
     /// Stop playback and cancel pending synthesis immediately (barge-in / supersede).
     func bargeIn() {
         generation += 1
-        playQueue.removeAll()
-        currentItem = nil
+        queue.removeAll()
         playTask?.cancel()
         playTask = nil
-        stopNow()
+        stopEngine()
+        removeLock()
+    }
+
+    // MARK: - The trigger key (Hold-to-Talk)
+
+    /// The trigger key went down. The sound stops at once, but nothing is dropped, and synthesis
+    /// goes on: the press may be a shortcut (Ctrl+C with Ctrl as the key). `goOn()` or
+    /// `bargeInFromPause()` must follow, whatever happens in between.
+    func pause() {
+        queue.pause()
+        if queue.current != nil { interruptEngine() }
+    }
+
+    /// The press was a shortcut: the reply goes on from the start of the sentence that was cut, as
+    /// after an output change, and the texts behind it still wait.
+    func goOn() {
+        queue.goOn()
+        endInterruption()
+    }
+
+    /// The press was a dictation: barge in, as of the moment the key went down. A text that came
+    /// since is spoken once the recording has ended.
+    func bargeInFromPause() {
+        guard queue.dropPaused() else { return endInterruption() }
+        generation += 1
+        playTask?.cancel()
+        playTask = nil
+        stopEngine()
+        removeLock()
+        startNext()
+    }
+
+    /// Play on, if the engine is still interrupted: the paused text can be over by now, or stopped
+    /// by its id. An engine left interrupted would keep every later clip waiting.
+    private func endInterruption() {
+        guard engine.isInterrupted else { return }
+        guard queue.current != nil else { return engine.stop() }
+        restartEngine(isRetry: false)
+    }
+
+    /// Stop one text, whether it sounds, is being synthesized or waits; the others are still
+    /// spoken. False when it is over or was never here.
+    ///
+    /// Never through `bargeIn()`: a new `generation` throws the whole queue away. A new
+    /// `activeItemGen` is enough for what this text's synthesis and timers still report to count
+    /// for nothing, and the stopped engine has forgotten its clips.
+    func stop(id: String) -> Bool {
+        guard let place = queue.remove(id: id) else { return false }
+        guard place == .current else { return true }
+        activeItemGen += 1
+        playTask?.cancel()
+        playTask = nil
+        stopEngine()
+        startNext()
+        return true
     }
 
     /// Stop the engine and everything waiting on it.
-    private func stopNow() {
+    private func stopEngine() {
         drainWatchdog?.cancel()
         drainWatchdog = nil
         restart?.cancel()
         restart = nil
         engine.stop()
-        removeLock()
     }
 
     private func stopEngineWhenIdle() {
         idleStop?.cancel()
         idleStop = Task {
             try? await Task.sleep(nanoseconds: UInt64(Self.idleDelay * 1_000_000_000))
-            guard !Task.isCancelled, currentItem == nil, engine.isIdle else { return }
+            guard !Task.isCancelled, queue.current == nil, engine.isIdle else { return }
             restart?.cancel()
             engine.stop()
         }
@@ -189,7 +247,6 @@ actor TTSPlaybackController {
         guard parentGen == generation && itemGen == activeItemGen else { return }
         drainWatchdog?.cancel()
         drainWatchdog = nil
-        currentItem = nil
         startNext()
   }
 
@@ -241,11 +298,11 @@ actor TTSPlaybackController {
     /// There is no output to play on: drop this reply and the ones waiting, stop any further
     /// synthesis, and take "Speaking…" off the screen.
     private func giveUp() {
-        NSLog("TTSPlaybackController: no audio output; \(playQueue.count + 1) reply(ies) dropped")
+        NSLog("TTSPlaybackController: no audio output; \(queue.waiting.count + 1) reply(ies) dropped")
         playTask?.cancel()
-        playQueue.removeAll()
-        currentItem = nil
-        stopNow()
+        queue.removeAll()
+        stopEngine()
+        removeLock()
     }
 
     // MARK: - Output changes
@@ -255,20 +312,37 @@ actor TTSPlaybackController {
     /// goes on from the start of the sentence that was cut. One change can arrive as several
     /// notifications, and each starts the wait again.
     private func outputChanged() {
-        guard currentItem != nil else { return engine.stop() }
+        guard queue.current != nil else { return engine.stop() }
+        interruptEngine()
+        // The trigger key is down, and opening the microphone can change the output (AirPods).
+        // What the press was decides whether the reply goes on.
+        guard !queue.isPaused else { return }
+        guard !engine.isStuck else { return giveUp() }
+        NSLog("TTSPlaybackController: the audio output changed or is not ready; the reply goes on when it is")
+        restartEngine(isRetry: true)
+    }
+
+    /// Stop the sound and keep the clips for `restartEngine`.
+    private func interruptEngine() {
         engine.interrupt()
         drainWatchdog?.cancel()
         drainWatchdog = nil
         restart?.cancel()
         restart = nil
-        guard !engine.isStuck else { return giveUp() }
-        NSLog("TTSPlaybackController: the audio output changed or is not ready; the reply goes on when it is")
+    }
+
+    /// Start the interrupted engine again. `isRetry`: the output went away and gets a moment
+    /// first, and the try counts (`PlaybackLedger.isStuck`). After a pause it is tried at once.
+    private func restartEngine(isRetry: Bool) {
+        restart?.cancel()
         restart = Task {
-            for _ in 0..<Self.restartTries {
-                try? await Task.sleep(nanoseconds: UInt64(Self.restartDelay * 1_000_000_000))
+            for attempt in 0..<Self.restartTries {
+                if isRetry || attempt > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(Self.restartDelay * 1_000_000_000))
+                }
                 guard !Task.isCancelled else { return }
                 do {
-                    try engine.restart()
+                    try engine.restart(isRetry: isRetry)
                 } catch {
                     continue
                 }
@@ -302,6 +376,13 @@ actor TTSPlaybackController {
 
     private static func readVolume() -> Float {
         TTSVolume.parse(try? String(contentsOf: Paths.ttsVolume, encoding: .utf8))
+    }
+
+    /// A text whose turn has come waits while the trigger key is down and may be starting a
+    /// recording, and while one runs.
+    private func mustWait() async -> Bool {
+        if queue.isPaused { return true }
+        return await isUserRecording()
     }
 
     private func isUserRecording() async -> Bool {

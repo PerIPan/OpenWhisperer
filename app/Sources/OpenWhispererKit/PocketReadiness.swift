@@ -24,8 +24,8 @@ public enum PocketModelState: Sendable, Equatable {
     case failed(reason: String, retryAt: Date?)
     /// Three lines in a row failed to run; nothing is said in this model until then.
     case resting(until: Date)
-    /// Can never speak in this process: no bundled program (`swift run`), or the app bundle's code
-    /// seal doesn't hold.
+    /// Can't speak: no bundled program (`swift run`), or the app bundle's code seal doesn't hold,
+    /// which is checked again with a later reply.
     case unavailable(reason: String)
 
     public var isReady: Bool { self == .ready }
@@ -132,6 +132,9 @@ public enum PocketReadiness {
         return "Not spoken: Open Whisperer has no voice for this language; only \(list) are spoken. "
             + "Do not retry; reply in text only."
     }
+
+    /// What `speak` answers for a text that `PocketText.hasWords` refuses.
+    public static let noWordsMessage = "Not spoken: the text has no letter and no digit. Do not retry; reply in text only."
 
     // MARK: - A voice: its model and its own file
 

@@ -37,3 +37,18 @@ public struct SpeechRequest: Equatable, Sendable {
         voice = MCPServer.validVoiceID(json["voice"] as? String)
     }
 }
+
+/// The one text `/v1/audio/stop` is asked to stop.
+public struct StopRequest: Equatable, Sendable {
+    /// What `/v1/audio/play` answered (`ReplyQueue`).
+    public let id: String
+
+    /// Nil when the body is not a JSON object or holds no id. That is refused, never read as "stop
+    /// everything": it would silence another agent's words.
+    public init?(body: Data) {
+        guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let id = json["id"] as? String,
+              !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        self.id = id
+    }
+}

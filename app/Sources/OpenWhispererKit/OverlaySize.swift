@@ -1,12 +1,15 @@
 import Foundation
 
 /// Parse/clamp/format for the overlay's persisted window size pref
-/// (`overlay_size`, "220x84"). Same parse-with-default shape as `TTSVolume`
+/// (`overlay_size`, "180x64"). Same parse-with-default shape as `TTSVolume`
 /// and `OverlayStyle`: bad/missing input never breaks the overlay.
 public struct OverlaySize: Equatable {
     public static let minWidth: Double = 180, minHeight: Double = 64
     public static let maxWidth: Double = 1_600, maxHeight: Double = 1_000
-    public static let defaultSize = OverlaySize(width: 220, height: 84)
+    /// The smallest size is the default (owner, 26 Dec 2026: "by default should be minimal
+    /// size"): for a fresh install, and for every copy whose size was never changed by hand.
+    /// Through 2.1 it was 220x84.
+    public static let defaultSize = OverlaySize(width: minWidth, height: minHeight)
 
     public let width: Double
     public let height: Double

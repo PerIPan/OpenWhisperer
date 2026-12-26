@@ -8,6 +8,13 @@ enum OpenWhispererMain {
     static func main() {
         if CommandLine.arguments.contains("--serve-tts") {
             ServeTTSMode.run()
+        } else if let flag = CommandLine.arguments.firstIndex(of: "--render-overlay") {
+            // Pictures of the overlay, without a window on screen: see `OverlaySnapshotMode`.
+            guard CommandLine.arguments.count > flag + 1 else {
+                FileHandle.standardError.write(Data("usage: OpenWhisperer --render-overlay <folder>\n".utf8))
+                exit(2)
+            }
+            MainActor.assumeIsolated { OverlaySnapshotMode.run(folder: CommandLine.arguments[flag + 1]) }
         } else if CommandLine.arguments.contains("--diag-stt") {
             // Headless STT load probe — spins the main run loop (so MainActor work can
             // proceed, unlike a main-thread semaphore wait) and prints the exact
@@ -122,7 +129,10 @@ private struct MenuBarMenu: View {
                     }
                 }
                 Divider()
-                Button("Clear") { history.clear() }
+                Button("Clear") {
+                    history.clear()
+                    overlay.clearLines()   // the overlay shows the last of them
+                }
             }
             Divider()
             Text(TranscriptHistoryBuffer.footer)

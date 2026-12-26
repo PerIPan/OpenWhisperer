@@ -1,8 +1,8 @@
 import Foundation
 import OpenWhispererKit
 
-/// Checks for `LoopbackCaller` (no web page may use the local server) and `SpeechRequest` (nothing
-/// to say is refused before it reaches the voice).
+/// Checks for `LoopbackCaller` (no web page may use the local server), `SpeechRequest` (nothing
+/// to say is refused before it reaches the voice) and `StopRequest` (a stop always names a text).
 func loopbackRequestFailures() -> [String] {
     var failures: [String] = []
 
@@ -30,6 +30,17 @@ func loopbackRequestFailures() -> [String] {
     }
     if request(#"{"input":"Hi.","voice":"nobody"}"#)?.voice != nil {
         failures.append("SpeechRequest: an unknown voice should fall back to the one in Settings")
+    }
+
+    // Without an id nothing is stopped: it must never come to mean "everything".
+    func stop(_ body: String) -> StopRequest? { StopRequest(body: Data(body.utf8)) }
+    for nothing in ["", "{}", "[]", "not json", #""all""#, #"{"id":""}"#, #"{"id":" \n"}"#, #"{"id":null}"#, #"{"id":7}"#,
+                    #"{"id":true}"#, #"{"id":["a"]}"#, #"{"ID":"a"}"#, #"["id"]"#]
+    where stop(nothing) != nil {
+        failures.append("StopRequest: \(nothing.debugDescription) has no id and should be refused")
+    }
+    if stop(#"{"id":"0F1C-9","all":true}"#)?.id != "0F1C-9" {
+        failures.append("StopRequest: the id is not read as it was sent")
     }
     return failures
 }

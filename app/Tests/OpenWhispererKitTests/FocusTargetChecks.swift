@@ -27,6 +27,17 @@ func focusTargetFailures() -> [String] {
         failures.append("FocusTarget.roundTrip: tag+parse did not yield com.apple.Notes (tagged=\(tagged))")
     }
 
+    // Any app, named in the stored form: by its bundle id, else as macOS shows it, else not at all.
+    for (bundleID, name, expected) in [
+        ("com.mitchellh.ghostty", "Ghostty", "bundleid:com.mitchellh.ghostty"), ("com.apple.Notes", nil, "bundleid:com.apple.Notes"),
+        (nil, "My Tool", "My Tool"), ("", "My Tool", "My Tool"), (nil, nil, nil), ("", "", nil),
+    ] as [(String?, String?, String?)] {
+        let got = FocusTarget.naming(bundleID: bundleID, name: name)
+        if got != expected {
+            failures.append("FocusTarget.naming(\(String(describing: bundleID)), \(String(describing: name))) -> \(String(describing: got)); expected \(String(describing: expected))")
+        }
+    }
+
     // Custom…: a typed name is stored trimmed; without one there is nothing to store, so the
     // previous target must not stay behind (Settings would show Custom, dictation go there).
     for (typed, expected) in [("  Zed ", "Zed"), ("Zed", "Zed"), ("", nil), ("   ", nil), ("bundleid:com.apple.Notes", "bundleid:com.apple.Notes")] as [(String, String?)] {

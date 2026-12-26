@@ -87,6 +87,26 @@ func owThemeFailures() -> [String] {
                             + "\(String(format: "%.2f", ratio)):1, below the 4.5:1 needed for text")
                 }
             }
+
+            // The overlay's glass face (2.2.0): text and marks sit on plates of the page colour
+            // that let the backdrop through. Held over the two extremes a backdrop can be.
+            for (behind, backdrop) in [("black", UInt32(0x000000)), ("white", UInt32(0xFFFFFF))] {
+                let textPlate = mix(p.page, over: backdrop, OverlayFace.textPlateOpacity)
+                let casing = mix(p.page, over: backdrop, OverlayFace.casingOpacity)
+                let marks: [(String, UInt32, String, UInt32, Double)] = [
+                    ("ink", p.ink, "the overlay's text plate", textPlate, 4.5),
+                    ("accentDeep", p.accentDeep, "the wave's casing", casing, 3),
+                    ("inkSoft", p.inkSoft, "the wave's casing", casing, 3),
+                ]
+                for (mark, color, place, background, needed) in marks {
+                    let ratio = contrastRatio(color, background)
+                    if ratio < needed {
+                        failures.append(
+                            "OWTheme.\(theme.rawValue) [\(name)]: \(mark) on \(place) over \(behind) is "
+                                + "\(String(format: "%.2f", ratio)):1, below \(needed):1")
+                    }
+                }
+            }
         }
     }
 

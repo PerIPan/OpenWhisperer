@@ -159,6 +159,27 @@ func hotkeyStateMachineFailures() -> [String] {
     return failures
 }
 
+/// Checks for `HoldTiming`: what another key does to a hold-to-talk recording, by its age.
+func holdTimingFailures() -> [String] {
+    var failures: [String] = []
+    // Ctrl+C, also when the C comes slowly: the recording is discarded, without a word (#26).
+    for age in [0, 0.05, 0.4, 1, 2] where HoldTiming.otherKey(after: age) != .discard {
+        failures.append("HoldTiming: another key after \(age) s must discard the recording, as a shortcut")
+    }
+    // Through 2.1.2 a key brushed after 90 s deleted all of it.
+    for age in [2.01, 3, 90, 599] where HoldTiming.otherKey(after: age) != .finishUntyped {
+        failures.append("HoldTiming: another key after \(age) s must finish the recording, untyped")
+    }
+    if !(HoldTiming.shortcutWindow >= HotkeyStateMachine.mouseShortcutWindow && HoldTiming.shortcutWindow <= 3) {
+        failures.append("HoldTiming.shortcutWindow = \(HoldTiming.shortcutWindow): longer loses dictations, shorter keeps shortcuts")
+    }
+    // A tap of the trigger key is no dictation, so nobody is told that nothing was heard.
+    if HoldTiming.isMeantAsDictation(0.2) || !HoldTiming.isMeantAsDictation(0.6) {
+        failures.append("HoldTiming.isMeantAsDictation: a tap is not, a hold of more than half a second is")
+    }
+    return failures
+}
+
 /// Checks for `TranscriptionBudget` and `RecordingCap`.
 func transcriptionBudgetFailures() -> [String] {
     var failures: [String] = []

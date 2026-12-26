@@ -52,6 +52,9 @@ func pocketReadinessFailures() -> [String] {
             failures.append("PocketReadiness.notSpokenMessage(\(state)): should name the language, got \(message.debugDescription)")
         }
     }
+    if PocketReadiness.noWordsMessage != "Not spoken: the text has no letter and no digit. Do not retry; reply in text only." {
+        failures.append("PocketReadiness.noWordsMessage: got \(PocketReadiness.noWordsMessage.debugDescription)")
+    }
     let downloading = PocketReadiness.notSpokenMessage(for: german, state: .downloading(received: 120_400_000, total: 219_275_000), now: now)
     if downloading != "Not spoken: the German voice is still downloading (120 of 219 MB). Do not retry; reply in text only." {
         failures.append("PocketReadiness.notSpokenMessage(downloading): got \(downloading.debugDescription)")

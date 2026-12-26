@@ -43,5 +43,20 @@ func playbackLedgerFailures() -> [String] {
     _ = ledger.played(fifth[0].id)
     check(!ledger.isStuck, "a clip heard to its end clears it")
 
+    // Shortcuts pressed while a long sentence plays interrupt it each time: that says nothing about
+    // the output, and must not end the reply.
+    var paused = PlaybackLedger<String>()
+    let long = paused.add("long"), next = paused.add("next")
+    for _ in 0..<12 {
+        paused.interrupted()
+        check(paused.replay(isRetry: false).map(\.clip) == ["long", "next"], "after a pause the cut sentence and the rest are played again")
+    }
+    check(!paused.isStuck, "pauses are not counted")
+    check(!paused.played(long.id) && !paused.played(next.id), "completions from before a pause do not count")
+    for _ in 0..<5 { paused.interrupted(); _ = paused.replay() }
+    paused.interrupted()
+    _ = paused.replay(isRetry: false)
+    check(paused.isStuck, "a pause does not forgive an output that keeps failing")
+
     return failures
 }

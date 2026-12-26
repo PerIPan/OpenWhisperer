@@ -3,16 +3,22 @@ import Network
 import OpenWhispererKit
 
 /// Tiny embedded HTTP/1.1 server (Network.framework, zero deps) ported from the former Python
-/// TTS server for the bash hook. Loopback-only. Serves exactly what the hook + health
-/// checks need:
+/// TTS server for the bash hook. Loopback-only. Serves exactly what the hook, the health
+/// checks and other programs on this Mac need:
 ///   GET  /v1/models        -> 200 minimal models JSON
+///   GET  /v1/state         -> 200 what the app is doing now (`StateReport`)
 ///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 400 without text | 500 when Pocket can't say it
-///   POST /v1/audio/play    -> 202 Accepted; plays sentence-by-sentence via the in-app player
-///                             (200 {"status":"muted"|"not_spoken"} when nothing will play)
+///                             | 503 with too many waiting; one is made at a time
+///   POST /v1/audio/play    -> 202 {"status":"accepted","id":…}; plays sentence-by-sentence via the
+///                             in-app player (200 {"status":"muted"|"not_spoken"} when nothing will play)
+///   POST /v1/audio/stop    -> 200 {"status":"stopped"|"not_playing"}; stops the one text with that id
+///                             | 400 without an id
 ///   POST /mcp              -> MCP (Streamable HTTP) JSON-RPC; exposes the `speak` tool to agents
 ///
 /// One request per connection (`Connection: close`), which is all `curl` (the hook) needs.
-final class TTSHTTPServer {
+///
+/// Sendable by hand: what changes is used on `queue` only, and `listener` by who starts and stops it.
+final class TTSHTTPServer: @unchecked Sendable {
     private let port: NWEndpoint.Port
     private let tts: TTSEngines
     private let playback: TTSPlaybackController
@@ -31,7 +37,10 @@ final class TTSHTTPServer {
     /// on the first `.ready`, `.failure` on `.failed` before that. Callers must not treat a
     /// non-throwing return as a bound port — 2.0.8's first cut did, and would have re-pointed
     /// every agent at a port another process owned.
-    func start(bound: @escaping (Result<Void, Error>) -> Void) throws {
+    ///
+    /// `died` hears of a listener that fails after its `.ready`, on the same queue. It answers no
+    /// request any more and does not come back by itself.
+    func start(bound: @escaping (Result<Void, Error>) -> Void, died: @escaping (Error) -> Void) throws {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         params.requiredInterfaceType = .loopback  // localhost only
@@ -48,7 +57,7 @@ final class TTSHTTPServer {
                 // Surface a bind failure (e.g. port already in use) instead of silently
                 // appearing healthy while the endpoint is dead.
                 NSLog("TTSHTTPServer: listener failed on port \(boundPort): \(err)")
-                guard !reported else { return }
+                guard !reported else { return died(err) }
                 reported = true
                 bound(.failure(err))
             default:
@@ -76,7 +85,7 @@ final class TTSHTTPServer {
     /// which can download a stock voice first (up to 60 s) and is held to Pocket's own run
     /// limit. Through 2.1.0 this timer cut such a reply at 10 s, and curl got an empty reply.
     private static let requestTimeout: TimeInterval = 10
-    /// Upper bound on answering a parsed request (see `receive`).
+    /// Upper bound on answering a parsed request (see `receive`), a WAV's wait for its turn included.
     private static let answerTimeout: TimeInterval = 300
 
     private func accept(_ conn: NWConnection) {
@@ -166,18 +175,12 @@ final class TTSHTTPServer {
             let json = #"{"object":"list","data":[{"id":"kyutai/pocket-tts","object":"model"}]}"#
             respond(conn, "200 OK", Data(json.utf8), contentType: "application/json")
 
+        case ("GET", "/v1/state"):
+            respond(conn, "200 OK", state().json, contentType: "application/json")
+
         case ("POST", "/v1/audio/speech"):
             guard let request = SpeechRequest(body: req.body) else { return refuseWithoutText(conn) }
-            let voice = request.voice ?? Self.userVoice()
-            Task { [tts] in
-                do {
-                    let wav = try await tts.synthesize(request.input, voice: voice)
-                    self.respond(conn, "200 OK", wav, contentType: "audio/wav")
-                } catch {
-                    self.respond(conn, "500 Internal Server Error",
-                                 Data(#"{"error":"TTS generation failed"}"#.utf8), contentType: "application/json")
-                }
-            }
+            makeWav(of: request.input, voice: request.voice ?? Self.userVoice(), for: conn)
 
         case ("POST", "/v1/audio/play"):
             // Fire-and-forget: hand the text to the in-app player and return immediately. The
@@ -193,22 +196,39 @@ final class TTSHTTPServer {
             // as `speak` does, so Pi's tool tells the model instead of "Speaking.".
             if let message = tts.notSpokenReason(voice: voice, text: input) {
                 tts.fetchIfIdle(voice: voice, text: input)
-                let body = (try? JSONSerialization.data(withJSONObject: ["status": "not_spoken", "message": message]))
-                    ?? Data(#"{"status":"not_spoken"}"#.utf8)
-                respond(conn, "200 OK", body, contentType: "application/json")
+                respondNotSpoken(conn, message)
                 return
             }
-            Task { [playback] in await playback.play(text: input, voice: voice) }
-            respond(conn, "202 Accepted",
-                    Data(#"{"status":"accepted"}"#.utf8), contentType: "application/json")
+            // Answered once the text is in the queue, so an id always names a text that is there.
+            Task { [playback] in
+                guard let id = await playback.play(text: input, voice: voice) else {
+                    self.respondNotSpoken(conn, ReplyQueue.fullMessage)
+                    return
+                }
+                self.respond(conn, "202 Accepted", Data(#"{"status":"accepted","id":"\#(id)"}"#.utf8),
+                             contentType: "application/json")
+            }
+
+        case ("POST", "/v1/audio/stop"):
+            guard let request = StopRequest(body: req.body) else {
+                respond(conn, "400 Bad Request",
+                        Data(#"{"error":"send JSON with the \"id\" that /v1/audio/play answered"}"#.utf8),
+                        contentType: "application/json")
+                return
+            }
+            Task { [playback] in
+                let status = await playback.stop(id: request.id) ? "stopped" : "not_playing"
+                self.respond(conn, "200 OK", Data(#"{"status":"\#(status)"}"#.utf8), contentType: "application/json")
+            }
 
         case ("POST", "/mcp"):
             // Minimal MCP over Streamable HTTP. All JSON-RPC shaping is pure (OpenWhispererKit);
             // here we only map the outcome onto HTTP and perform the one side effect (playback).
             let muted = FileManager.default.fileExists(atPath: Paths.ttsMuted.path)
             let outcome = MCPServer().handle(req.body, isVoiceCached: VoiceCache.isCached, isMuted: muted,
-                                             notSpoken: { [tts] voice, text in
+                                             notSpoken: { [tts, playback] voice, text in
                                                  tts.notSpokenReason(voice: voice ?? Self.userVoice(), text: text)
+                                                     ?? (playback.isFull ? ReplyQueue.fullMessage : nil)
                                              })
             switch outcome {
             case .json(let data):
@@ -238,6 +258,83 @@ final class TTSHTTPServer {
                     Data(#"{"error":"not_found"}"#.utf8),
                     contentType: "application/json")
         }
+    }
+
+    /// Asked once a second for hours, so it only reads: three values behind locks and four small files.
+    /// It waits for neither the main thread nor the player.
+    private func state() -> StateReport {
+        func isPresent(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
+        return StateReport(
+            version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+            recording: DictationManager.isDictating,
+            speaking: playback.isSpeaking,
+            muted: isPresent(Paths.ttsMuted),
+            autoSubmit: isPresent(Paths.autoSubmitFlag),
+            handsFree: InteractionMode.load() == .handsFree,
+            storedFocus: try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8),
+            target: DictationManager.lastTarget)
+    }
+
+    // MARK: - WAVs (`/v1/audio/speech`)
+
+    /// The texts to make a WAV of. One run at a time: each takes about 500 MB, and 16 at once all
+    /// ran past their time limit, which pauses the voice for every agent (measured, 24 Dec 2026).
+    /// Replies are not held up by it: the player has its own queue. This, `wavClients` and `wavRun`
+    /// are used on `queue` only.
+    private var wavs = ReplyQueue()
+    /// Who waits for each text's WAV, by the text's id, until it is answered or has left.
+    private var wavClients: [String: NWConnection] = [:]
+    private var wavRun: Task<Void, Never>?
+
+    private func makeWav(of text: String, voice: String, for conn: NWConnection) {
+        guard let id = wavs.add(text: text, voice: voice) else {
+            let error = #"{"error":"\#(ReplyQueue.maxWaiting) texts are already waiting for their audio; try again when fewer are waiting"}"#
+            return respond(conn, "503 Service Unavailable", Data(error.utf8), contentType: "application/json")
+        }
+        wavClients[id] = conn
+        dropWavWhenGone(id, conn)
+        if wavs.current == nil { startNextWav() }
+    }
+
+    private func startNextWav() {
+        guard let item = wavs.next() else { return }
+        wavRun = Task { [tts, queue] in
+            let wav = try? await tts.synthesize(item.text, voice: item.voice)
+            queue.async { self.wavEnded(item.id, wav) }
+        }
+    }
+
+    private func wavEnded(_ id: String, _ wav: Data?) {
+        // A dropped one has already made room for the next.
+        guard wavs.current?.id == id, let conn = wavClients.removeValue(forKey: id) else { return }
+        if let wav {
+            respond(conn, "200 OK", wav, contentType: "audio/wav")
+        } else {
+            respond(conn, "500 Internal Server Error", Data(#"{"error":"TTS generation failed"}"#.utf8),
+                    contentType: "application/json")
+        }
+        startNextWav()
+    }
+
+    /// Nobody reads the WAV of a client that has left (Ctrl+C on `speak.sh`, or `answerTimeout`):
+    /// its text is taken out of the queue, and the speech program is stopped if it is at it. A
+    /// client that closes only its sending side looks the same and is dropped too; curl does not.
+    private func dropWavWhenGone(_ id: String, _ conn: NWConnection) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 10) { [weak self] _, _, isComplete, error in
+            guard let self, self.wavClients[id] != nil else { return }  // answered
+            guard isComplete || error != nil else { return self.dropWavWhenGone(id, conn) }
+            self.wavClients[id] = nil
+            conn.cancel()
+            guard self.wavs.remove(id: id) == .current else { return }
+            self.wavRun?.cancel()
+            self.startNextWav()
+        }
+    }
+
+    private func respondNotSpoken(_ conn: NWConnection, _ message: String) {
+        let body = (try? JSONSerialization.data(withJSONObject: ["status": "not_spoken", "message": message]))
+            ?? Data(#"{"status":"not_spoken"}"#.utf8)
+        respond(conn, "200 OK", body, contentType: "application/json")
     }
 
     private func refuseWithoutText(_ conn: NWConnection) {

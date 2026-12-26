@@ -40,6 +40,9 @@ func typedTextFailures() -> [String] {
         ("C1 \u{9B}2J", "C1 2J"),
         ("one\r\ntwo", "one\ntwo"),
         ("\u{00}\u{07}", ""),
+        // French spacing. A terminal takes the first for Option+Space, not for a space.
+        ("Pr\u{EA}t\u{A0}?\u{202F}Oui\u{202F}!", "Pr\u{EA}t ? Oui !"),
+        ("thin\u{2009}and ideographic\u{3000}stay", "thin\u{2009}and ideographic\u{3000}stay"),
     ] where TypedText.clean(text) != expected {
         failures.append("TypedText.clean(\(text.debugDescription)) -> \(TypedText.clean(text).debugDescription)")
     }

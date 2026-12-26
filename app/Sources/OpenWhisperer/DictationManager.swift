@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Combine
+import os
 import os.log
 import OpenWhispererKit
 
@@ -20,8 +21,8 @@ class DictationManager: ObservableObject {
 
     @Published var lastTranscription: String = ""
     @Published var error: String?
-    /// Why the last dictation was not typed, or typed but not sent (`DeliveryRefusal`,
-    /// Kit), for the overlay. Cleared after `DeliveryRefusal.overlaySeconds`, by the next
+    /// What went wrong with the last dictation: not transcribed, not typed, or typed but not sent
+    /// (`DeliveryRefusal`, Kit), for the overlay. Cleared after `DeliveryRefusal.overlaySeconds`, by the next
     /// delivery, and when the next recording starts, so the line never covers a live
     /// recording or stands in for Hands-Free's "Listening…" for long.
     @Published var deliveryRefusal: String?
@@ -51,7 +52,11 @@ class DictationManager: ObservableObject {
     /// True once the STT model is loaded and ready to transcribe.
     @Published var sttModelReady = false
     /// True when the speech-model load failed (offers a Retry in the UI).
-    @Published var sttFailed = false
+    @Published var sttFailed = false {
+        didSet { if !sttFailed { lostWithModel = false } }
+    }
+    /// A dictation waited for the speech model that failed to load, and is lost with it.
+    private var lostWithModel = false
     /// "Translate to English" — mirrors the `stt_translate` flag file. Published (rather than
     /// each surface holding its own `@State`) so the menubar toggle and Settings → Advanced
     /// cannot disagree about it. Set it through `setTranslate(_:)`, never directly: it selects
@@ -78,15 +83,29 @@ class DictationManager: ObservableObject {
     private var cliDictations: Set<String> = []
 
     private var isTyping = false {  // prevent concurrent typeText
-        didSet { if !isTyping { startHandsFree(waitingFor: .dictation) } }
+        didSet {
+            publishDictating()
+            if !isTyping { startHandsFree(waitingFor: .dictation) }
+        }
     }
 
     /// Minimum sample count to bother transcribing (~0.1s at 16kHz mono).
     private static let minSampleCount = 1600
-    /// Pending `RecordingCap` stop for the current hold/press recording.
+    /// Set from a press in Hold-to-Talk until it is known what the press was; the replies are
+    /// paused meanwhile. Fires when the hold has outlived a shortcut.
+    private var replyPause: DispatchWorkItem?
+    /// The last call made to the player (`tellPlayer`).
+    private var playerCall: Task<Void, Never>?
+    /// Pending word that this hold records nothing (`tellNotRecording`).
+    private var notRecording: DispatchWorkItem?
+    /// Pending `RecordingCap` stop for the current recording.
     private var recordingCap: DispatchWorkItem?
-    /// Set when the cap stopped the recording: the transcript is kept, never typed.
-    private var cappedRecording = false
+    /// Why the recording being finished is transcribed but never typed: it is kept in Recent
+    /// Dictations. Nil for a dictation the user ended.
+    private var untypedReason: DeliveryRefusal?
+    /// When the current recording started (uptime).
+    private var recordingStarted: TimeInterval = 0
+    private var recordingAge: TimeInterval { ProcessInfo.processInfo.systemUptime - recordingStarted }
     /// Set when the microphone went away during the recording: its end is missing.
     private var recordingCutShort = false
 
@@ -108,6 +127,7 @@ class DictationManager: ObservableObject {
     private var originPID: pid_t = 0
 
     private var recorderSink: AnyCancellable?
+    private var dictatingSink: AnyCancellable?
     private var refusalClearSink: AnyCancellable?
     private var engineErrorSink: AnyCancellable?
     private var recorderIdleSink: AnyCancellable?
@@ -144,7 +164,7 @@ class DictationManager: ObservableObject {
     /// What hands-free waits for while it is the mode but cannot listen yet: a dictation made
     /// before the switch, or a microphone that is allowed and connected.
     private enum HandsFreeWait { case dictation, microphone }
-    private var handsFreeWait: HandsFreeWait?
+    private var handsFreeWait: HandsFreeWait? { didSet { publishDictating() } }
     /// The microphone was replaced: the noise level is still the old one's.
     private var handsFreeNeedsCalibration = false
     /// Mirrors `TTSPlaybackState.shared.isPlaying` for barge-in / mic muting. Was a 0.5 s
@@ -165,6 +185,7 @@ class DictationManager: ObservableObject {
             .sink { [weak self] newState in
                 self?.recorderState = newState
             }
+        dictatingSink = recorder.$state.sink { [weak self] _ in self?.publishDictating() }
         // The refusal line clears when a recording starts. DispatchQueue.main, not RunLoop.main
         // (see the note below): refuse() runs on the main queue while a menu is tracking, and a
         // `.recording` held back until the menu closes would then clear a newer refusal.
@@ -266,6 +287,52 @@ class DictationManager: ObservableObject {
         }
     }
 
+    // MARK: - What `GET /v1/state` says of dictation
+
+    /// `dictationUnderWay`, for the HTTP server's queue. Stays false in `--serve-tts`, which has no
+    /// dictation.
+    private static let dictating = OSAllocatedUnfairLock(initialState: false)
+    static var isDictating: Bool { dictating.withLock { $0 } }
+
+    /// From the start of the recording until the text is typed or dropped. Read from what a
+    /// dictation runs on, never switched off by one of its many endings (typed, refused, nothing
+    /// heard, a shortcut, failed, timed out, the mode changed): each of them has to make the
+    /// recorder and `isTyping` ready for the next dictation, or there would be none.
+    private var dictationUnderWay: Bool {
+        if isTyping { return true }
+        switch recorder.state {
+        // Without a microphone hands-free drops what it had, and the recorder may keep its state.
+        case .recording, .uploading: return handsFreeWait != .microphone
+        case .idle, .listening: return false
+        }
+    }
+
+    /// The app the newest dictation is typed into (`FocusTarget.naming`), for the HTTP server's queue.
+    /// Nil until there was one.
+    private static let newestTarget = OSAllocatedUnfairLock<String?>(initialState: nil)
+    static var lastTarget: String? { newestTarget.withLock { $0 } }
+
+    /// Called just before the note in `voice_turns` is written, in the same step: a program that
+    /// sees the note asks where that dictation went, and must not read the one before it. With no
+    /// captured app (0) the keys go to the app in front.
+    private static func publishTarget(_ pid: pid_t) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let app = pid == 0 ? NSWorkspace.shared.frontmostApplication : NSRunningApplication(processIdentifier: pid)
+        let target = FocusTarget.naming(bundleID: app?.bundleIdentifier, name: app?.localizedName)
+        newestTarget.withLock { $0 = target }
+    }
+
+    /// Called whenever something `dictationUnderWay` reads changes; the only writer of `dictating`.
+    /// Read in the main queue's next turn: `$state` reports before the state is set, and between a
+    /// transcription and its typing the recorder is idle for a moment.
+    private func publishDictating() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let now = self.dictationUnderWay
+            Self.dictating.withLock { $0 = now }
+        }
+    }
+
     deinit {
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
@@ -327,7 +394,7 @@ class DictationManager: ObservableObject {
                 await MainActor.run {
                     guard generation == self.sttLoadGeneration else { return }  // superseded
                     self.sttFailed = true
-                    self.sttStatus = message
+                    self.sttStatus = self.failureStatus(message)
                     self.error = error.localizedDescription
                 }
             }
@@ -452,6 +519,18 @@ class DictationManager: ObservableObject {
         return waits ? kept + status : status
     }
 
+    /// The failed model's status, with a word about a dictation that is lost with it.
+    private func failureStatus(_ status: String) -> String {
+        lostWithModel ? DeliveryRefusal.withLostDictation(status) : status
+    }
+
+    /// The load failed under a dictation that waited for it. The model's status is what the
+    /// overlay shows first; it may be set before this or after.
+    private func dictationWentWithTheModel() {
+        lostWithModel = true
+        if sttFailed, let status = sttStatus { sttStatus = failureStatus(status) }
+    }
+
     /// Transcribe a finished recording; `finished` or `timedOut` is called on main, neither
     /// after a cancel. The watchdog starts once the speech model is loaded: a first download
     /// takes longer than any budget, and these samples are the only copy of what was said.
@@ -487,6 +566,8 @@ class DictationManager: ObservableObject {
                 // Dropped by a mode switch or the watchdog: it must not type into the wrong app.
                 if Task.isCancelled { return }
                 self.activeTranscribeTask = nil
+                // Armed once the model is ready: without one, the model never was.
+                if case .failure = result, self.uploadWatchdog == nil { self.dictationWentWithTheModel() }
                 self.uploadWatchdog?.cancel()
                 self.uploadWatchdog = nil
                 finished(result)
@@ -503,7 +584,7 @@ class DictationManager: ObservableObject {
             self.activeTranscribeTask = nil
             self.isTyping = false  // Clear isTyping so dictation isn't bricked (C-1)
             timedOut()
-            self.error = "Transcription timed out"
+            self.refuse(.transcriptionTimedOut)
         }
         uploadWatchdog = watchdog
         DispatchQueue.main.asyncAfter(deadline: .now() + budget, execute: watchdog)
@@ -545,7 +626,7 @@ class DictationManager: ObservableObject {
                 await MainActor.run {
                     guard generation == self.sttLoadGeneration else { return }  // superseded
                     self.sttFailed = true
-                    self.sttStatus = Self.sttFailureMessage(for: error)
+                    self.sttStatus = self.failureStatus(Self.sttFailureMessage(for: error))
                 }
             }
         }
@@ -620,15 +701,10 @@ class DictationManager: ObservableObject {
             }
             activateHandsFree()
         case .pressToTalk, .holdToTalk:
-            // Ensure recorder is idle if switching away from hands-free
-            if recorder.state == .listening || recorder.state == .recording || recorder.state == .uploading {
-                uploadWatchdog?.cancel()
-                uploadWatchdog = nil
-                // Drop any in-flight transcription so its result can't type into the wrong app (T1.2)
-                activeTranscribeTask?.cancel()
-                activeTranscribeTask = nil
-                recorder.stopEngine()
-            }
+            // Coming from hands-free, `deactivateHandsFree` has closed the microphone. Between
+            // these two a dictation under way goes on: the next release or tap ends its recording,
+            // and what waits for the speech model is typed as it would have been.
+            break
         }
     }
 
@@ -649,7 +725,7 @@ class DictationManager: ObservableObject {
 
         switch recorder.state {
         case .idle:
-            guard !isTyping else { return }
+            guard !isTyping else { return refuse(.lastNotFinished) }
             killTTS()
             playClick()
             prewarmSTTIfNeeded()
@@ -659,7 +735,9 @@ class DictationManager: ObservableObject {
         case .recording:
             playClick()
             finishAndTranscribe()
-        case .uploading, .listening:
+        case .uploading:
+            refuse(.lastNotFinished)
+        case .listening:
             break
         }
     }
@@ -670,8 +748,11 @@ class DictationManager: ObservableObject {
     func holdToTalkDown() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
-        guard recorder.state == .idle, !isTyping else { return }
-        killTTS()
+        guard recorder.state == .idle, !isTyping else {
+            if recorder.state != .recording { tellNotRecording(after: HoldTiming.dictationFrom) }
+            return
+        }
+        pauseReplies()
         playClick()
         prewarmSTTIfNeeded()
         captureTargetApp()
@@ -679,47 +760,85 @@ class DictationManager: ObservableObject {
         armRecordingCap()
     }
 
+    /// This hold started no recording, and none starts later in it: say so, unless the hold is over
+    /// before `delay` (a tap, a shortcut). No sound: a shortcut would make it too.
+    private func tellNotRecording(after delay: TimeInterval) {
+        notRecording?.cancel()
+        let tell = DispatchWorkItem { [weak self] in
+            guard let self, self.interactionMode == .holdToTalk else { return }
+            self.refuse(.lastNotFinished)
+        }
+        notRecording = tell
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: tell)
+    }
+
     /// Called when another key goes down during the hold, or the mouse is used right after the
-    /// press (Ctrl+C, Ctrl+click with Ctrl as the trigger): the press was a shortcut, so the
-    /// recording it started is discarded, not transcribed.
+    /// press. Early in the hold the press was a shortcut (Ctrl+C, Ctrl+click with Ctrl as the
+    /// trigger), and the recording it started is discarded. Later the user was dictating: the
+    /// recording ends here too, and what was said is kept but not typed (`HoldTiming`).
     func holdToTalkCancel() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
+        notRecording?.cancel()
+        endReplyPause(asDictation: false)
         guard recorder.state == .recording else { return }
-        recordingCap?.cancel()
-        recordingCap = nil
-        recorder.stopRecording()
-        _ = recorder.exportPCMFloat()   // drain, so the next recording starts empty
-        recorder.reset()
-        os_log(.default, log: dictLog, "Hold-to-talk: the press was a shortcut, recording discarded")
+        switch HoldTiming.otherKey(after: recordingAge) {
+        case .discard:
+            _ = recordingEnds()
+            recorder.stopRecording()
+            _ = recorder.exportPCMFloat()   // drain, so the next recording starts empty
+            recorder.reset()
+            os_log(.default, log: dictLog, "Hold-to-talk: the press was a shortcut, recording discarded")
+        case .finishUntyped:
+            os_log(.default, log: dictLog, "Hold-to-talk: another key after %.1f s: transcript kept, not typed", recordingAge)
+            untypedReason = .otherKeyPressed
+            playClick()
+            finishAndTranscribe()
+        }
     }
 
-    /// Stop a hold/press recording that reaches `RecordingCap` — a forgotten press-to-talk, or
-    /// a release nothing saw. It is transcribed and kept in the menubar's Recent Dictations,
+    /// Stop a recording that reaches `RecordingCap`: a forgotten press-to-talk, a release nothing
+    /// saw, or hands-free in a room that became too loud for a silence. It is transcribed and kept in the menubar's Recent Dictations,
     /// but **never typed**: by definition nobody is watching, `targetPID` may by now be whatever
     /// app the trigger key was last pressed in (every press re-captures it), and Auto-Submit
     /// would press Enter after ten minutes of room audio. Review caught the first cut doing
     /// exactly that.
     private func armRecordingCap() {
         recordingCap?.cancel()
-        cappedRecording = false
+        untypedReason = nil
         recordingCutShort = false
         recordingTarget = targetPID
+        recordingStarted = ProcessInfo.processInfo.systemUptime
         let cap = DispatchWorkItem { [weak self] in
-            guard let self, self.recorder.state == .recording, self.interactionMode != .handsFree else { return }
+            guard let self, self.recorder.state == .recording else { return }
             os_log(.default, log: dictLog, "Recording reached the %.0fs cap: stopping; transcript kept, not typed", RecordingCap.seconds)
-            self.cappedRecording = true
+            self.untypedReason = .recordingTooLong
             self.playClick()
-            self.finishAndTranscribe()
+            if self.interactionMode == .handsFree {
+                self.bargedIn = false
+                self.handsFreeFlushAndTranscribe()
+            } else {
+                self.finishAndTranscribe()
+            }
         }
         recordingCap = cap
         DispatchQueue.main.asyncAfter(deadline: .now() + RecordingCap.seconds, execute: cap)
+    }
+
+    /// The recording ends now, its cap with it. Why its text must not be typed, or nil.
+    private func recordingEnds() -> DeliveryRefusal? {
+        recordingCap?.cancel()
+        recordingCap = nil
+        defer { untypedReason = nil }
+        return untypedReason
     }
 
     /// Called on hotkey release for hold-to-talk mode.
     func holdToTalkUp() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
+        notRecording?.cancel()
+        endReplyPause(asDictation: true)
         guard recorder.state == .recording else { return }
         playClick()
         finishAndTranscribe()
@@ -782,7 +901,9 @@ class DictationManager: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         uploadWatchdog?.cancel()
         uploadWatchdog = nil
-        // Drop any in-flight transcription so its result can't type into the wrong app (T1.2)
+        // Drop any in-flight transcription so its result can't type into the wrong app (T1.2),
+        // and say so: its words are gone.
+        if activeTranscribeTask != nil { refuse(.handsFreeLeft) }
         activeTranscribeTask?.cancel()
         activeTranscribeTask = nil
         recorder.silenceDetectionEnabled = false
@@ -931,8 +1052,11 @@ class DictationManager: ObservableObject {
         prewarmSTTIfNeeded()
         captureTargetApp()
         recordingTarget = targetPID
-        recordingCutShort = false
-        if !recorder.startBuffering() { waitForMicrophone() }
+        guard recorder.startBuffering() else {
+            waitForMicrophone()
+            return
+        }
+        armRecordingCap()
     }
 
     /// 3s silence detected — flush buffer and transcribe.
@@ -948,6 +1072,7 @@ class DictationManager: ObservableObject {
 
     /// Flush current audio buffer and transcribe (hands-free — engine stays running).
     private func handsFreeFlushAndTranscribe() {
+        let untyped = recordingEnds()
         let pid = recordingTarget
 
         guard let samples = recorder.flushAndContinueFloat() else {
@@ -968,22 +1093,22 @@ class DictationManager: ObservableObject {
             self?.bargedIn = false
             self?.resumeHandsFreeListening()
         }, finished: { [weak self] result in
-            self?.handleHandsFreeResult(result, pid: pid)
+            self?.handleHandsFreeResult(result, pid: pid, untyped: untyped)
         })
     }
 
     /// Main-thread completion for a hands-free transcription. Strips the trailing submit
     /// phrase (as the server used to), types the text, and presses Enter (hands-free
-    /// auto-submits) unless `heldEnter` says why not. Resumes listening only if still
-    /// hands-free (T1.4).
-    private func handleHandsFreeResult(_ result: Result<Transcript, Error>, pid: pid_t) {
+    /// auto-submits) unless `heldEnter` says why not. `untyped`: keep the text and say why,
+    /// instead. Resumes listening only if still hands-free (T1.4).
+    private func handleHandsFreeResult(_ result: Result<Transcript, Error>, pid: pid_t, untyped: DeliveryRefusal?) {
         switch result {
         case .success(let transcript):
             let held = heldEnter(transcript)
             let trimmed = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let text = held == .endMissing ? trimmed : SubmitTrigger.process(trimmed).cleaned
-            if transcript.missing == .middle {
-                keepUntyped(trimmed)
+            if let reason = untyped ?? (transcript.missing == .middle ? .partMissing : nil) {
+                if !trimmed.isEmpty || transcript.missing != .nothing { keepUntyped(trimmed, reason) }
             } else if !text.isEmpty {
                 os_log(.default, log: dictLog, "HF transcribed %d chars", text.count)
                 lastTranscription = text
@@ -992,14 +1117,13 @@ class DictationManager: ObservableObject {
                 insertText(text, intoPID: pid, forceSubmit: true, holdEnter: held != nil) { [weak self] in
                     guard let self else { return }
                     self.isTyping = false
-                    if let held, self.deliveryRefusal == nil { self.refuse(held) }
+                    if let held, !self.showsDeliveryRefusal { self.refuse(held) }
                     self.resumeHandsFreeListening()
                 }
                 return
             }
         case .failure(let err):
-            os_log(.default, log: dictLog, "HF transcription failed: %{public}@", err.localizedDescription)
-            error = err.localizedDescription
+            transcriptionFailed(err)
         }
 
         // Empty result, a part missing or failure — resume listening only if still hands-free (T1.4)
@@ -1015,11 +1139,25 @@ class DictationManager: ObservableObject {
         return modelWasSlow ? .modelWasSlow : nil
     }
 
-    /// A text with a hole in it is kept, never typed.
-    private func keepUntyped(_ text: String) {
-        os_log(.default, log: dictLog, "A part of the dictation failed: %d chars kept, not typed", text.count)
+    /// The recording held no speech. Not worth a word when another key ended it: that was a
+    /// shortcut, pressed slowly.
+    private func nothingHeard(_ untyped: DeliveryRefusal?) {
+        if untyped != .otherKeyPressed { refuse(.nothingHeard) }
+    }
+
+    /// Keep a text that must not be typed in Recent Dictations, and say why.
+    private func keepUntyped(_ text: String, _ reason: DeliveryRefusal) {
+        os_log(.default, log: dictLog, "%d chars kept, not typed: %{public}@", text.count, reason.message)
         if !text.isEmpty { lastTranscription = text }
-        refuse(.partMissing, kept: !text.isEmpty)
+        refuse(reason, kept: !text.isEmpty)
+    }
+
+    /// Nothing came back, and the samples were the only copy of what was said. Settings and
+    /// Diagnostics get the cause as well.
+    private func transcriptionFailed(_ cause: Error) {
+        os_log(.default, log: dictLog, "Transcription failed: %{public}@", cause.localizedDescription)
+        refuse(.notTranscribed)
+        error = "\(DeliveryRefusal.notTranscribed.message) (\(cause.localizedDescription))"
     }
 
     // MARK: - Barge-in
@@ -1079,29 +1217,27 @@ class DictationManager: ObservableObject {
     // MARK: - Press-to-Talk Finish Recording & Transcribe
 
     private func finishAndTranscribe() {
-        recordingCap?.cancel()
-        recordingCap = nil
-        let capped = cappedRecording
-        cappedRecording = false
+        let untyped = recordingEnds()
+        let age = recordingAge
         recorder.stopRecording()  // → .uploading; engine stopped, buffers complete
 
         let pid = targetPID  // capture on main thread right now
 
-        guard let samples = recorder.exportPCMFloat() else {
+        // Less than about 0.1 s of sound: a tap of the key, or a microphone that delivers nothing.
+        guard let samples = recorder.exportPCMFloat(), samples.count >= Self.minSampleCount else {
             recorder.reset()
-            return
-        }
-
-        // Skip very short recordings (~0.1s at 16kHz)
-        if samples.count < Self.minSampleCount {
-            recorder.reset()
+            if HoldTiming.isMeantAsDictation(age) {
+                os_log(.default, log: dictLog, "PTT: next to no sound recorded in %.1f s", age)
+                nothingHeard(untyped)
+            }
             return
         }
 
         guard SpeechGate.hasSpeech(samples) else {
             os_log(.default, log: dictLog, "PTT: no speech in %d samples", samples.count)
             recorder.reset()
-            refuse(.nothingHeard)
+            // A tap of the key is not a dictation: nobody waits for a word about it.
+            if HoldTiming.isMeantAsDictation(age) { nothingHeard(untyped) }
             return
         }
 
@@ -1110,36 +1246,29 @@ class DictationManager: ObservableObject {
         startTranscription(samples, timedOut: { [weak self] in
             self?.recorder.reset()
         }, finished: { [weak self] result in
-            self?.handlePushToTalkResult(result, pid: pid, typeIt: !capped)
+            self?.handlePushToTalkResult(result, pid: pid, untyped: untyped)
         })
     }
 
     /// Main-thread completion for a push-to-talk transcription. When the auto-submit
     /// flag is set, strip the trailing trigger phrase (as the server used to) and let
     /// `insertText` press Enter — it already does so whenever the flag exists, so there
-    /// is exactly one Enter and no double-submit.
-    private func handlePushToTalkResult(_ result: Result<Transcript, Error>, pid: pid_t, typeIt: Bool = true) {
+    /// is exactly one Enter and no double-submit. `untyped`: keep the text and say why, instead.
+    private func handlePushToTalkResult(_ result: Result<Transcript, Error>, pid: pid_t, untyped: DeliveryRefusal?) {
         recorder.reset()
 
         switch result {
         case .success(let transcript):
             let trimmed = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty || transcript.missing != .nothing else {
-                refuse(.nothingHeard)
+                nothingHeard(untyped)
                 return
             }
             let autoSubmit = FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)
             let held = transcript.missing == .end || recordingCutShort || autoSubmit ? heldEnter(transcript) : nil
             let finalText = autoSubmit && held != .endMissing ? SubmitTrigger.process(trimmed).cleaned : trimmed
-            guard typeIt else {
-                // Capped recording: keep it where the user can find it, type nowhere.
-                os_log(.default, log: dictLog, "Transcribed %d chars from a capped recording; kept in history, not typed", finalText.count)
-                lastTranscription = finalText
-                error = "Recording stopped after \(Int(RecordingCap.seconds / 60)) minutes: not typed. \(DeliveryRefusal.whereKept)"
-                return
-            }
-            guard transcript.missing != .middle else {
-                keepUntyped(finalText)
+            if let reason = untyped ?? (transcript.missing == .middle ? .partMissing : nil) {
+                keepUntyped(finalText, reason)
                 return
             }
             os_log(.default, log: dictLog, "Transcribed %d chars, inserting into PID %d", finalText.count, pid)
@@ -1149,11 +1278,10 @@ class DictationManager: ObservableObject {
             insertText(finalText, intoPID: pid, holdEnter: held != nil) { [weak self] in
                 guard let self else { return }
                 self.isTyping = false
-                if let held, self.deliveryRefusal == nil { self.refuse(held) }
+                if let held, !self.showsDeliveryRefusal { self.refuse(held) }
             }
         case .failure(let err):
-            os_log(.default, log: dictLog, "Transcription failed: %{public}@", err.localizedDescription)
-            error = err.localizedDescription
+            transcriptionFailed(err)
         }
     }
 
@@ -1221,11 +1349,48 @@ class DictationManager: ObservableObject {
     /// for STT). The controller removes `tts_playing.lock` and clears `TTSPlaybackState`; we do
     /// both directly too, so the UI reacts immediately even if the controller is unset.
     func killTTS() {
-        let controller = ttsController
-        Task { await controller?.bargeIn() }
+        tellPlayer { await $0.bargeIn() }
         try? FileManager.default.removeItem(
             at: Paths.appSupport.appendingPathComponent("tts_playing.lock"))
         TTSPlaybackState.shared.set(false)
+    }
+
+    /// The trigger key went down in Hold-to-Talk. The recording starts with the press, so the reply
+    /// must be silent at once; but the press can be a shortcut (Ctrl+C with Ctrl as the key), and
+    /// through 2.1.2 each of those ended the reply and every one that waited. So the reply is only
+    /// interrupted until another key, the release or the length of the hold says what it was.
+    private func pauseReplies() {
+        endReplyPause(asDictation: true)
+        tellPlayer { await $0.pause() }
+        // Not left to the release alone: it can go unseen, and the mode can change during the hold.
+        let decided = DispatchWorkItem { [weak self] in self?.endReplyPause(asDictation: true) }
+        replyPause = decided
+        DispatchQueue.main.asyncAfter(deadline: .now() + HoldTiming.shortcutWindow, execute: decided)
+    }
+
+    /// It is known what the press was. Does nothing when no reply was paused, or it was said before.
+    private func endReplyPause(asDictation: Bool) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard let decided = replyPause else { return }
+        decided.cancel()
+        replyPause = nil
+        if asDictation {
+            tellPlayer { await $0.bargeInFromPause() }
+        } else {
+            tellPlayer { await $0.goOn() }
+        }
+    }
+
+    /// Calls to the player run one after the other, in the order they are made here. Tasks of their
+    /// own could overtake each other, and a pause that came after its end would never be over.
+    private func tellPlayer(_ call: @escaping @Sendable (TTSPlaybackController) async -> Void) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard let controller = ttsController else { return }
+        let before = playerCall
+        playerCall = Task {
+            await before?.value
+            await call(controller)
+        }
     }
 
     // MARK: - Insert Text (main thread orchestrator)
@@ -1258,7 +1423,7 @@ class DictationManager: ObservableObject {
             return
         }
         let targetName = NSRunningApplication(processIdentifier: targetPID)?.localizedName ?? "The app"
-        clearDeliveryRefusal()
+        if showsDeliveryRefusal { clearDeliveryRefusal() }
 
         // A bare trigger word ("send" with Auto-Submit) leaves an empty text: nothing to type
         // and no voice_turn, only the Enter (`DictationDelivery`, Kit). Through 2.1.0 the
@@ -1270,6 +1435,7 @@ class DictationManager: ObservableObject {
                 && (forceSubmit || FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)))
 
         if delivery.writesVoiceTurn {
+            Self.publishTarget(targetPID)
             // Record the dictation so the UserPromptSubmit hook can recognise its prompt as
             // a voice turn (content-correlation). Written BEFORE the auto-submit Enter so
             // the signal exists when the hook fires.
@@ -1408,7 +1574,7 @@ class DictationManager: ObservableObject {
 
     // MARK: - Delivery refusals
 
-    /// Show why a dictation was not typed (or not sent): the overlay's status line for
+    /// Show why a dictation was not transcribed, typed or sent: the overlay's status line for
     /// `DeliveryRefusal.overlaySeconds`, and `error` (Settings → Dictation, Diagnostics).
     /// `kept`: whether its text is in Recent Dictations.
     private func refuse(_ refusal: DeliveryRefusal, kept: Bool = true) {
@@ -1427,6 +1593,12 @@ class DictationManager: ObservableObject {
         }
         deliveryRefusalClear = clear
         DispatchQueue.main.asyncAfter(deadline: .now() + DeliveryRefusal.overlaySeconds, execute: clear)
+    }
+
+    /// The line now shown is about a delivery, not about a press that came too early: that one
+    /// stays while the dictation before it is typed, and hides nothing wrong with it.
+    private var showsDeliveryRefusal: Bool {
+        deliveryRefusal != nil && deliveryRefusal != DeliveryRefusal.lastNotFinished.message
     }
 
     private func clearDeliveryRefusal() {
