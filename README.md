@@ -503,7 +503,7 @@ cd app
 
 ### Pictures of the overlay
 
-`OpenWhisperer --render-overlay <folder>` draws the overlay in 23 states into PNG files, each over a white, a black and a coloured page, and exits. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
+`OpenWhisperer --render-overlay <folder>` draws the overlay in 25 states into PNG files, each over a white, a black and a coloured page, and exits. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
 
 ### For other programs on the same Mac
 

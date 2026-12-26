@@ -789,7 +789,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         glassView = nil
         hasSystemGlass = false
 
-        if shown == .glass, #available(macOS 26.0, *) {
+        // A picture can ask for the face of macOS 14 and 15, so that it is built on a newer Mac.
+        if shown == .glass, staging?.beforeSystemGlass != true, #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.style = .regular   // not .clear: without frost, text behind competes with ours
             glass.cornerRadius = OverlayMetrics.faceRadius
@@ -1115,6 +1116,8 @@ extension TranscriptionOverlay {
         var reducesTransparency = false
         var increasesContrast = false
         var hovered = false
+        /// The glass face as macOS 14 and 15 get it: a blur and an edge, no system glass.
+        var beforeSystemGlass = false
     }
 
     fileprivate struct Staging {
@@ -1122,6 +1125,7 @@ extension TranscriptionOverlay {
         let reducesTransparency: Bool
         let increasesContrast: Bool
         let screen: NSRect
+        let beforeSystemGlass: Bool
     }
 
     /// A staged window's SwiftUI content, and what stands in a picture for the face behind it,
@@ -1155,7 +1159,8 @@ extension TranscriptionOverlay {
         staging = Staging(size: OverlaySize(width: scene.width, height: scene.height),
                           reducesTransparency: scene.reducesTransparency,
                           increasesContrast: scene.increasesContrast,
-                          screen: NSRect(origin: .zero, size: screen))
+                          screen: NSRect(origin: .zero, size: screen),
+                          beforeSystemGlass: scene.beforeSystemGlass)
         analyzerStyle = scene.style
         face = scene.face
         interactionMode = scene.mode

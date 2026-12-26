@@ -121,6 +121,10 @@ enum OverlaySnapshotMode {
             Scene(name: "22-curtain-problem", style: .curtain, width: 220, height: 84,
                   message: "Speech model failed to load.", messageIsError: true),
             Scene(name: "23-led-bars-themed", face: .themed, style: .ledBars, width: 220, height: 84, recorder: .recording),
+            Scene(name: "24-glass-before-macos-26", recorder: .recording, texts: [medium], pinned: 1,
+                  levels: speech, beforeSystemGlass: true),
+            Scene(name: "25-led-bars-before-macos-26", style: .ledBars, width: 220, height: 84,
+                  recorder: .recording, beforeSystemGlass: true),
         ]
     }
 
