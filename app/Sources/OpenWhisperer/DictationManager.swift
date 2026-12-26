@@ -91,7 +91,7 @@ class DictationManager: ObservableObject {
 
     /// Minimum sample count to bother transcribing (~0.1s at 16kHz mono).
     private static let minSampleCount = 1600
-    /// Pending `RecordingCap` stop for the current hold/press recording.
+    /// Pending `RecordingCap` stop for the current recording.
     private var recordingCap: DispatchWorkItem?
     /// Why the recording being finished is transcribed but never typed: it is kept in Recent
     /// Dictations. Nil for a dictation the user ended.
@@ -758,8 +758,7 @@ class DictationManager: ObservableObject {
         guard recorder.state == .recording else { return }
         switch HoldTiming.otherKey(after: recordingAge) {
         case .discard:
-            recordingCap?.cancel()
-            recordingCap = nil
+            _ = recordingEnds()
             recorder.stopRecording()
             _ = recorder.exportPCMFloat()   // drain, so the next recording starts empty
             recorder.reset()
@@ -772,8 +771,8 @@ class DictationManager: ObservableObject {
         }
     }
 
-    /// Stop a hold/press recording that reaches `RecordingCap` — a forgotten press-to-talk, or
-    /// a release nothing saw. It is transcribed and kept in the menubar's Recent Dictations,
+    /// Stop a recording that reaches `RecordingCap`: a forgotten press-to-talk, a release nothing
+    /// saw, or hands-free in a room that became too loud for a silence. It is transcribed and kept in the menubar's Recent Dictations,
     /// but **never typed**: by definition nobody is watching, `targetPID` may by now be whatever
     /// app the trigger key was last pressed in (every press re-captures it), and Auto-Submit
     /// would press Enter after ten minutes of room audio. Review caught the first cut doing
@@ -785,14 +784,27 @@ class DictationManager: ObservableObject {
         recordingTarget = targetPID
         recordingStarted = ProcessInfo.processInfo.systemUptime
         let cap = DispatchWorkItem { [weak self] in
-            guard let self, self.recorder.state == .recording, self.interactionMode != .handsFree else { return }
+            guard let self, self.recorder.state == .recording else { return }
             os_log(.default, log: dictLog, "Recording reached the %.0fs cap: stopping; transcript kept, not typed", RecordingCap.seconds)
             self.untypedReason = .recordingTooLong
             self.playClick()
-            self.finishAndTranscribe()
+            if self.interactionMode == .handsFree {
+                self.bargedIn = false
+                self.handsFreeFlushAndTranscribe()
+            } else {
+                self.finishAndTranscribe()
+            }
         }
         recordingCap = cap
         DispatchQueue.main.asyncAfter(deadline: .now() + RecordingCap.seconds, execute: cap)
+    }
+
+    /// The recording ends now, its cap with it. Why its text must not be typed, or nil.
+    private func recordingEnds() -> DeliveryRefusal? {
+        recordingCap?.cancel()
+        recordingCap = nil
+        defer { untypedReason = nil }
+        return untypedReason
     }
 
     /// Called on hotkey release for hold-to-talk mode.
@@ -1010,8 +1022,11 @@ class DictationManager: ObservableObject {
         prewarmSTTIfNeeded()
         captureTargetApp()
         recordingTarget = targetPID
-        recordingCutShort = false
-        if !recorder.startBuffering() { waitForMicrophone() }
+        guard recorder.startBuffering() else {
+            waitForMicrophone()
+            return
+        }
+        armRecordingCap()
     }
 
     /// 3s silence detected — flush buffer and transcribe.
@@ -1027,6 +1042,7 @@ class DictationManager: ObservableObject {
 
     /// Flush current audio buffer and transcribe (hands-free — engine stays running).
     private func handsFreeFlushAndTranscribe() {
+        let untyped = recordingEnds()
         let pid = recordingTarget
 
         guard let samples = recorder.flushAndContinueFloat() else {
@@ -1047,22 +1063,22 @@ class DictationManager: ObservableObject {
             self?.bargedIn = false
             self?.resumeHandsFreeListening()
         }, finished: { [weak self] result in
-            self?.handleHandsFreeResult(result, pid: pid)
+            self?.handleHandsFreeResult(result, pid: pid, untyped: untyped)
         })
     }
 
     /// Main-thread completion for a hands-free transcription. Strips the trailing submit
     /// phrase (as the server used to), types the text, and presses Enter (hands-free
-    /// auto-submits) unless `heldEnter` says why not. Resumes listening only if still
-    /// hands-free (T1.4).
-    private func handleHandsFreeResult(_ result: Result<Transcript, Error>, pid: pid_t) {
+    /// auto-submits) unless `heldEnter` says why not. `untyped`: keep the text and say why,
+    /// instead. Resumes listening only if still hands-free (T1.4).
+    private func handleHandsFreeResult(_ result: Result<Transcript, Error>, pid: pid_t, untyped: DeliveryRefusal?) {
         switch result {
         case .success(let transcript):
             let held = heldEnter(transcript)
             let trimmed = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let text = held == .endMissing ? trimmed : SubmitTrigger.process(trimmed).cleaned
-            if transcript.missing == .middle {
-                keepUntyped(trimmed, .partMissing)
+            if let reason = untyped ?? (transcript.missing == .middle ? .partMissing : nil) {
+                if !trimmed.isEmpty || transcript.missing != .nothing { keepUntyped(trimmed, reason) }
             } else if !text.isEmpty {
                 os_log(.default, log: dictLog, "HF transcribed %d chars", text.count)
                 lastTranscription = text
@@ -1171,10 +1187,7 @@ class DictationManager: ObservableObject {
     // MARK: - Press-to-Talk Finish Recording & Transcribe
 
     private func finishAndTranscribe() {
-        recordingCap?.cancel()
-        recordingCap = nil
-        let untyped = untypedReason
-        untypedReason = nil
+        let untyped = recordingEnds()
         let age = recordingAge
         recorder.stopRecording()  // → .uploading; engine stopped, buffers complete
 

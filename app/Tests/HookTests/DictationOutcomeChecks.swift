@@ -44,16 +44,37 @@ func dictationOutcomeFailures() -> [String] {
                       options: .regularExpression) == nil {
         failures.append("holdToTalkCancel() must let HoldTiming.otherKey(after: recordingAge) decide, and drain and reset the recorder on .discard")
     }
-    let finish = body("finishAndTranscribe")
-    if finish.range(of: #"let untyped = untypedReason\s+untypedReason = nil"#, options: .regularExpression) == nil
-        || !finish.contains("untyped: untyped)") {
-        failures.append("finishAndTranscribe() must hand untypedReason on to the result, once")
+    let ending = body("recordingEnds")
+    if !ending.contains("recordingCap?.cancel()") || !ending.contains("defer { untypedReason = nil }") || !ending.contains("return untypedReason") {
+        failures.append("recordingEnds() must cancel the cap and give untypedReason once")
     }
-    let result = body("handlePushToTalkResult")
-    if let keep = result.range(of: "keepUntyped("), let insert = result.range(of: "insertText(") {
-        if keep.lowerBound > insert.lowerBound || !result.contains("if let reason = untyped ??") {
-            failures.append("handlePushToTalkResult() must keep an untyped text before it could be typed")
+    for finish in ["finishAndTranscribe", "handsFreeFlushAndTranscribe"] {
+        let finishing = body(finish)
+        if !finishing.contains("let untyped = recordingEnds()") || !finishing.contains("untyped: untyped)") {
+            failures.append("\(finish)() must end the recording with recordingEnds() and hand its reason on to the result")
         }
+    }
+    for handler in ["handlePushToTalkResult", "handleHandsFreeResult"] {
+        let result = body(handler)
+        guard let keep = result.range(of: "keepUntyped("), let insert = result.range(of: "insertText("),
+              keep.lowerBound < insert.lowerBound, result.contains("untyped ??") else {
+            failures.append("\(handler)() must keep an untyped text before it could be typed")
+            continue
+        }
+    }
+
+    // MARK: The cap, in every mode
+
+    // Hands-Free ends a recording after a silence, which never comes once the room is louder than
+    // it was when the noise was measured (a TV, a call): it recorded without end, then typed it
+    // all and pressed Return.
+    let cap = body("armRecordingCap")
+    if cap.contains("!= .handsFree") || !cap.contains("handsFreeFlushAndTranscribe()") || !cap.contains("finishAndTranscribe()")
+        || !cap.contains("untypedReason = .recordingTooLong") {
+        failures.append("armRecordingCap() must end a recording in every mode, untyped (.recordingTooLong)")
+    }
+    if body("startHandsFreeRecording").range(of: #"startBuffering\(\)[\s\S]*armRecordingCap\(\)"#, options: .regularExpression) == nil {
+        failures.append("startHandsFreeRecording() must arm the recording cap")
     }
 
     // MARK: It failed, took too long, or was stopped at the cap
