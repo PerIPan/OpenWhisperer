@@ -363,8 +363,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // asked itself: a window that went away under it reports no leaving, and "hovered"
         // would then hold the text, and the overlay, for good.
         if isHovered, pointerIsOver { freshRanOutUnderPointer = true; return }
-        if isHovered { isHovered = false }
         freshRanOutUnderPointer = false
+        if isHovered { isHovered = false }
         guard freshLineId != nil else { return }
         freshExpired = true
         updatePresence()   // takes the text away: now, or after the fade
@@ -878,8 +878,9 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         guard let w = notification.object as? NSWindow else { return }
         let height = analyzerStyle == .wave ? Self.storedSize().height : Double(w.frame.height)
         Self.store(OverlaySize(width: Double(w.frame.width), height: height))
-        // A drag of the left edge moved the overlay too.
-        if FileManager.default.fileExists(atPath: Paths.overlayPosition.path) { storePosition() }
+        // A drag of an edge moved the overlay too: of the left one its origin, of the right
+        // one its distance from the screen's edge, which is where it is put with no place stored.
+        storePosition()
         // On the next turn of the run loop: the resize may still count as under way here, and
         // the fit refuses to run during one.
         if analyzerStyle == .wave {
