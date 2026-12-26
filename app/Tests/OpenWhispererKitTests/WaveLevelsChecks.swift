@@ -164,10 +164,14 @@ func waveLevelsFailures() -> [String] {
     // Through 2.2.0, calculated: 0.09 s and 0.17 s with small buffers, 0.85 s and 1.55 s with
     // buffers of 100 ms.
     for frames in [512, 4_800] {
-        let opening = waveOpening(framesPerBuffer: frames)
+        let opening = waveOpening(framesPerBuffer: frames, bars: n)
         expect(opening.half < 0.16 && opening.nearlyFull < 0.2 && opening.row < 0.7, "opens",
                "\(frames) frames: half \(opening.half), 90% \(opening.nearlyFull), three quarters of the row \(opening.row)")
     }
+
+    // A wide overlay shows all 50 bars, and takes longer to fill.
+    let wide = waveOpening(framesPerBuffer: 4_800, bars: WaveLevels.count)
+    expect(wide.row < 0.95, "opens.wide", "50 bars, 4800 frames: three quarters of the row \(wide.row)")
 
     // Ctrl+C with Ctrl as the key starts and cancels a recording: it must not flash the overlay.
     expect(OverlayPresence.appearDelayForRecording == 0.2, "appearDelay", "the wait before a recording shows stays (plan of 2.2.1)")
@@ -185,12 +189,12 @@ func waveLevelsFailures() -> [String] {
     return failures
 }
 
-/// Seconds from a sudden loud sound until the wave, 33 bars at the default width and drawn every
-/// 0.05 s, has a bar at half height, one at 90%, and three quarters of its bars at half height or
-/// more. Through the code the app runs, averaged over the sound's place in a buffer and a frame.
-func waveOpening(framesPerBuffer frames: Int, sampleRate: Double = 48_000)
+/// Seconds from a sudden loud sound until the wave, `bars` wide and drawn every 0.05 s, has a bar
+/// at half height, one at 90%, and three quarters of its bars at half height or more. Through the
+/// code the app runs, averaged over the sound's place in a buffer and a frame.
+func waveOpening(framesPerBuffer frames: Int, bars: Int, sampleRate: Double = 48_000)
     -> (half: Double, nearlyFull: Double, row: Double) {
-    let bars = 33, frame = 0.05, bufferSeconds = Double(frames) / sampleRate
+    let frame = 0.05, bufferSeconds = Double(frames) / sampleRate
     let quarters = Int((Double(bars) * 0.75).rounded(.up))
     var sums = (half: 0.0, nearlyFull: 0.0, row: 0.0), runs = 0.0
     for place in 0..<10 {
