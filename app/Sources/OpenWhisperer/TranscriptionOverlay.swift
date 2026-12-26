@@ -383,6 +383,14 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     private func hoverChanged() {
         if !isHovered, freshRanOutUnderPointer { armFresh(after: OverlayPresence.lingerAfterHover) }
+        updatePresence()   // under the pointer it stays ("Show only while active")
+    }
+
+    /// The screen the window is on. `NSWindow.screen` is nil while the window is ordered out
+    /// ("Show only while active"): the screen is then found by the window's frame, or the
+    /// overlay of a second display would be judged, and moved, by the main one.
+    private func screen(of w: NSWindow) -> NSScreen? {
+        w.screen ?? NSScreen.screens.first { $0.frame.intersects(w.frame) } ?? NSScreen.main
     }
 
     // MARK: - Size and place
@@ -403,7 +411,10 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// overlay is placed or left, not at every fit: the frame of a grown overlay would answer
     /// differently, and the overlay would creep.
     private var growsDown = false
-    private var moveStart: (mouse: NSPoint, origin: NSPoint)?
+    /// Where a press began: the pointer, the window's left edge, and the edge that stays put
+    /// (`growsDown`). Not its origin: under the menu bar the bottom edge moves when text arrives
+    /// or leaves during the drag, and the overlay would jump by that height.
+    private var moveStart: (mouse: NSPoint, x: CGFloat, anchorY: CGFloat)?
     private var isMoving = false
     /// The press now down, or the last one, moved the overlay: its release is not a click on a row.
     private(set) var pressMoved = false
@@ -439,7 +450,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         guard let w = window, analyzerStyle == .wave, !w.inLiveResize else { return }
         let top = max(measuredTop, OverlayMetrics.rowHeight)
         let chrome = top + OverlayMetrics.edge
-        let visible = staging?.screen ?? (w.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let visible = staging?.screen ?? screen(of: w)?.visibleFrame ?? .zero
         let room = growsDown ? w.frame.maxY - visible.minY : visible.maxY - w.frame.minY
         let area = OverlayText.area(measured: Double(measuredText), chrome: Double(chrome),
                                     screenHeight: Double(visible.height), room: Double(room))
@@ -453,11 +464,13 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // Nothing to do when it has that height, or is on its way to it. One that is on its way
         // and must now stand still is ended below.
         let inFlight = heightInFlight
+        // Also when there is nothing to fit: a window made again starts with the limits of the
+        // resting height, and is then given the frame it had.
+        setHeightLimits(height)
         if abs((inFlight ?? frame.height) - height) <= 0.5, !(still && inFlight != nil) { return }
         if growsDown { frame.origin.y = frame.maxY - height }
         frame.size.height = height
         heightInFlight = still ? nil : height
-        setHeightLimits(height)
         NSAnimationContext.runAnimationGroup({ context in
             // Through the animator in both cases: a plain setFrame would not end an animation
             // that is under way, which would then carry the window to its old target.
@@ -474,8 +487,16 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         guard let w = window else { return }
         setHeightLimits(nil)
         var frame = w.frame
-        frame.size.height = CGFloat(Self.storedSize().height)
-        w.setFrame(frame, display: true)
+        let height = CGFloat(Self.storedSize().height)
+        // Under the menu bar the top edge stays, as it does for Wave.
+        if growsDown { frame.origin.y = frame.maxY - height }
+        frame.size.height = height
+        heightInFlight = nil
+        // Through the animator: a plain setFrame would not end a fit that is under way.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            w.animator().setFrame(frame, display: true)
+        }
     }
 
     /// Wave is as tall as its content, so only its width is the user's to drag: with the two
@@ -501,7 +522,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     /// Which edge stays put, from where the overlay now is.
     private func settleAnchor() {
-        guard let w = window, let visible = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
+        guard let w = window, let visible = screen(of: w)?.visibleFrame else { return }
         growsDown = OverlayPlacement.growsDown(Self.rect(w.frame), in: Self.rect(visible))
     }
 
@@ -553,14 +574,14 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// `place`, then which edge stays put there.
     private func placeAndSettle(_ w: NSWindow) {
         place(w)
-        if let visible = (w.screen ?? NSScreen.main)?.visibleFrame {
+        if let visible = screen(of: w)?.visibleFrame {
             growsDown = OverlayPlacement.growsDown(Self.rect(w.frame), in: Self.rect(visible))
         }
     }
 
     /// A display was unplugged or changed its resolution: bring the overlay back into view.
     @objc private func screensChanged() {
-        guard let w = window, let visible = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
+        guard let w = window, let visible = screen(of: w)?.visibleFrame else { return }
         let moved = Self.kept(w.frame, in: visible)
         if moved.origin != w.frame.origin { w.setFrameOrigin(moved.origin) }
         settleAnchor()
@@ -584,7 +605,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             // A grip drag that was cancelled never reported its end: a new press starts clean,
             // or no drag would move the overlay again.
             if !overGrip { isGripDragging = false }
-            moveStart = overGrip ? nil : (NSEvent.mouseLocation, w.frame.origin)
+            moveStart = overGrip ? nil : (NSEvent.mouseLocation, w.frame.minX, growsDown ? w.frame.maxY : w.frame.minY)
         case .leftMouseDragged:
             guard let start = moveStart, !isGripDragging, !w.inLiveResize else { return }
             let mouse = NSEvent.mouseLocation
@@ -596,7 +617,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
                 // A growth under way would pull the window back to where it started.
                 if heightInFlight != nil { applyHeight(animated: false) }
             }
-            w.setFrameOrigin(NSPoint(x: start.origin.x + dx, y: start.origin.y + dy))
+            let y = growsDown ? start.anchorY + dy - w.frame.height : start.anchorY + dy
+            w.setFrameOrigin(NSPoint(x: start.x + dx, y: y))
         case .leftMouseUp:
             let moved = isMoving
             cancelMove()
@@ -627,13 +649,14 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     private func finishMove() {
         guard let w = window else { return }
         // Never left where it cannot be reached again.
-        if let visible = (w.screen ?? NSScreen.main)?.visibleFrame {
+        if let visible = screen(of: w)?.visibleFrame {
             let moved = Self.kept(w.frame, in: visible)
             if moved.origin != w.frame.origin { w.setFrameOrigin(moved.origin) }
         }
         settleAnchor()
         storePosition()
         applyHeight()   // the room it can grow into has changed
+        updatePresence()   // out of the user's hand
     }
 
     // MARK: - On and off
@@ -672,7 +695,6 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         inGrace = false
         cancelMove()
         isGripDragging = false
-        if isHovered { isHovered = false }   // a window that goes away reports no leaving
         // The face holds the whole view tree, which listens to the recorder: let it go, now and
         // not when the closed window is freed.
         window?.contentView = nil
@@ -682,6 +704,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         window = nil
         isVisible = false
         if isOnScreen { isOnScreen = false }
+        if isHovered { isHovered = false }   // a window that goes away reports no leaving
     }
 
     /// "Show only while active" (Settings → Dictation).
@@ -884,8 +907,10 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         storePosition()
         // On the next turn of the run loop: the resize may still count as under way here, and
         // the fit refuses to run during one.
-        if analyzerStyle == .wave {
-            DispatchQueue.main.async { [weak self] in self?.applyHeight(animated: false) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.analyzerStyle == .wave { self.applyHeight(animated: false) }
+            self.updatePresence()   // out of the user's hand
         }
     }
 
@@ -928,8 +953,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             }
         }
         lastActivity = now
+        // In the user's hand, or under the pointer: it must not go away during a drag, which
+        // the time it shows itself for after it is switched on is there for.
+        let inHand = isMoving || isGripDragging || window?.inLiveResize == true || (isHovered && pointerIsOver)
         // Only Wave draws the text: the other styles would stay as an empty plate for it.
-        let held = (analyzerStyle == .wave && freshLineId != nil && !freshExpired) || inGrace
+        let held = (analyzerStyle == .wave && freshLineId != nil && !freshExpired) || inGrace || inHand
         let wanted = OverlayPresence.isOnScreen(.init(
             enabled: isVisible, activeOnly: activeOnly, recording: now.recording,
             transcribing: now.transcribing, speaking: now.speaking, problem: statusIsError, freshText: held))
@@ -1420,6 +1448,7 @@ struct OverlayView: View {
                 overlay.isGripDragging = false
                 overlay.persistTranscriptLines()
                 overlay.applyHeight()
+                overlay.updatePresence()   // out of the user's hand
             }
     }
 }

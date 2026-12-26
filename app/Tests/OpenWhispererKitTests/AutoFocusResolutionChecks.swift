@@ -70,6 +70,7 @@ func autoFocusResolutionFailures() -> [String] {
         (.recordingTooLong, "Not typed: the recording was stopped after 10 minutes."),
         (.notTranscribed, "Not transcribed: the speech model failed. The dictation is lost."),
         (.transcriptionTimedOut, "Not transcribed: the speech model took too long. The dictation is lost."),
+        (.handsFreeLeft, "Not transcribed: Hands-Free was switched off before the text was ready. The dictation is lost."),
     ]
     for (refusal, expected) in lines where refusal.message != expected {
         failures.append("DeliveryRefusal.\(refusal): got \(refusal.message.debugDescription); expected \(expected.debugDescription)")

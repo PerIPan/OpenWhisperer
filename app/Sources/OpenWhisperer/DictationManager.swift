@@ -901,7 +901,9 @@ class DictationManager: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         uploadWatchdog?.cancel()
         uploadWatchdog = nil
-        // Drop any in-flight transcription so its result can't type into the wrong app (T1.2)
+        // Drop any in-flight transcription so its result can't type into the wrong app (T1.2),
+        // and say so: its words are gone.
+        if activeTranscribeTask != nil { refuse(.handsFreeLeft) }
         activeTranscribeTask?.cancel()
         activeTranscribeTask = nil
         recorder.silenceDetectionEnabled = false
@@ -1234,7 +1236,8 @@ class DictationManager: ObservableObject {
         guard SpeechGate.hasSpeech(samples) else {
             os_log(.default, log: dictLog, "PTT: no speech in %d samples", samples.count)
             recorder.reset()
-            nothingHeard(untyped)
+            // A tap of the key is not a dictation: nobody waits for a word about it.
+            if HoldTiming.isMeantAsDictation(age) { nothingHeard(untyped) }
             return
         }
 

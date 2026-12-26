@@ -423,7 +423,7 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 3. To keep it in view, hold **Command** and drag the icon to the right, next to the clock; quit menubar apps that are not needed, or remove their icons in **System Settings → Menu Bar**
 4. The cause is not settled for every case. If the icon stays away with room to spare, open the app again and send the lines starting with "Reopened:" from Console (search for OpenWhisperer)
 
-**The overlay is not where it was:** it comes back to the bottom right corner when the screen it was on is gone. With **Show only while active** on, it is out of sight until a recording or a reply. To start over, quit the app and delete `overlay_position` in `~/Library/Application Support/OpenWhisperer`.
+**The overlay is not where it was:** when the screen it was on is gone, it moves onto a screen that is left, and after the next start of the app it is at the bottom right corner. With **Show only while active** on, it is out of sight until a recording or a reply. To start over, quit the app and delete `overlay_position` in `~/Library/Application Support/OpenWhisperer`.
 
 **Push-to-talk not typing text:**
 1. Check Accessibility permission is granted in System Settings

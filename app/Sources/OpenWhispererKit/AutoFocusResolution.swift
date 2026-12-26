@@ -111,6 +111,9 @@ public enum DeliveryRefusal: Equatable {
     case notTranscribed
     /// The transcription ran past its `TranscriptionBudget`.
     case transcriptionTimedOut
+    /// Hands-Free was left, or blocked, while a dictation was transcribed: its text is dropped,
+    /// so that it can't be typed into another app.
+    case handsFreeLeft
 
     public var message: String {
         switch self {
@@ -130,6 +133,7 @@ public enum DeliveryRefusal: Equatable {
         case .lastNotFinished: return "Not recording: the last dictation was not finished yet."
         case .notTranscribed: return "Not transcribed: the speech model failed. \(Self.lost)"
         case .transcriptionTimedOut: return "Not transcribed: the speech model took too long. \(Self.lost)"
+        case .handsFreeLeft: return "Not transcribed: Hands-Free was switched off before the text was ready. \(Self.lost)"
         }
     }
 
@@ -153,7 +157,7 @@ public enum DeliveryRefusal: Equatable {
              .recordingTooLong:
             return kept ? message + " " + Self.whereKept : message
         case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped,
-             .lastNotFinished, .notTranscribed, .transcriptionTimedOut:
+             .lastNotFinished, .notTranscribed, .transcriptionTimedOut, .handsFreeLeft:
             return message
         }
     }
