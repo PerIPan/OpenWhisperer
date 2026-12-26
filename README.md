@@ -65,8 +65,6 @@ A new overlay, and fixes from a second review of the whole app.
 
 **After the update:** an overlay that was never resized becomes the small one; a width set by hand is kept. The agents' hooks and Pi's extension are unchanged: nothing to approve or reload.
 
-**Not yet seen by us on a display:** the overlay was built on a Mac without one, and checked in pictures of the real window. If text on glass is hard to read on your screen, choose **Theme colour** in Settings → Dictation.
-
 ### 2.1.2
 
 A bug-fix release, from a review of the whole app.
