@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 /// The overlay's recording wave, which only its source can show (no microphone and no display
 /// here). Its numbers are in the Kit and tested there (`WaveLevels`).
@@ -10,6 +11,8 @@ import Foundation
 ///   with the overlay off screen. A `TimelineView` runs on in a window that is not shown, and
 ///   Hands-Free listens for hours.
 /// - **No more than 20 frames a second.** The redraw rate is what the overlay costs.
+/// - **While Hands-Free only listens the row moves one bar a redraw:** it has bars of its own then,
+///   each as long as that state's redraw interval.
 /// - **Hands-Free judges silence by the whole buffer,** never by the wave's 20 ms blocks.
 func overlayWaveFailures() -> [String] {
     var failures: [String] = []
@@ -52,6 +55,9 @@ func overlayWaveFailures() -> [String] {
     if !matches(#"recorder\.state == \.listening \? Self\.listeningFrameInterval : Self\.frameInterval"#, in: wave) {
         failures.append("The wave must be drawn on the slower clock while Hands-Free only listens")
     }
+    if !matches(#"wave\.shown\(at: [^{}]*listening: recorder\.state == \.listening\)"#, in: wave) {
+        failures.append("The wave must ask for the listening bars while Hands-Free only listens, or the row jumps five bars a redraw")
+    }
     let limits: [(name: String, least: Double)] = [("frameInterval", 0.05), ("listeningFrameInterval", 0.1)]
     for (name, least) in limits {
         let declared = wave.range(of: "static let \(name): Double = [0-9.]+", options: .regularExpression)
@@ -59,6 +65,10 @@ func overlayWaveFailures() -> [String] {
         guard let value = Double(number), value >= least else {
             failures.append("OverlayWave.\(name) must be \(least) s or more, got \(number): the redraw rate is what the overlay costs")
             continue
+        }
+        let bar = WaveLevels.blockSeconds * Double(WaveLevels.listeningBlocks)
+        if name == "listeningFrameInterval", abs(value - bar) > 1e-9 {
+            failures.append("One listening bar must be as long as the redraw interval of that state, \(number) s, or the row does not move one bar a redraw: it is \(bar) s")
         }
     }
     return failures

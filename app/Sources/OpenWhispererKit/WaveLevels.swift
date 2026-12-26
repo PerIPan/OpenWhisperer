@@ -63,7 +63,7 @@ public struct WaveCutter {
     }
 }
 
-/// The levels the recording wave draws, 0…1, the newest last.
+/// The levels the microphone's wave draws, 0…1, the newest last.
 ///
 /// Through 2.2.0 there was one bar per microphone buffer. How fast the wave opened therefore
 /// depended on the buffer size, and with the 100 ms that Apple's header names as the smallest it
@@ -72,51 +72,79 @@ public struct WaveCutter {
 public struct WaveLevels: Equatable, Sendable {
     /// Bars kept: the wave draws the newest that fit its width.
     public static let count = 50
-    /// Sound per bar. It alone sets how fast the wave moves.
+    /// Sound per bar. It alone sets how fast the wave moves while something is recorded.
     public static let blockSeconds: TimeInterval = 0.02
+    /// Blocks per bar while hands-free only listens for its start word: 100 ms of sound, one bar
+    /// for each redraw of that state's slower clock. With 20 ms bars the row would jump five at a
+    /// time, for hours.
+    public static let listeningBlocks = 5
     /// The part of the way to a louder and to a quieter block that one bar goes: up at once, down
     /// softly, or the wave would flicker between syllables.
     public static let rise: Float = 0.7
     public static let fall: Float = 0.25
 
-    /// All bars, those of the last buffer that are not shown yet included.
-    private var bars = [Float](repeating: 0, count: count + WaveBlocks.capacity)
-    /// How many bars the last buffer brought, and when.
-    private var latest = 0
+    private struct Row: Equatable, Sendable {
+        /// All bars, those of the last buffer that are not shown yet included.
+        var bars = [Float](repeating: 0, count: WaveLevels.count + WaveBlocks.capacity)
+        /// How many bars the last buffer brought.
+        var latest = 0
+
+        mutating func append(rms: Float) {
+            let last = bars[bars.count - 1], target = level(rms: rms)
+            bars.append(last + (target - last) * (target > last ? rise : fall))
+            bars.removeFirst()
+            latest += 1
+        }
+    }
+
+    /// The same sound twice, in bars of one block and in bars of `listeningBlocks`.
+    private var recording = Row()
+    private var listening = Row()
+    /// The squares of the blocks that do not fill a listening bar yet, and how many they are.
+    private var sum: Float = 0
+    private var held = 0
+    /// When the last buffer came.
     private var arrived: TimeInterval = 0
 
     public init() {}
 
     /// Levels to be drawn as they are (`--render-overlay`).
     public init(showing levels: [Float]) {
-        bars += levels
-        bars.removeFirst(levels.count)
+        recording.bars += levels
+        recording.bars.removeFirst(levels.count)
+        listening = recording
     }
 
     /// The height of a block for its RMS. Full from 0.0083 (−41.6 dBFS): normal speech is.
     public static func level(rms: Float) -> Float { min(rms * 120, 1) }
 
-    /// `now` is uptime, as in `shown(at:)`.
+    /// `now` is uptime, as in `shown(at:listening:)`.
     public mutating func append(_ blocks: WaveBlocks, at now: TimeInterval) {
         guard blocks.count > 0 else { return }
-        var level = bars[bars.count - 1]
+        recording.latest = 0
+        listening.latest = 0
         for i in 0..<blocks.count {
-            let target = Self.level(rms: blocks[i])
-            level += (target - level) * (target > level ? Self.rise : Self.fall)
-            bars.append(level)
+            recording.append(rms: blocks[i])
+            sum += blocks[i] * blocks[i]
+            held += 1
+            guard held == Self.listeningBlocks else { continue }
+            listening.append(rms: (sum / Float(held)).squareRoot())
+            sum = 0
+            held = 0
         }
-        bars.removeFirst(blocks.count)
-        latest = blocks.count
         arrived = now
     }
 
-    /// The `count` bars to draw at `now`. The last buffer's come one every `blockSeconds`, the
-    /// first at once: with 100 ms buffers the wave would jump five bars at a time otherwise. When
-    /// the next buffer is there, all of the ones before it are shown.
-    public func shown(at now: TimeInterval) -> [Float] {
-        let released = now > arrived ? 1 + Int((now - arrived) / Self.blockSeconds) : 1
-        let end = bars.count - max(0, latest - released)
-        return Array(bars[(end - Self.count)..<end])
+    /// The `count` bars to draw at `now`; `listening` while hands-free only listens. The last
+    /// buffer's come one by one, as far apart as the sound they stand for, the first at once: with
+    /// 100 ms buffers the wave would jump five bars at a time otherwise. When the next buffer is
+    /// there, all of the ones before it are shown.
+    public func shown(at now: TimeInterval, listening onlyListens: Bool = false) -> [Float] {
+        let row = onlyListens ? listening : recording
+        let seconds = onlyListens ? Self.blockSeconds * Double(Self.listeningBlocks) : Self.blockSeconds
+        let released = now > arrived ? 1 + Int((now - arrived) / seconds) : 1
+        let end = row.bars.count - max(0, row.latest - released)
+        return Array(row.bars[(end - Self.count)..<end])
     }
 }
 

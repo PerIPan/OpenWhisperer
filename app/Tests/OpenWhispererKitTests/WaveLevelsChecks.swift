@@ -97,9 +97,49 @@ func waveLevelsFailures() -> [String] {
     expect(levels.shown(at: 100.03) == { var l = WaveLevels(); l.append(blocks(ramp), at: 100); return l.shown(at: 100.03) }(),
            "levels.pace.none")
 
+    // MARK: While hands-free only listens
+
+    // Drawn every 0.1 s, the row must move one bar a redraw and not five, whatever the buffers, and
+    // a bar must keep its height once it is shown. The loudness never repeats, so a row moved by
+    // any other number of bars does not match.
+    for (rate, frames) in [(48_000.0, 4_800), (16_000, 1_600), (44_100, 4_410), (48_000, 9_600), (48_000, 19_200)] {
+        for phase in [0.01, 0.05, 0.09] {
+            var cutter = WaveCutter(sampleRate: rate)
+            levels = WaveLevels()
+            var delivered = 0, before: [Float]?, moves = Set<Int>()
+            let bufferSeconds = Double(frames) / rate
+            for read in 0..<80 {
+                let now = 1 + phase + Double(read) * 0.1
+                while Double(delivered + 1) * bufferSeconds <= now {
+                    let samples = (delivered * frames..<(delivered + 1) * frames).map {
+                        Float(0.004 + 0.003 * sin(Double($0) / rate * 1.7) + 0.001 * sin(Double($0) / rate * 23))
+                    }
+                    delivered += 1
+                    levels.append(cut(samples, with: &cutter), at: Double(delivered) * bufferSeconds)
+                }
+                let row = levels.shown(at: now, listening: true)
+                if let before {
+                    moves.insert((0...10).first { row.dropLast($0).elementsEqual(before.dropFirst($0)) } ?? -1)
+                }
+                before = row
+            }
+            expect(moves == [1], "listening.pace",
+                   "\(frames) frames at \(Int(rate)) Hz, read \(phase) s after a buffer: moved by \(moves.sorted()) bars a read (-1: a bar shown before changed), not by 1")
+        }
+    }
+    // Its bars are the loudness of 100 ms, with the rise and fall of the others.
+    levels = WaveLevels()
+    levels.append(blocks([0.001, 0.002, 0.003, 0.004, 0.005, 0, 0, 0, 0]), at: 0)
+    expect(near(levels.shown(at: 1, listening: true)[49], 0.7 * 120 * Float(0.000_011).squareRoot()), "listening.level",
+           "got \(levels.shown(at: 1, listening: true).suffix(2))")
+    levels.append(blocks([0]), at: 1)
+    expect(near(levels.shown(at: 1, listening: true)[49], 0.75 * levels.shown(at: 1, listening: true)[48])
+           && levels.shown(at: 1, listening: true)[48] > 0, "listening.rest", "blocks left at a buffer's end open the next bar")
+
     // The picture mode gives the levels as they are to be drawn.
     let picture = (0..<50).map { Float($0) / 50 }
     expect(WaveLevels(showing: picture).shown(at: 0) == picture, "levels.showing")
+    expect(WaveLevels(showing: picture).shown(at: 0, listening: true) == picture, "levels.showing.listening")
     expect(WaveLevels(showing: [0.5]).shown(at: 0) == [Float](repeating: 0, count: 49) + [0.5], "levels.showing.short")
     expect(WaveLevels(showing: []).shown(at: 0) == [Float](repeating: 0, count: 50), "levels.showing.none")
 

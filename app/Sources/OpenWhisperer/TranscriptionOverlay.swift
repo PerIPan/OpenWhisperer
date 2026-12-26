@@ -1762,7 +1762,8 @@ struct OverlayWave: View {
                 minimumInterval: recorder.state == .listening ? Self.listeningFrameInterval : Self.frameInterval,
                 paused: !recorder.isOpen || !onScreen)
             ) { _ in
-                let levels = recorder.wave.shown(at: ProcessInfo.processInfo.systemUptime).map { CGFloat($0) }
+                let levels = recorder.wave.shown(at: ProcessInfo.processInfo.systemUptime,
+                                                 listening: recorder.state == .listening).map { CGFloat($0) }
                 Canvas { context, size in
                     Self.draw(levels, look: look, taper: .newestLast,
                               in: &context, size: size, onGlass: onGlass, casing: casing)
@@ -1847,7 +1848,8 @@ struct OverlayWave: View {
     /// measured ~10 points of a core while speaking; the difference at 20 fps is not visible on
     /// the speaking wave, a smooth blend of sines.
     private static let frameInterval: Double = 0.05
-    /// While Hands-Free only listens for its start word, which can last for hours.
+    /// While Hands-Free only listens for its start word, which can last for hours. The row moves
+    /// one bar for each redraw then (`WaveLevels.listeningBlocks`).
     private static let listeningFrameInterval: Double = 0.1
 
     /// The shape shown instead of a moving one when the user has Reduce Motion on.
