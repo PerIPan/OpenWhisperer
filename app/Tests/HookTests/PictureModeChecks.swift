@@ -31,8 +31,8 @@ func pictureModeFailures() -> [String] {
                 failures.append("\(name): run uses \(word) before SnapshotHome.enter: it can read and write the user's own settings")
             }
         }
-        if (code[name] ?? "").range(of: #"\bexit\("#, options: .regularExpression) != nil {
-            failures.append("\(name) calls exit(…) itself: only SnapshotHome.end removes the home folder")
+        if (code[name] ?? "").range(of: #"\b(_?exit|abort|fatalError|terminate)\("#, options: .regularExpression) != nil {
+            failures.append("\(name) ends the program itself: only SnapshotHome.end removes the home folder")
         }
     }
     if let standIn = enter.range(of: "guard Paths.useStandIn(home: folder) else {") {
@@ -50,13 +50,22 @@ func pictureModeFailures() -> [String] {
     if !enter.contains("let folder = FileManager.default.temporaryDirectory.appendingPathComponent(") {
         failures.append("SnapshotHome.enter must make its folder in the temporary folder: it is removed at the end")
     }
-    let end = functionBody(named: "end", in: home) ?? ""
-    if let removed = end.range(of: "removeItem(at: folder)"), let left = end.range(of: "exit(code)") {
-        if left.lowerBound < removed.lowerBound { failures.append("SnapshotHome.end leaves before it has removed its folder") }
+    // Each a line of its own, so under no condition.
+    let end = statements(of: "end", in: home)
+    if let removed = end.firstIndex(of: "try? FileManager.default.removeItem(at: folder)"), end.last == "exit(code)" {
+        if end[..<removed].contains(where: { $0.contains("exit(") }) {
+            failures.append("SnapshotHome.end leaves before it has removed its folder")
+        }
     } else {
-        failures.append("SnapshotHome.end must remove its folder and end the program")
+        failures.append("SnapshotHome.end must remove its folder, whatever happened, and then end the program")
     }
     let paths = code["Paths.swift"] ?? ""
+    // The answer SnapshotHome.enter goes by: were the paths already worked out, to the user's files?
+    if statements(of: "useStandIn", in: paths) != [
+        "standInHome = home", #"return appSupport.path.hasPrefix(home.path + "/") && agentFiles.home.path == home.path"#,
+    ] {
+        failures.append("Paths.useStandIn must answer whether the settings and the agents' files are really in the stand-in: else a mode goes on with the user's own")
+    }
     for line in ["if let standInHome { return standInHome.appendingPathComponent(", "AgentFiles(home: standInHome ??"]
     where !paths.contains(line) {
         failures.append("Paths must hold \"\(line)…\": without it the pictures' settings or agent files are the user's")
@@ -92,7 +101,27 @@ func pictureModeFailures() -> [String] {
     for word in ["AudioRecorder(", "AccessibilityManager(", "ServerManager(", "DictationManager(", "TTSHTTPServer("] where screenshots.contains(word) {
         failures.append("ScreenshotMode makes \(word)…): it must draw StagedApp's, which asks for nothing and starts nothing")
     }
-    let check = functionBody(named: "checkPermission", in: code["AudioRecorder.swift"] ?? "") ?? ""
+    // The switches themselves, in files that have other work to do.
+    let recorder = code["AudioRecorder.swift"] ?? ""
+    let recorderInit = recorder.components(separatedBy: "init(skipPermissionCheck: Bool = false) {").last?
+        .components(separatedBy: "func checkPermission(").first ?? ""
+    if !recorderInit.contains("checksPermission = !skipPermissionCheck") || !comes("if checksPermission {", before: ["checkPermission()", "watchInput()"], in: recorderInit) {
+        failures.append("AudioRecorder.init must neither ask nor watch the microphone when made with skipPermissionCheck")
+    }
+    if !comes("guard watches else { return }", before: ["AXIsProcessTrusted()", "startPolling()"], in: code["AccessibilityManager.swift"] ?? "") {
+        failures.append("AccessibilityManager made with watches: false must return before it asks macOS: else the pictures show the grant of this Mac")
+    }
+    if !statements(of: "stage", in: code["ServerManager.swift"] ?? "").contains("isStaged = true") {
+        failures.append("ServerManager.stage must set isStaged, which keeps probe off the network")
+    }
+    // In the app each of them would leave something out without a word: no question for the microphone
+    // or for Accessibility, a server that is only said to run.
+    for (name, text) in code where !pictures.contains(name) {
+        for word in ["watches: false", "DictationManager(recorder:", "server.stage(", "serverManager.stage("] where text.contains(word) {
+            failures.append("\(name) has \"\(word)\": only the picture modes may, it makes the app pretend")
+        }
+    }
+    let check = functionBody(named: "checkPermission", in: recorder) ?? ""
     if let leave = check.range(of: "guard checksPermission else { return }"), let ask = check.range(of: "requestAccess(") {
         if ask.lowerBound < leave.lowerBound { failures.append("AudioRecorder.checkPermission asks before it looks whether it may") }
     } else {
@@ -120,6 +149,18 @@ func pictureModeFailures() -> [String] {
         failures.append("--render-screenshots does not draw the Settings tab \"\(tab)\": add it to ScreenshotMode.Shot")
     }
     return failures + screenshotScriptFailures()
+}
+
+/// The lines of the first `func name(`, without the empty ones.
+private func statements(of name: String, in code: String) -> [String] {
+    (functionBody(named: name, in: code) ?? "").components(separatedBy: "\n")
+        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+}
+
+/// `first` is in `code`, and so is each of `others`, only after it.
+private func comes(_ first: String, before others: [String], in code: String) -> Bool {
+    guard let place = code.range(of: first) else { return false }
+    return others.allSatisfy { other in code.range(of: other).map { $0.lowerBound > place.lowerBound } ?? false }
 }
 
 /// `scripts/screenshots.sh` writes into the folder it is given, and never into the app's settings,
