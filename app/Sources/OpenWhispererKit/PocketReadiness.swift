@@ -24,8 +24,8 @@ public enum PocketModelState: Sendable, Equatable {
     case failed(reason: String, retryAt: Date?)
     /// Three lines in a row failed to run; nothing is said in this model until then.
     case resting(until: Date)
-    /// Can never speak in this process: no bundled program (`swift run`), or the app bundle's code
-    /// seal doesn't hold.
+    /// Can't speak: no bundled program (`swift run`), or the app bundle's code seal doesn't hold,
+    /// which is checked again with a later reply.
     case unavailable(reason: String)
 
     public var isReady: Bool { self == .ready }

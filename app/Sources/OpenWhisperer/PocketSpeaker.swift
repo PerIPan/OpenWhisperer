@@ -132,6 +132,8 @@ actor PocketSpeaker {
             guard modelTasks[model.name] == task else { throw CancellationError() }
             modelTasks[model.name] = nil
             modelBackoff[model.name] = nil
+            // Lines that failed before this check say nothing about what it found.
+            health[model.name] = nil
             status.set(.ready, for: model)
         } catch {
             // `forgetFiles` dropped this attempt; what it left behind says nothing about the next.
@@ -361,6 +363,9 @@ actor PocketSpeaker {
             runs.recordFailure(at: Date())
             health[model.name] = runs
             if case Failure.sealBroken = error {
+                // Not ready any more, so the next reply has the seal checked again (`fetchIfIdle`):
+                // it also fails for a moment while the app is being replaced on disk.
+                modelReady.remove(model.name)
                 status.set(Self.state(after: error, retryAt: nil), for: model)
             } else if case Failure.changed = error, !modelReady.contains(model.name) {
                 status.set(.failed(reason: "a file changed; checking it again", retryAt: nil), for: model)
