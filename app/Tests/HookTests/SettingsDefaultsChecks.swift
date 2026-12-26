@@ -74,12 +74,18 @@ func overlayInfoTipFailures() -> [String] {
             failures.append("DictationTab.swift:\(line): an info icon is inside a view with .\(off.sorted().joined(separator: ", .")): it cannot be opened while its setting is dimmed")
         }
     }
-    // The settings are a view of their own: what is put on it where it is used holds its icons too.
-    if let use = tab.range(of: #"(?<!var )\boverlaySettings\b"#, options: .regularExpression) {
-        let off = Set(chain(after: use.upperBound, in: tab)).intersection(["disabled", "dimmed"])
-        if !off.isEmpty { failures.append("DictationTab: overlaySettings is used with .\(off.sorted().joined(separator: ", .")): its info icons cannot be opened then") }
-    } else {
-        failures.append("DictationTab must show overlaySettings")
+    // The icons are in overlaySettings, and that is in howYouTalkCard: what is put on or around
+    // either where it is used holds the icons too.
+    for view in ["overlaySettings", "howYouTalkCard"] {
+        var uses = 0
+        var from = tab.startIndex
+        while let use = tab.range(of: "(?<!var )\\b\(view)\\b", options: .regularExpression, range: from..<tab.endIndex) {
+            uses += 1
+            from = use.upperBound
+            let off = Set(modifiers(onAndAroundViewEndingAt: use.upperBound, in: tab)).intersection(["disabled", "dimmed"])
+            if !off.isEmpty { failures.append("DictationTab: \(view) is used with, or inside a view with, .\(off.sorted().joined(separator: ", .")): its info icons cannot be opened then") }
+        }
+        if uses == 0 { failures.append("DictationTab must show \(view)") }
     }
     if icons == 0 { failures.append("no OWInfoTip found in DictationTab: the check of the disabled views reads nothing") }
     return failures
@@ -108,8 +114,14 @@ private func captures(_ pattern: String, in text: String) -> [[String]] {
 /// The names of the modifiers (`.name(…)`) on the view made by `call`, whose range ends with its
 /// opening parenthesis, and on every view whose braces hold it.
 private func modifiers(onAndAround call: Range<String.Index>, in code: String) -> [String] {
-    var i = code.index(before: call.upperBound)
-    skipBlock(from: &i, in: code)
+    var end = code.index(before: call.upperBound)
+    skipBlock(from: &end, in: code)
+    return modifiers(onAndAroundViewEndingAt: end, in: code)
+}
+
+/// The same for the view whose expression, without its modifiers, ends at `end`.
+private func modifiers(onAndAroundViewEndingAt end: String.Index, in code: String) -> [String] {
+    var i = end
     var names = readChain(from: &i, in: code)
     while i < code.endIndex {
         switch code[i] {
@@ -121,12 +133,6 @@ private func modifiers(onAndAround call: Range<String.Index>, in code: String) -
         }
     }
     return names
-}
-
-/// The names of the modifiers that follow the view that ends at `position`.
-private func chain(after position: String.Index, in code: String) -> [String] {
-    var i = position
-    return readChain(from: &i, in: code)
 }
 
 private func readChain(from i: inout String.Index, in code: String) -> [String] {
