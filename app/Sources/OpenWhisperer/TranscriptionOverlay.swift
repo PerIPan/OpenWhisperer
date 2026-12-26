@@ -246,7 +246,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     /// Current interaction mode — determines hint text during recording.
-    @Published var interactionMode: InteractionMode = .pressToTalk
+    @Published var interactionMode: InteractionMode = .holdToTalk
 
     /// Reference to dictation manager for waveform display.
     ///

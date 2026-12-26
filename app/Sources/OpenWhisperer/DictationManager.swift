@@ -30,7 +30,7 @@ class DictationManager: ObservableObject {
     /// Mirrors recorder.state as a direct @Published so SwiftUI views reliably update.
     @Published var recorderState: AudioRecorder.State = .idle
     /// Current interaction mode
-    @Published var interactionMode: InteractionMode = .pressToTalk {
+    @Published var interactionMode: InteractionMode = .holdToTalk {
         didSet {
             if interactionMode != oldValue {
                 handleModeChange(from: oldValue, to: interactionMode)

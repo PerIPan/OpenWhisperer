@@ -20,7 +20,7 @@ Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [C
 
 ## What It Does
 
-You use your coding agent — **Claude Code, Codex, Antigravity, or Pi** — normally. After a turn you dictated by voice, the AI's reply is automatically spoken aloud through your Mac's speakers using a local TTS model. Pick an English voice and the reply is written in a persona to match its accent (five of the six: Alba's accent is not documented, so Alba gets none); pick Jane in Spanish, Italian, Portuguese, Dutch, German or French and it's written in that language instead (you can also set replies to always speak — see Response mode). Three voice input modes: **Press-to-Talk** (press hotkey to start/stop), **Hold-to-Talk** (hold hotkey to record, release to transcribe), or **Hands-Free** (say "initiate" to start recording, 3s silence auto-transcribes, say "hold on" to interrupt TTS).
+You use your coding agent — **Claude Code, Codex, Antigravity, or Pi** — normally. After a turn you dictated by voice, the AI's reply is automatically spoken aloud through your Mac's speakers using a local TTS model. Pick an English voice and the reply is written in a persona to match its accent (five of the six: Alba's accent is not documented, so Alba gets none); pick Jane in Spanish, Italian, Portuguese, Dutch, German or French and it's written in that language instead (you can also set replies to always speak — see Response mode). Three voice input modes: **Hold-to-Talk (default)** (hold hotkey to record, release to transcribe), **Press-to-Talk** (press hotkey to start/stop), or **Hands-Free** (say "initiate" to start recording, 3s silence auto-transcribes, say "hold on" to interrupt TTS).
 
 Everything runs on your Mac — no cloud APIs; nothing you say or type leaves your machine. The only network traffic is the one-time model downloads and, unless you turn it off, a once-a-day check of GitHub for a newer version number.
 
@@ -300,7 +300,7 @@ Everything else lives in the **Settings** window (⌘,), across five tabs:
 
 **General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Cream · Light · Dark · Pastel · Champagne · Sky), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
 
-Hover the **ⓘ** on any section for in-app help.
+Hover the **ⓘ** on any section, or next to one of the overlay's settings, for in-app help.
 
 ## Voice Input Modes
 

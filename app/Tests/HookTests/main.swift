@@ -38,6 +38,8 @@ failures += overlayLinesFailures()
 failures += appWindowFailures()
 failures += overlayWindowFailures()
 failures += overlayWaveFailures()
+failures += defaultModeFailures()
+failures += overlayInfoTipFailures()
 failures += jqBundleFailures()
 failures += bundledLicencesFailures()
 
