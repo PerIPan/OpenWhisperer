@@ -37,6 +37,7 @@ failures += voiceRestEndFailures()
 failures += overlayLinesFailures()
 failures += appWindowFailures()
 failures += overlayWindowFailures()
+failures += defaultModeFailures()
 failures += jqBundleFailures()
 failures += bundledLicencesFailures()
 

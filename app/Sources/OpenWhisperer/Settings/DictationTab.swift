@@ -42,7 +42,7 @@ struct DictationTab: View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 OWCardHeader(title: "How you talk", icon: "mic.fill",
-                             help: "How you start dictation — Press-to-Talk, Hold-to-Talk, or Hands-Free — plus the trigger key and how the app listens.")
+                             help: "How you start dictation — Hold-to-Talk, Press-to-Talk, or Hands-Free — plus the trigger key and how the app listens.")
 
                 OWPickerRow(label: "Mode", labelWidth: 74) {
                     OWMenuPicker(selection: $selectedMode,
