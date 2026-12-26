@@ -6,6 +6,7 @@ import Foundation
 ///   system's white text on white cards, as first-run setup did through 2.1.1.
 /// - Every titled window has the backdrop, and only `ThemeManager` makes one see-through, only
 ///   while the backdrop draws glass in it: `windowGlassFailures`.
+/// - The logo is drawn by `OWAppLogo`, which cuts off the white corners of the icon file.
 /// - The trigger key is stored in one place, which also puts it in force. Through 2.1.1 two pickers
 ///   stored it and neither did, so the new key worked only after a restart.
 /// - The menubar holds "Recent Dictations", which the messages for a dictation that was not typed name.
@@ -35,12 +36,21 @@ func appWindowFailures() -> [String] {
         if made > count(#"\bThemeManager\.style\("#, in: text) {
             failures.append("\(name) makes a window without ThemeManager.style(_:) — its labels can be invisible in Dark Mode")
         }
+        // SnapshotHome sets the icon, for the pictures.
+        if name != "SnapshotHome.swift",
+           count(#"\bapplicationIconImage\b"#, in: text) > count(#"\bOWAppLogo\("#, in: text) {
+            failures.append("\(name) draws the app's icon without OWAppLogo — it is a white square there")
+        }
         if name != "TriggerKey.swift", text.contains("Paths.pttHotkey") {
             failures.append("\(name) uses Paths.pttHotkey — only TriggerKey may, so that a chosen key works at once")
         }
     }
     if windows == 0 { failures.append("no window found in app/Sources/OpenWhisperer — the window check reads nothing") }
     failures += windowGlassFailures(in: code, count: count)
+
+    if code["SettingsControls.swift"]?.contains(".clipShape(RoundedRectangle(cornerRadius: side * 0.2237, style: .continuous))") != true {
+        failures.append("OWAppLogo must cut the icon to the shape macOS gives it: the file has white corners")
+    }
 
     let trigger = code["TriggerKey.swift"] ?? ""
     let choose = functionBody(named: "choose", in: trigger) ?? ""

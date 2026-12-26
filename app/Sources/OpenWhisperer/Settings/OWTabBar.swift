@@ -78,9 +78,7 @@ private struct OWTabButton: View {
         Button(action: action) {
             VStack(spacing: 3) {
                 if tab.usesAppLogo, let icon = NSApp.applicationIconImage {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .frame(width: 24, height: 24)
+                    OWAppLogo(icon: icon, side: 24)
                         .overlay(alignment: .topTrailing) {
                             if needsAttention {
                                 Circle()

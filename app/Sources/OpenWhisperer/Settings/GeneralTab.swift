@@ -209,9 +209,7 @@ struct GeneralTab: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
                     if let icon = NSApp.applicationIconImage {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .frame(width: 40, height: 40)
+                        OWAppLogo(icon: icon, side: 40)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Open Whisperer")

@@ -26,6 +26,22 @@ struct OWCard<Content: View>: View {
     }
 }
 
+// MARK: - OWAppLogo
+
+/// The app's icon in the shape macOS gives it in the Dock. The icon file is a full square with white
+/// corners, which macOS cuts off there: drawn as it is, it shows as a white square.
+struct OWAppLogo: View {
+    let icon: NSImage
+    let side: CGFloat
+
+    var body: some View {
+        Image(nsImage: icon)
+            .resizable()
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: side * 0.2237, style: .continuous))
+    }
+}
+
 // MARK: - OWCardHeader
 
 struct OWCardHeader: View {
