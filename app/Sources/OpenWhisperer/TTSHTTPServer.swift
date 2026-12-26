@@ -3,12 +3,14 @@ import Network
 import OpenWhispererKit
 
 /// Tiny embedded HTTP/1.1 server (Network.framework, zero deps) ported from the former Python
-/// TTS server for the bash hook. Loopback-only. Serves exactly what the hook + health
-/// checks need:
+/// TTS server for the bash hook. Loopback-only. Serves exactly what the hook, the health
+/// checks and other programs on this Mac (hcGUI) need:
 ///   GET  /v1/models        -> 200 minimal models JSON
 ///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 400 without text | 500 when Pocket can't say it
-///   POST /v1/audio/play    -> 202 Accepted; plays sentence-by-sentence via the in-app player
-///                             (200 {"status":"muted"|"not_spoken"} when nothing will play)
+///   POST /v1/audio/play    -> 202 {"status":"accepted","id":…}; plays sentence-by-sentence via the
+///                             in-app player (200 {"status":"muted"|"not_spoken"} when nothing will play)
+///   POST /v1/audio/stop    -> 200 {"status":"stopped"|"not_playing"}; stops the one text with that id
+///                             | 400 without an id
 ///   POST /mcp              -> MCP (Streamable HTTP) JSON-RPC; exposes the `speak` tool to agents
 ///
 /// One request per connection (`Connection: close`), which is all `curl` (the hook) needs.
@@ -193,22 +195,39 @@ final class TTSHTTPServer {
             // as `speak` does, so Pi's tool tells the model instead of "Speaking.".
             if let message = tts.notSpokenReason(voice: voice, text: input) {
                 tts.fetchIfIdle(voice: voice, text: input)
-                let body = (try? JSONSerialization.data(withJSONObject: ["status": "not_spoken", "message": message]))
-                    ?? Data(#"{"status":"not_spoken"}"#.utf8)
-                respond(conn, "200 OK", body, contentType: "application/json")
+                respondNotSpoken(conn, message)
                 return
             }
-            Task { [playback] in await playback.play(text: input, voice: voice) }
-            respond(conn, "202 Accepted",
-                    Data(#"{"status":"accepted"}"#.utf8), contentType: "application/json")
+            // Answered once the text is in the queue, so an id always names a text that is there.
+            Task { [playback] in
+                guard let id = await playback.play(text: input, voice: voice) else {
+                    self.respondNotSpoken(conn, ReplyQueue.fullMessage)
+                    return
+                }
+                self.respond(conn, "202 Accepted", Data(#"{"status":"accepted","id":"\#(id)"}"#.utf8),
+                             contentType: "application/json")
+            }
+
+        case ("POST", "/v1/audio/stop"):
+            guard let request = StopRequest(body: req.body) else {
+                respond(conn, "400 Bad Request",
+                        Data(#"{"error":"send JSON with the \"id\" that /v1/audio/play answered"}"#.utf8),
+                        contentType: "application/json")
+                return
+            }
+            Task { [playback] in
+                let status = await playback.stop(id: request.id) ? "stopped" : "not_playing"
+                self.respond(conn, "200 OK", Data(#"{"status":"\#(status)"}"#.utf8), contentType: "application/json")
+            }
 
         case ("POST", "/mcp"):
             // Minimal MCP over Streamable HTTP. All JSON-RPC shaping is pure (OpenWhispererKit);
             // here we only map the outcome onto HTTP and perform the one side effect (playback).
             let muted = FileManager.default.fileExists(atPath: Paths.ttsMuted.path)
             let outcome = MCPServer().handle(req.body, isVoiceCached: VoiceCache.isCached, isMuted: muted,
-                                             notSpoken: { [tts] voice, text in
+                                             notSpoken: { [tts, playback] voice, text in
                                                  tts.notSpokenReason(voice: voice ?? Self.userVoice(), text: text)
+                                                     ?? (playback.isFull ? ReplyQueue.fullMessage : nil)
                                              })
             switch outcome {
             case .json(let data):
@@ -238,6 +257,12 @@ final class TTSHTTPServer {
                     Data(#"{"error":"not_found"}"#.utf8),
                     contentType: "application/json")
         }
+    }
+
+    private func respondNotSpoken(_ conn: NWConnection, _ message: String) {
+        let body = (try? JSONSerialization.data(withJSONObject: ["status": "not_spoken", "message": message]))
+            ?? Data(#"{"status":"not_spoken"}"#.utf8)
+        respond(conn, "200 OK", body, contentType: "application/json")
     }
 
     private func refuseWithoutText(_ conn: NWConnection) {
