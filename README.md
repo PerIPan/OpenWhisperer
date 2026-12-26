@@ -7,16 +7,21 @@
 Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [Codex CLI](https://github.com/openai/codex), Antigravity, and Pi on Apple Silicon. Talk to your AI, hear it talk back — all running locally on your Mac. Three voice input modes, voice personas, Auto-Focus & easy setup. Open Source.
 
 <p align="center">
-  <img src="docs/screenshots/dictation.png" width="45%" alt="Settings — Dictation tab: mode, trigger key, overlay style, language, custom vocabulary, App Focus">
-  <img src="docs/screenshots/voice.png" width="45%" alt="Settings — Voice tab: voice picker and volume, spoken-reply length and when replies are spoken">
+  <img src="docs/screenshots/dictation.png" width="45%" alt="Settings, Dictation tab in Light Glass: mode, trigger key, overlay style and face, language, custom vocabulary and App Focus">
+  <img src="docs/screenshots/voice.png" width="45%" alt="Settings, Voice tab: voice and volume, the length of spoken replies and when they are spoken">
 </p>
 <p align="center">
-  <img src="docs/screenshots/agents.png" width="45%" alt="Settings — Agents tab: Claude Code, Codex CLI, Pi and Antigravity, each with its own connect button, and the spoken-reply persona">
-  <img src="docs/screenshots/advanced.png" width="45%" alt="Settings — Advanced tab: model status, Translate to English, the local TTS server and port, logs and diagnostics">
+  <img src="docs/screenshots/agents.png" width="45%" alt="Settings, Agents tab: Claude Code, Codex CLI, Pi and Antigravity, each with its own Connect button, the persona, and Integrations closed">
+  <img src="docs/screenshots/integrations.png" width="45%" alt="Settings, Agents tab at its end: Integrations open, hcGUI connected, with the link to its GitHub page">
 </p>
 <p align="center">
-  <img src="docs/screenshots/general.png" width="45%" alt="Settings — General tab: version, the speech engines in use, permissions and launch at login">
+  <img src="docs/screenshots/advanced.png" width="45%" alt="Settings, Advanced tab: the state of the models, Translate to English, the server and its port, the events log and diagnostics">
+  <img src="docs/screenshots/general.png" width="45%" alt="Settings, General tab: version, the speech engines, permissions and the theme, Light Glass">
 </p>
+<p align="center">
+  <img src="docs/screenshots/overlay.png" width="312" alt="The overlay in Light Glass during a dictation: the badge, the wave and the dictated text">
+</p>
+<p align="center"><sub>Settings and the overlay in Light Glass, the default theme. Drawn by the app itself with <code>scripts/screenshots.sh</code>, not taken from a display: the backdrop and the blur of the glass are stand-ins drawn by code.</sub></p>
 
 ## What It Does
 
