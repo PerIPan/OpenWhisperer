@@ -52,7 +52,7 @@ struct IntegrationsCard: View {
     /// the row keeps free for it.
     private var header: some View {
         let title = OWCardHeader(title: Integration.title, icon: "puzzlepiece.extension")
-        let infoTip = OWInfoTip(text: Integration.help)
+        let infoTip = OWInfoTip(text: Integration.help, subject: Integration.title)
         let summary = isOpen ? nil : Integration.summary(of: connected)
         return Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { isOpen.toggle() }
