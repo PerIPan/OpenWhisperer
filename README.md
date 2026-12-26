@@ -31,11 +31,11 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Settings.
 
 **Glass**
-- **The app's windows are glass.** Settings, first-run setup and the three small windows let what is behind them show through. Text never sits on bare glass: it is on cards and plates of the theme's colour.
+- **The app's windows are glass** in the three new themes. What is behind them shows through Settings, first-run setup, Custom Vocabulary, Record Voice & Text and the setup instructions of each agent. Text never sits on bare glass: it is on cards and plates of the theme's colour. On macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26.
 - **Three new themes: Light Glass, Dark Glass and Auto Glass.** Light Glass is the default. Auto Glass is Light Glass or Dark Glass, as the Mac is set. The six themes of 2.2.0 stay, filled as before.
 - **With Reduce Transparency on in macOS, the windows are filled.** With Increase Contrast, every card and plate is solid.
 - **Card headers take a new theme's colours at once.** They kept the old theme's until the tab was left.
-- **First-run setup grows for its status lines.** Two or more of them were drawn over the buttons at the bottom.
+- **First-run setup grows for its status lines.** Several failures at once were drawn over the buttons at the bottom.
 
 **Overlay**
 - **The wave opens in about half a second** at the overlay's smallest width, and in under a second in a wider one. On a microphone that delivers its sound ten times a second it took over three seconds.
@@ -49,7 +49,7 @@ Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Sett
 - **Settings → Agents ends with Integrations:** programs on the same Mac that use Open Whisperer's local server. The first is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. A Claude Code on the same Mac that is connected in Settings → Agents is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI; Disconnect leaves it to hcGUI, which then needs its own two hooks on that Mac.
 - **A green light says that hcGUI called** in the 10 seconds before the tab was opened or **Check again** was pressed. Nothing is written into hcGUI's files, and its name is neither logged nor stored. hcGUI's releases up to 1.3.0 have no voice: with those the light stays off.
 
-**After the update:** a copy whose theme was never changed opens in Light Glass; a theme that was chosen is kept. Champagne, the default until now, is in Settings → General → Themes. The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
+**After the update:** a copy whose theme was never changed opens in Light Glass; every other copy keeps its theme. Champagne, the default until now, is in Settings → General → Themes. The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
 
 ### 2.2.0
 
@@ -325,7 +325,7 @@ The tab ends with **Integrations**: programs on the same Mac that use Open Whisp
 
 **Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), the events log, and Copy Diagnostics.
 
-**General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Light Glass, the default · Dark Glass · Auto Glass · Cream · Light · Dark · Pastel · Champagne · Sky; Auto Glass and Cream follow the light and dark setting of the Mac, the others never change; with Reduce Transparency on in macOS, every window is solid), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
+**General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Light Glass, the default · Dark Glass · Auto Glass · Cream · Light · Dark · Pastel · Champagne · Sky; Auto Glass and Cream follow the light and dark setting of the Mac, the others never change; on macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26; with Reduce Transparency on in macOS, every window is solid), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
 
 Hover the **ⓘ** on any section, or next to one of the overlay's settings, for in-app help.
 
@@ -530,9 +530,9 @@ cd app
 
 `OpenWhisperer --render-overlay <folder>` draws the overlay in 25 states into PNG files, each over a white, a black and a coloured page, and exits. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
 
-`OpenWhisperer --render-windows <folder>` does the same for the windows, in the theme that is set: every Settings tab, every step of first-run setup and the three small windows, with a list of their sizes. A theme that follows the Mac is drawn light and dark. No window is shown, no setting is changed, no permission is asked for, and no speech model or server is started. It ends with an error that names the picture when a window cuts off its content or is larger than it.
+`OpenWhisperer --render-windows <folder>` does the same for the windows, in the theme that is set: every Settings tab, every step of first-run setup, Custom Vocabulary, Record Voice & Text and the setup instructions of an agent, with a list of their sizes. A theme that follows the Mac is drawn light and dark. The glass itself is not in these pictures, neither its blur nor its tint: only the theme's colour that lies over it. No window is shown, no setting is changed, no permission is asked for, and no speech model or server is started. It ends with an error that names the picture when a window cuts off its content or is larger than it.
 
-`scripts/screenshots.sh <folder> [theme]` builds the app and draws the pictures for this page and the website: the windows are the app's own drawing in a staged state, and the backdrop, the blur of the glass, the shadow and the window's edge are drawn by code, so they are not photographs of a display.
+`scripts/screenshots.sh <folder> [theme]` builds the app and draws the pictures for this page and the website: the windows and the overlay are the app's own drawing in a staged state. The backdrop, the shadow and the window's edge are drawn by code, and so is a stand-in for the glass: that backdrop, blurred, under the theme's tint. They are not photographs of a display.
 
 ### For other programs on the same Mac
 

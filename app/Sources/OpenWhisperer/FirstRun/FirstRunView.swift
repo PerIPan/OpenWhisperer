@@ -170,8 +170,8 @@ struct FirstRunView: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-        // The window grows for more lines. Without this the strip gave way instead: from two lines
-        // on, they were drawn over the footer and over the pane.
+        // The window grows for more lines. Without this the strip gave way instead: the usual two
+        // download lines fitted, several failures at once were drawn over the footer and the pane.
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
