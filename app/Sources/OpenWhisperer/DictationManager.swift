@@ -96,6 +96,9 @@ class DictationManager: ObservableObject {
     /// Why the recording being finished is transcribed but never typed: it is kept in Recent
     /// Dictations. Nil for a dictation the user ended.
     private var untypedReason: DeliveryRefusal?
+    /// When the current recording started (uptime).
+    private var recordingStarted: TimeInterval = 0
+    private var recordingAge: TimeInterval { ProcessInfo.processInfo.systemUptime - recordingStarted }
     /// Set when the microphone went away during the recording: its end is missing.
     private var recordingCutShort = false
 
@@ -746,18 +749,27 @@ class DictationManager: ObservableObject {
     }
 
     /// Called when another key goes down during the hold, or the mouse is used right after the
-    /// press (Ctrl+C, Ctrl+click with Ctrl as the trigger): the press was a shortcut, so the
-    /// recording it started is discarded, not transcribed.
+    /// press. Early in the hold the press was a shortcut (Ctrl+C, Ctrl+click with Ctrl as the
+    /// trigger), and the recording it started is discarded. Later the user was dictating: the
+    /// recording ends here too, and what was said is kept but not typed (`HoldTiming`).
     func holdToTalkCancel() {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
         guard recorder.state == .recording else { return }
-        recordingCap?.cancel()
-        recordingCap = nil
-        recorder.stopRecording()
-        _ = recorder.exportPCMFloat()   // drain, so the next recording starts empty
-        recorder.reset()
-        os_log(.default, log: dictLog, "Hold-to-talk: the press was a shortcut, recording discarded")
+        switch HoldTiming.otherKey(after: recordingAge) {
+        case .discard:
+            recordingCap?.cancel()
+            recordingCap = nil
+            recorder.stopRecording()
+            _ = recorder.exportPCMFloat()   // drain, so the next recording starts empty
+            recorder.reset()
+            os_log(.default, log: dictLog, "Hold-to-talk: the press was a shortcut, recording discarded")
+        case .finishUntyped:
+            os_log(.default, log: dictLog, "Hold-to-talk: another key after %.1f s: transcript kept, not typed", recordingAge)
+            untypedReason = .otherKeyPressed
+            playClick()
+            finishAndTranscribe()
+        }
     }
 
     /// Stop a hold/press recording that reaches `RecordingCap` — a forgotten press-to-talk, or
@@ -771,6 +783,7 @@ class DictationManager: ObservableObject {
         untypedReason = nil
         recordingCutShort = false
         recordingTarget = targetPID
+        recordingStarted = ProcessInfo.processInfo.systemUptime
         let cap = DispatchWorkItem { [weak self] in
             guard let self, self.recorder.state == .recording, self.interactionMode != .handsFree else { return }
             os_log(.default, log: dictLog, "Recording reached the %.0fs cap: stopping; transcript kept, not typed", RecordingCap.seconds)
@@ -1080,6 +1093,12 @@ class DictationManager: ObservableObject {
         return modelWasSlow ? .modelWasSlow : nil
     }
 
+    /// The recording held no speech. Not worth a word when another key ended it: that was a
+    /// shortcut, pressed slowly.
+    private func nothingHeard(_ untyped: DeliveryRefusal?) {
+        if untyped != .otherKeyPressed { refuse(.nothingHeard) }
+    }
+
     /// Keep a text that must not be typed in Recent Dictations, and say why.
     private func keepUntyped(_ text: String, _ reason: DeliveryRefusal) {
         os_log(.default, log: dictLog, "%d chars kept, not typed: %{public}@", text.count, reason.message)
@@ -1156,25 +1175,25 @@ class DictationManager: ObservableObject {
         recordingCap = nil
         let untyped = untypedReason
         untypedReason = nil
+        let age = recordingAge
         recorder.stopRecording()  // → .uploading; engine stopped, buffers complete
 
         let pid = targetPID  // capture on main thread right now
 
-        guard let samples = recorder.exportPCMFloat() else {
+        // Less than about 0.1 s of sound: a tap of the key, or a microphone that delivers nothing.
+        guard let samples = recorder.exportPCMFloat(), samples.count >= Self.minSampleCount else {
             recorder.reset()
-            return
-        }
-
-        // Skip very short recordings (~0.1s at 16kHz)
-        if samples.count < Self.minSampleCount {
-            recorder.reset()
+            if HoldTiming.isMeantAsDictation(age) {
+                os_log(.default, log: dictLog, "PTT: next to no sound recorded in %.1f s", age)
+                nothingHeard(untyped)
+            }
             return
         }
 
         guard SpeechGate.hasSpeech(samples) else {
             os_log(.default, log: dictLog, "PTT: no speech in %d samples", samples.count)
             recorder.reset()
-            refuse(.nothingHeard)
+            nothingHeard(untyped)
             return
         }
 
@@ -1198,7 +1217,7 @@ class DictationManager: ObservableObject {
         case .success(let transcript):
             let trimmed = transcript.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty || transcript.missing != .nothing else {
-                refuse(.nothingHeard)
+                nothingHeard(untyped)
                 return
             }
             let autoSubmit = FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)

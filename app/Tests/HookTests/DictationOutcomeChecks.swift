@@ -31,6 +31,31 @@ func dictationOutcomeFailures() -> [String] {
         failures.append("deactivateHandsFree() must call \(step): what Hands-Free heard is never typed in another mode")
     }
 
+    // MARK: Another key goes down during a hold
+
+    // Early it was a shortcut and the recording is discarded, as #26 needs. Later the words are
+    // kept, and never typed: with that key the user may already be in another app.
+    let otherKey = body("holdToTalkCancel")
+    if otherKey.range(of: #"case \.finishUntyped:[\s\S]*untypedReason = \.otherKeyPressed[\s\S]*finishAndTranscribe\(\)"#,
+                      options: .regularExpression) == nil {
+        failures.append("holdToTalkCancel() must finish a recording that HoldTiming.otherKey calls .finishUntyped, with untypedReason = .otherKeyPressed")
+    }
+    if otherKey.range(of: #"switch HoldTiming\.otherKey\(after: recordingAge\) \{\s*case \.discard:[\s\S]*recorder\.exportPCMFloat\(\)[\s\S]*recorder\.reset\(\)[\s\S]*case \.finishUntyped:"#,
+                      options: .regularExpression) == nil {
+        failures.append("holdToTalkCancel() must let HoldTiming.otherKey(after: recordingAge) decide, and drain and reset the recorder on .discard")
+    }
+    let finish = body("finishAndTranscribe")
+    if finish.range(of: #"let untyped = untypedReason\s+untypedReason = nil"#, options: .regularExpression) == nil
+        || !finish.contains("untyped: untyped)") {
+        failures.append("finishAndTranscribe() must hand untypedReason on to the result, once")
+    }
+    let result = body("handlePushToTalkResult")
+    if let keep = result.range(of: "keepUntyped("), let insert = result.range(of: "insertText(") {
+        if keep.lowerBound > insert.lowerBound || !result.contains("if let reason = untyped ??") {
+            failures.append("handlePushToTalkResult() must keep an untyped text before it could be typed")
+        }
+    }
+
     // MARK: It failed, took too long, or was stopped at the cap
 
     // Through 2.1.2 these set only `error`, which Settings shows and the overlay does not.

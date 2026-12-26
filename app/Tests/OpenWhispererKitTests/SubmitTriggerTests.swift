@@ -59,6 +59,7 @@ struct KitTestRunner {
         failures += hooksJSONFailures()
         failures += codexConfigTOMLFailures()
         failures += hotkeyStateMachineFailures()
+        failures += holdTimingFailures()
         failures += transcriptionBudgetFailures()
         failures += ttsPortFailures()
         failures += updateCheckFailures()

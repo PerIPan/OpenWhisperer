@@ -100,6 +100,8 @@ public enum DeliveryRefusal: Equatable {
     /// The microphone went away and none could be opened: the recording ends there. Typed,
     /// but never sent unfinished.
     case microphoneStopped
+    /// Another key went down late in a hold (`HoldTiming`). Transcribed, never typed.
+    case otherKeyPressed
     /// The recording reached `RecordingCap`. Transcribed, never typed: nobody is watching.
     case recordingTooLong
     /// The speech model failed on the whole recording, or could not be loaded.
@@ -120,6 +122,7 @@ public enum DeliveryRefusal: Equatable {
         case .endMissing: return "Typed, not sent: the last part could not be transcribed."
         case .modelWasSlow: return "Not sent: the speech model took several minutes to get ready."
         case .microphoneStopped: return "Typed, not sent: the microphone stopped during the recording."
+        case .otherKeyPressed: return "Not typed: another key was pressed during the recording."
         case .recordingTooLong: return "Not typed: the recording was stopped after \(Int(RecordingCap.seconds / 60)) minutes."
         case .notTranscribed: return "Not transcribed: the speech model failed. \(Self.lost)"
         case .transcriptionTimedOut: return "Not transcribed: the speech model took too long. \(Self.lost)"
@@ -142,7 +145,8 @@ public enum DeliveryRefusal: Equatable {
     /// `kept` is false when there was no text to keep (a bare "send", nothing transcribed).
     public func status(kept: Bool = true) -> String {
         switch self {
-        case .focusAppNotOpen, .targetQuit, .notInFront, .partlyTyped, .partMissing, .recordingTooLong:
+        case .focusAppNotOpen, .targetQuit, .notInFront, .partlyTyped, .partMissing, .otherKeyPressed,
+             .recordingTooLong:
             return kept ? message + " " + Self.whereKept : message
         case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped,
              .notTranscribed, .transcriptionTimedOut:
