@@ -26,6 +26,47 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ## What's New
 
+### 2.2.0
+
+A new overlay, and fixes from a second review of the whole app.
+
+**Overlay**
+- **A dictation's text is shown in full.** It wraps, and the overlay grows for it, up to half the screen; a longer text scrolls. Through 2.1.2 it was cut after one line.
+- **Small at rest:** a badge and a wave, 180 × 44 points. The badge shows the state: resting, recording, transcribing, speaking, listening, a problem.
+- **Glass is the default face.** What is behind the overlay shows through it; text and wave sit on plates of the theme's colour. **Theme colour**, in Settings → Dictation, fills the overlay as before. With Reduce Transparency on in macOS, the overlay is always filled.
+- **Show only while active,** in Settings → Dictation: hidden at rest; shown while recording, transcribing and reading aloud, and for messages.
+- **It can be moved again.** A drag anywhere on it moves it, and its place is kept. Through 2.1.2 it could stay stuck where it was.
+- **A click on it never takes the keyboard** from the app in front. A click on a dictation copies it.
+- **Dictations kept in view:** none by default, or the last one, two or three.
+- **Messages are shown in full,** not cut to the overlay's width.
+
+**Menubar icon**
+- **Opening Open Whisperer again while it runs opens Settings.** macOS hides menubar icons it has no room for, beside the notch for example; the app then stays reachable from Applications or Spotlight. Before, opening it again did nothing.
+
+**Dictation**
+- **What goes wrong is said in the overlay.** A dictation that could not be transcribed used to end without a word; the overlay now says so, and says when the words are lost.
+- **A key touched late in a hold no longer deletes the dictation.** After the first 2 seconds, the recording ends there, goes to Recent Dictations and is not typed. In the first 2 seconds the press is a shortcut, as before, and nothing is recorded.
+- **A press that records nothing says so.** While the last dictation was still being transcribed or typed, a new press did nothing; the overlay now says "Not recording: the last dictation was not finished yet."
+- **Hands-Free stops a recording after 10 minutes,** as the other modes do: kept in Recent Dictations, never typed. In a room that had become louder it could record without end, then type and send all of it.
+- **Switching between Hold-to-Talk and Press-to-Talk no longer throws away a dictation** under way.
+
+**Spoken replies**
+- **A shortcut no longer ends a spoken reply.** With Ctrl as the key, every Ctrl+C while a reply played ended it and every reply that waited. The reply now goes on from the sentence that was cut.
+- **A line of only symbols or an emoji is skipped.** It was spoken as about a second of noise.
+- **Replies come back by themselves after a failed check of the app's own files,** for example while the app was being replaced on disk. Before, they stayed silent until Try Again or a restart.
+- **When the voice server stops by itself, the app says so,** in Settings and in the menubar menu, and Try Again starts it. Before, it still said "Running".
+- **Many `speak.sh` calls at once take turns.** Before, they could pause the voice for every agent. A cancelled call stops its work.
+- **The first reply after launch no longer waits** for language detection to load.
+
+**For other programs on the same Mac**
+- **`GET /v1/state`** answers what the app is doing: recording, speaking, muted, the voice, and the app the last dictation went to.
+- **`POST /v1/audio/play` answers an id,** and **`POST /v1/audio/stop`** stops the text with that id and no other.
+- As before, only programs on the same Mac reach these calls, and a request from a web page is refused.
+
+**After the update:** an overlay that was never resized becomes the small one; a width set by hand is kept. The agents' hooks and Pi's extension are unchanged: nothing to approve or reload.
+
+**Not yet seen by us on a display:** the overlay was built on a Mac without one, and checked in pictures of the real window. If text on glass is hard to read on your screen, choose **Theme colour** in Settings → Dictation.
+
 ### 2.1.2
 
 A bug-fix release, from a review of the whole app.
@@ -208,7 +249,7 @@ A bug-fix release, from a review of the whole app.
 
 ## Install
 
-[**Download OpenWhisperer-2.1.2.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.1.2/OpenWhisperer-2.1.2.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
+[**Download OpenWhisperer-2.2.0.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.2.0/OpenWhisperer-2.2.0.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
 
 ### First launch on a new Mac
 
@@ -217,7 +258,7 @@ OpenWhisperer isn't signed with a paid Apple Developer ID, so macOS blocks the f
 - **macOS 15 (Sequoia) and later:** open the app and dismiss the *"Apple could not verify…"* warning. Then open **System Settings → Privacy & Security**, scroll to *"OpenWhisperer was blocked"*, and click **Open Anyway**. (Right-click → Open no longer gets past this on macOS 15.)
 - **Any macOS, from Terminal:** clear the download's quarantine flag before you open the DMG:
   ```bash
-  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.1.2.dmg
+  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.2.0.dmg
   ```
   If you already copied the app to Applications: `xattr -cr /Applications/OpenWhisperer.app`
 
@@ -316,7 +357,7 @@ The text goes only to the chosen app, never to another one. When that app is not
 
 Enable **Auto-Submit** to automatically submit after every transcription — no trigger word needed. The transcribed text is typed and Enter is pressed. If you do say "send", "send it", "submit" or "enter" on its own at the end (its own sentence, or after a comma), that word is left out; so is "go ahead" as its own sentence. The same holds in Hands-Free.
 
-**Barge-in:** a reply that is playing stops the moment recording starts (the trigger key pressed, or "hold on" said in Hands-Free), so there is no waiting for it to finish.
+**Barge-in:** a reply that is playing stops the moment recording starts (the trigger key pressed, or "hold on" said in Hands-Free), so there is no waiting for it to finish. In Hold-to-Talk, a shortcut with the trigger key (Ctrl+C with Ctrl as the key) only interrupts the reply: it goes on from the sentence that was cut.
 
 ### Fallback: macOS Dictation
 
@@ -459,6 +500,10 @@ cd app
 ```
 
 `swift run OpenWhisperer --serve-tts` also starts the server, but nothing is spoken there: `/v1/audio/speech` answers 500.
+
+### Pictures of the overlay
+
+`OpenWhisperer --render-overlay <folder>` draws the overlay in 23 states into PNG files, each over a white, a black and a coloured page, and exits. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
 
 ### For other programs on the same Mac
 
