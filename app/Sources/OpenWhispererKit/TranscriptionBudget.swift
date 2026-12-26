@@ -25,13 +25,14 @@ public enum TranscriptionBudget {
     }
 }
 
-/// The longest a hold- or press-to-talk recording may run before it is stopped and transcribed.
+/// The longest a recording may run, in any mode, before it is stopped and transcribed.
 ///
 /// A forgotten press-to-talk (or a release no layer ever saw) would otherwise record without end.
-/// Ten minutes is far beyond any dictation; hitting it stops and transcribes into the history,
-/// but **types nothing** — nobody is watching, the captured target app may have changed, and
-/// Auto-Submit would press Enter after ten minutes of room audio. Hands-free is exempt: it
-/// segments on silence by itself.
+/// So would hands-free, which ends a recording after a silence: the silence is judged by the
+/// room's noise when hands-free was switched on, and in a room that has become louder it never
+/// comes. Ten minutes is far beyond any dictation; hitting it stops and transcribes into the
+/// history, but **types nothing** — nobody is watching, the captured target app may have changed,
+/// and Auto-Submit or hands-free would press Enter after ten minutes of room audio.
 public enum RecordingCap {
     public static let seconds: TimeInterval = 600
 }

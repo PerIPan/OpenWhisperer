@@ -67,7 +67,7 @@ public enum AutoFocusResolution: Equatable {
     }
 }
 
-/// Why a dictation was not typed, or typed but not sent. One source for the wording,
+/// Why a dictation was not transcribed, not typed, or typed but not sent. One source for the wording,
 /// shown in the overlay's status line and in Settings → Dictation.
 ///
 /// A dictation that did not (all) reach the app can be found in the menubar's Recent
@@ -100,6 +100,17 @@ public enum DeliveryRefusal: Equatable {
     /// The microphone went away and none could be opened: the recording ends there. Typed,
     /// but never sent unfinished.
     case microphoneStopped
+    /// Another key went down late in a hold (`HoldTiming`). Transcribed, never typed.
+    case otherKeyPressed
+    /// The recording reached `RecordingCap`. Transcribed, never typed: nobody is watching.
+    case recordingTooLong
+    /// The trigger key was pressed while the dictation before was still transcribed or typed:
+    /// that press records nothing.
+    case lastNotFinished
+    /// The speech model failed on the whole recording, or could not be loaded.
+    case notTranscribed
+    /// The transcription ran past its `TranscriptionBudget`.
+    case transcriptionTimedOut
 
     public var message: String {
         switch self {
@@ -114,19 +125,35 @@ public enum DeliveryRefusal: Equatable {
         case .endMissing: return "Typed, not sent: the last part could not be transcribed."
         case .modelWasSlow: return "Not sent: the speech model took several minutes to get ready."
         case .microphoneStopped: return "Typed, not sent: the microphone stopped during the recording."
+        case .otherKeyPressed: return "Not typed: another key was pressed during the recording."
+        case .recordingTooLong: return "Not typed: the recording was stopped after \(Int(RecordingCap.seconds / 60)) minutes."
+        case .lastNotFinished: return "Not recording: the last dictation was not finished yet."
+        case .notTranscribed: return "Not transcribed: the speech model failed. \(Self.lost)"
+        case .transcriptionTimedOut: return "Not transcribed: the speech model took too long. \(Self.lost)"
         }
     }
 
     /// Where a dictation that was not typed can be found.
     public static let whereKept = "It is in Recent Dictations, in the menu bar."
 
+    /// A dictation without a transcription is gone: the recording is not kept.
+    static let lost = "The dictation is lost."
+
+    /// The speech model's own failure message, when a dictation that waited for the model went
+    /// with it: the overlay shows that message before any refusal.
+    public static func withLostDictation(_ modelFailure: String) -> String {
+        modelFailure.hasPrefix(lost) ? modelFailure : lost + " " + modelFailure
+    }
+
     /// The line to show: `message`, and where the text is when it did not all reach the app.
     /// `kept` is false when there was no text to keep (a bare "send", nothing transcribed).
     public func status(kept: Bool = true) -> String {
         switch self {
-        case .focusAppNotOpen, .targetQuit, .notInFront, .partlyTyped, .partMissing:
+        case .focusAppNotOpen, .targetQuit, .notInFront, .partlyTyped, .partMissing, .otherKeyPressed,
+             .recordingTooLong:
             return kept ? message + " " + Self.whereKept : message
-        case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped:
+        case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped,
+             .lastNotFinished, .notTranscribed, .transcriptionTimedOut:
             return message
         }
     }

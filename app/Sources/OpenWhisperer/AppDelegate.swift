@@ -127,8 +127,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeyManager.onCombo = { [weak self] in
             guard let self else { return }
             // Hold-to-talk started recording on key down; the press was a shortcut (Ctrl+C,
-            // Ctrl+click), so discard it. Before #26's fix the release was swallowed instead and the
-            // recording ran until the next tap.
+            // Ctrl+click), so discard it, or finish it untyped when it came late in a dictation.
+            // Before #26's fix the release was swallowed instead and the recording ran until the
+            // next tap.
             if self.dictationManager.interactionMode == .holdToTalk {
                 self.dictationManager.holdToTalkCancel()
             }

@@ -49,9 +49,10 @@ public struct PlaybackLedger<Clip> {
         for clip in clips { _ = add(clip) }
     }
 
-    /// The clips to schedule again on the new output, in order.
-    public mutating func replay() -> [Entry] {
-        replays += 1
+    /// The clips to schedule again, in order. `isRetry`: because the output went away. After a
+    /// pause it is false: how often the user presses a shortcut says nothing about the output.
+    public mutating func replay(isRetry: Bool = true) -> [Entry] {
+        if isRetry { replays += 1 }
         return entries
     }
 
