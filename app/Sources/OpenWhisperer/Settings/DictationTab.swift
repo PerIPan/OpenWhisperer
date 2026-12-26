@@ -189,6 +189,41 @@ struct DictationTab: View {
                     .frame(width: 110)
                 }
 
+                // The overlay's face, and whether it is out of sight at rest. Both apply to
+                // every style; dimmed while the overlay is off.
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Color.clear.frame(width: 16, height: 1)
+                        Text("Overlay face").font(OWFont.body(11))
+                        Spacer()
+                        OWMenuPicker(
+                            selection: Binding(
+                                get: { overlay.face.rawValue },
+                                set: { overlay.setFace(OverlayFace.parse($0)) }
+                            ),
+                            options: OverlayFace.allCases.map { (id: $0.rawValue, label: $0.label) }
+                        )
+                        .frame(width: 110)
+                    }
+                    Text(OverlayFace.explanation)
+                        .font(OWFont.caption())
+                        .foregroundColor(OWColor.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 24)
+                    OWCheckbox(label: OverlayPresence.activeOnlyLabel, isOn: Binding(
+                        get: { overlay.activeOnly },
+                        set: { overlay.setActiveOnly($0) }
+                    ))
+                    .padding(.leading, 24)
+                    Text(OverlayPresence.activeOnlyExplanation)
+                        .font(OWFont.caption())
+                        .foregroundColor(OWColor.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 24)
+                }
+                .disabled(!overlay.isVisible)
+                .opacity(overlay.isVisible ? 1 : 0.5)
+
                 if let err = dictationManager.error {
                     InlineBadge(text: err, color: OWColor.danger)
                 }

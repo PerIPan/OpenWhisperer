@@ -28,7 +28,7 @@ func appWindowFailures() -> [String] {
     }
 
     for (name, text) in code {
-        let made = count(#"\b(NSWindow|NSPanel|KeyableWindow)\("#, in: text)
+        let made = count(#"\b(NSWindow|NSPanel|OverlayPanel)\("#, in: text)
         windows += made
         if made > count(#"\bThemeManager\.style\("#, in: text) {
             failures.append("\(name) makes a window without ThemeManager.style(_:) — its labels can be invisible in Dark Mode")

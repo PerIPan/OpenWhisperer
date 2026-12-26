@@ -144,5 +144,28 @@ func overlayPresenceFailures() -> [String] {
     expect(OverlaySize.defaultSize.width <= 220 && OverlaySize.defaultSize.height <= 84, "size.minimal",
            "the default is no larger than 2.1's: got \(OverlaySize.defaultSize.fileValue)")
 
+    // The grip's words.
+    let labels = (0...OverlayText.maxPinned).map(OverlayText.pinnedLabel)
+    if labels != ["No dictation stays in view", "The last dictation stays in view",
+                  "The last 2 dictations stay in view", "The last 3 dictations stay in view"] {
+        failures.append("OverlayText.pinnedLabel: \(labels)")
+    }
+    if OverlayText.pinnedLabel(9) != OverlayText.pinnedLabel(OverlayText.maxPinned)
+        || OverlayText.pinnedLabel(-1) != OverlayText.pinnedLabel(0) {
+        failures.append("OverlayText.pinnedLabel must clamp like clampPinned")
+    }
+    // Settings' words name the real times, and both plates stay inside what was checked.
+    if !OverlayPresence.activeOnlyExplanation.contains("stays 8 to 20 seconds") {
+        failures.append("OverlayPresence.activeOnlyExplanation must name linger's range: \(OverlayPresence.activeOnlyExplanation)")
+    }
+    if OverlayFace.explanation.isEmpty || OverlayPresence.activeOnlyLabel.isEmpty {
+        failures.append("the overlay's Settings wording must not be empty")
+    }
+    for face in OverlayFace.allCases where !OverlayFace.explanation.contains(face.label) {
+        failures.append("OverlayFace.explanation must name \(face.label), as the picker does")
+    }
+    if !(0.5...1).contains(OverlayFace.textPlateOpacity) || !(0.5...1).contains(OverlayFace.casingOpacity) {
+        failures.append("the glass face's plates must stay between 0.5 and 1")
+    }
     return failures
 }

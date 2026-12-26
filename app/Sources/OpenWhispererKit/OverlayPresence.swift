@@ -32,6 +32,18 @@ public enum OverlayFace: String, CaseIterable, Equatable {
         case .themed: return "Theme colour"
         }
     }
+
+    /// Under the picker in Settings.
+    public static let explanation = "Glass shows what is behind the overlay; text and wave sit on plates of the theme's colour. "
+        + "Theme colour fills the whole overlay. With Reduce Transparency on in macOS, the overlay is always filled."
+
+    /// On glass, the opacity of the plate of the page colour under text. Not seen on a screen
+    /// when it was set: 0.72 keeps the ink at 4.5:1 or more over a black and over a white
+    /// backdrop in every theme (`OWThemeChecks`), so tune it upward only.
+    public static let textPlateOpacity: Double = 0.72
+    /// On glass, the opacity of the casing of the page colour around the wave's bars and the
+    /// grip: 3:1 or more for the bars, same check.
+    public static let casingOpacity: Double = 0.80
 }
 
 /// Whether the overlay is on screen.
@@ -42,6 +54,12 @@ public enum OverlayPresence {
     public static func linger(characters: Int) -> TimeInterval {
         min(20, max(8, Double(max(characters, 0)) / 20))
     }
+    /// "Show only while active", in Settings.
+    public static let activeOnlyLabel = "Show only while active"
+    public static let activeOnlyExplanation = "Hidden at rest. Shown while recording, transcribing and reading aloud, "
+        + "and for messages. The text of a dictation stays \(Int(linger(characters: 0))) to "
+        + "\(Int(linger(characters: .max))) seconds."
+
     /// Seconds it stays after the pointer left it, when the time above ran out under the pointer.
     public static let lingerAfterHover: TimeInterval = 3
     /// A recording shows the overlay only after this long, so a shortcut with the trigger key
@@ -102,6 +120,16 @@ public enum OverlayText {
     /// while it is fresh.
     public static func rows(pinned: Int, available: Int, newestIsFresh: Bool) -> Int {
         min(max(available, 0), max(clampPinned(pinned), newestIsFresh ? 1 : 0))
+    }
+
+    /// What the grip has set, in words: shown while it is dragged, since with no dictation yet
+    /// nothing else changes.
+    public static func pinnedLabel(_ pinned: Int) -> String {
+        switch clampPinned(pinned) {
+        case 0: return "No dictation stays in view"
+        case 1: return "The last dictation stays in view"
+        case let n: return "The last \(n) dictations stay in view"
+        }
     }
 
     /// The least the text area gets when the screen leaves less: about one line.

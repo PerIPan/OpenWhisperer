@@ -142,6 +142,12 @@ enum Paths {
     static let overlaySize = appSupport.appendingPathComponent("overlay_size")
     /// Wave-overlay transcript-line count (0…3), the 1.6.0 resize-grip pref.
     static let overlayLines = appSupport.appendingPathComponent("overlay_lines")
+    /// The overlay's face: `glass` (the default since 2.2.0) or `themed`.
+    static let overlayFace = appSupport.appendingPathComponent("overlay_face")
+    /// Presence = "Show only while active": the overlay is out of sight at rest.
+    static let overlayActiveOnly = appSupport.appendingPathComponent("overlay_active_only")
+    /// Where the overlay was dragged to: `x,y` of its bottom left corner, in screen points.
+    static let overlayPosition = appSupport.appendingPathComponent("overlay_position")
 
     /// Most recently connected agent (claudeCode, codexCLI, pi, antigravity)
     static let selectedPlatform = appSupport.appendingPathComponent("selected_platform")

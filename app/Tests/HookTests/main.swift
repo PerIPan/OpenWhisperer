@@ -28,6 +28,7 @@ failures += deleteModelsFailures()
 failures += voiceRestEndFailures()
 failures += overlayLinesFailures()
 failures += appWindowFailures()
+failures += overlayWindowFailures()
 failures += jqBundleFailures()
 failures += bundledLicencesFailures()
 

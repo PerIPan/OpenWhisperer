@@ -161,6 +161,34 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// The app was opened again while it runs (Finder, Spotlight, Launchpad). It has no Dock
+    /// icon and no window to bring forward, so through 2.1 this did nothing. With the menubar
+    /// icon out of sight (macOS hides the icons it has no room for, beside a notch or under a
+    /// long menu) that left no way to reach the app but to quit it. Settings is opened, whatever
+    /// else is open: the overlay is a window too, so `flag` says nothing here.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        logMenuBarIcon()
+        SettingsWindow.show(tab: SettingsWindow.preferredTab(for: self), appDelegate: self)
+        return false
+    }
+
+    /// Where the menubar icon is when the app is opened again: a report of a lost icon can then
+    /// tell "no room in the menu bar" (a window that is there, and covered or off the screen)
+    /// from "no icon at all". No cause is settled yet (26 Dec 2026).
+    private func logMenuBarIcon() {
+        let icons = NSApp.windows.filter { $0.className.contains("StatusBar") }
+        guard !icons.isEmpty else {
+            NSLog("Reopened: no menubar icon window")
+            return
+        }
+        for window in icons {
+            NSLog("Reopened: menubar icon frame %@, visible %d, on its screen %d, covered %d",
+                  NSStringFromRect(window.frame), window.isVisible ? 1 : 0,
+                  (window.screen?.frame.intersects(window.frame) ?? false) ? 1 : 0,
+                  window.occlusionState.contains(.visible) ? 0 : 1)
+        }
+    }
+
     /// A window of the app came to the front, perhaps after a permission was changed in System
     /// Settings.
     func applicationDidBecomeActive(_ notification: Notification) {

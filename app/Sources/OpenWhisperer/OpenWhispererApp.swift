@@ -122,7 +122,10 @@ private struct MenuBarMenu: View {
                     }
                 }
                 Divider()
-                Button("Clear") { history.clear() }
+                Button("Clear") {
+                    history.clear()
+                    overlay.clearLines()   // the overlay shows the last of them
+                }
             }
             Divider()
             Text(TranscriptHistoryBuffer.footer)
