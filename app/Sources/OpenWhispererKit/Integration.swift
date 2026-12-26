@@ -27,7 +27,7 @@ public enum Integration: CaseIterable, Sendable {
 
     public var withOpenWhisperer: String {
         switch self {
-        case .hcGUI: return "With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer, in a voice for each agent."
+        case .hcGUI: return "With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent."
         }
     }
 
