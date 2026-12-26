@@ -18,7 +18,7 @@ class ServerManager: ObservableObject {
     var ttsModel: String {
         "Pocket TTS, \(PocketReadiness.languageName(selectedVoice.model.language))"
     }
-    /// Why the last start failed, as the user reads it. Empty unless `status` is `.error`.
+    /// Why the server does not run, as the user reads it. Empty unless `status` is `.error`.
     @Published var lastError: String = ""
 
     /// Each Pocket model's state, by model name, kept current from `PocketSpeaker`'s board. The
@@ -98,7 +98,8 @@ class ServerManager: ObservableObject {
     }
 
     /// Start the embedded server and the TTS model's background fetch. `.starting` until the
-    /// listener is bound, then `.running`; `.error` (with `lastError`) on a bind failure.
+    /// listener is bound, then `.running`; `.error` (with `lastError`) on a bind failure, and when
+    /// the server dies later.
     func startAll() {
         let work = { [self] in
             guard httpServer == nil else { return }
@@ -115,7 +116,7 @@ class ServerManager: ObservableObject {
             do {
                 // `start` throws only for bad parameters; the bind is asynchronous and reports
                 // through the callback. Nothing is committed until the listener is `.ready`.
-                try server.start { [weak self] result in
+                try server.start(bound: { [weak self] result in
                     DispatchQueue.main.async {
                         guard let self, generation == self.startGeneration else { return }
                         switch result {
@@ -137,7 +138,12 @@ class ServerManager: ObservableObject {
                             self.fail(port: requestedPort, error)
                         }
                     }
-                }
+                }, died: { [weak self] error in
+                    DispatchQueue.main.async {
+                        guard let self, generation == self.startGeneration else { return }
+                        self.serverDied(port: requestedPort, error)
+                    }
+                })
                 httpServer = server
             } catch {
                 fail(port: requestedPort, error)
@@ -159,6 +165,17 @@ class ServerManager: ObservableObject {
         lastError = VoiceServerStatus.startFailure(port: port, inUse: inUse, reason: error.localizedDescription)
         status = .error
         NSLog("TTS server failed to start: \(error)")
+    }
+
+    /// The server failed after it had started: no agent reaches `speak` until it is started again
+    /// (Try Again in General, Start Server in Advanced).
+    private func serverDied(port: Int, _ error: Error) {
+        httpServer?.stop()
+        httpServer = nil
+        listenerReady = false
+        lastError = VoiceServerStatus.runFailure(port: port, reason: error.localizedDescription)
+        status = .error
+        NSLog("TTS server stopped by itself: \(error)")
     }
 
     /// `.running` only once both halves are up; a failure has already set `.error` and wins.

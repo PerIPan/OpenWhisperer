@@ -37,7 +37,10 @@ final class TTSHTTPServer: @unchecked Sendable {
     /// on the first `.ready`, `.failure` on `.failed` before that. Callers must not treat a
     /// non-throwing return as a bound port — 2.0.8's first cut did, and would have re-pointed
     /// every agent at a port another process owned.
-    func start(bound: @escaping (Result<Void, Error>) -> Void) throws {
+    ///
+    /// `died` hears of a listener that fails after its `.ready`, on the same queue. It answers no
+    /// request any more and does not come back by itself.
+    func start(bound: @escaping (Result<Void, Error>) -> Void, died: @escaping (Error) -> Void) throws {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
         params.requiredInterfaceType = .loopback  // localhost only
@@ -54,7 +57,7 @@ final class TTSHTTPServer: @unchecked Sendable {
                 // Surface a bind failure (e.g. port already in use) instead of silently
                 // appearing healthy while the endpoint is dead.
                 NSLog("TTSHTTPServer: listener failed on port \(boundPort): \(err)")
-                guard !reported else { return }
+                guard !reported else { return died(err) }
                 reported = true
                 bound(.failure(err))
             default:

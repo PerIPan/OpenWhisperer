@@ -359,8 +359,8 @@ struct GeneralTab: View {
             + (serverManager.status == .running ? ". Replies are spoken once it is ready." : "")
     }
 
-    /// The voice server could not start, most often because its port is taken: no agent can reach
-    /// `speak`. The port is in Advanced.
+    /// The voice server could not start, most often because its port is taken, or it stopped by
+    /// itself: no agent can reach `speak`. The port is in Advanced.
     @ViewBuilder
     private var serverProblemBanner: some View {
         if serverManager.status == .error {
