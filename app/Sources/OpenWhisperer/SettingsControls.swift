@@ -56,7 +56,7 @@ struct OWCardHeader: View {
                 .font(OWFont.serif(13))
                 .foregroundColor(OWColor.ink)
             if let help {
-                OWInfoTip(text: help)
+                OWInfoTip(text: help, subject: title)
             }
         }
     }
@@ -70,6 +70,9 @@ struct OWCardHeader: View {
 /// so the bubble is always visible and never clipped by the card bounds.
 struct OWInfoTip: View {
     let text: String
+    /// What the text is about, for VoiceOver ("Help: Overlay face"): several icons that are all
+    /// called "Help" cannot be told apart.
+    var subject: String? = nil
     @State private var show = false
 
     var body: some View {
@@ -80,7 +83,7 @@ struct OWInfoTip: View {
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
-            .accessibilityLabel("Help")
+            .accessibilityLabel(subject.map { "Help: \($0)" } ?? "Help")
             .accessibilityValue(text)
             .onHover { show = $0 }
             .popover(isPresented: $show, arrowEdge: .bottom) {

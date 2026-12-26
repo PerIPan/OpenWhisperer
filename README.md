@@ -300,7 +300,7 @@ Everything else lives in the **Settings** window (⌘,), across five tabs:
 
 **General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Cream · Light · Dark · Pastel · Champagne · Sky), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
 
-Hover the **ⓘ** on any section for in-app help.
+Hover the **ⓘ** on any section, or next to one of the overlay's settings, for in-app help.
 
 ## Voice Input Modes
 

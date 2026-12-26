@@ -37,6 +37,54 @@ func defaultModeFailures() -> [String] {
     return failures
 }
 
+/// Settings → Dictation: the overlay's three explanations are behind info icons, not on the page
+/// (owner, 26 Dec 2026).
+///
+/// - Each is given to an `OWInfoTip`, and to nothing else.
+/// - No icon is inside a view that can be disabled: a disabled button opens neither on a click nor
+///   with Space, and the explanation is needed most where a setting is dimmed.
+/// - What such a reader would miss stays on the page: why a row is dimmed, and why the overlay is
+///   filled with Glass chosen.
+func overlayInfoTipFailures() -> [String] {
+    var failures: [String] = []
+    guard let tab = appSourceCode()["DictationTab.swift"] else { return ["DictationTab.swift could not be read"] }
+
+    for text in ["OverlayFace.explanation", "OverlayPresence.activeOnlyExplanation", "OverlayText.pinnedSettingExplanation"] {
+        let escaped = NSRegularExpression.escapedPattern(for: text)
+        let uses = captures("(\(escaped))\\b", in: tab).count
+        let tips = captures("OWInfoTip\\(\\s*text:\\s*(\(escaped))\\b", in: tab).count
+        if tips != 1 || uses != 1 {
+            failures.append("DictationTab must give \(text) to one OWInfoTip and use it nowhere else: \(tips) info icon(s), \(uses) use(s)")
+        }
+    }
+    // Both are asked for, and both are drawn: `overlayNote` is what draws one.
+    let drawn = captures(#"(?<!func )\b(overlayNote)\("#, in: tab).count
+    if !tab.contains(".filledNote(") || !tab.contains(".pinnedSettingNote(") || drawn != 2 {
+        failures.append("DictationTab must draw OverlayFace.filledNote and OverlayText.pinnedSettingNote on the page, \(drawn) line(s) drawn: an explanation behind an icon does not say why a row is dimmed or the overlay filled")
+    }
+
+    var icons = 0
+    var from = tab.startIndex
+    while let icon = tab.range(of: "OWInfoTip(", range: from..<tab.endIndex) {
+        icons += 1
+        from = icon.upperBound
+        let off = Set(modifiers(onAndAround: icon, in: tab)).intersection(["disabled", "dimmed"])
+        if !off.isEmpty {
+            let line = tab[..<icon.lowerBound].reduce(1) { $1 == "\n" ? $0 + 1 : $0 }
+            failures.append("DictationTab.swift:\(line): an info icon is inside a view with .\(off.sorted().joined(separator: ", .")): it cannot be opened while its setting is dimmed")
+        }
+    }
+    // The settings are a view of their own: what is put on it where it is used holds its icons too.
+    if let use = tab.range(of: #"(?<!var )\boverlaySettings\b"#, options: .regularExpression) {
+        let off = Set(chain(after: use.upperBound, in: tab)).intersection(["disabled", "dimmed"])
+        if !off.isEmpty { failures.append("DictationTab: overlaySettings is used with .\(off.sorted().joined(separator: ", .")): its info icons cannot be opened then") }
+    } else {
+        failures.append("DictationTab must show overlaySettings")
+    }
+    if icons == 0 { failures.append("no OWInfoTip found in DictationTab: the check of the disabled views reads nothing") }
+    return failures
+}
+
 /// The app target's sources without comments, by file name.
 private func appSourceCode() -> [String: String] {
     let sources = Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer")
@@ -54,5 +102,57 @@ private func captures(_ pattern: String, in text: String) -> [[String]] {
     let regex = try! NSRegularExpression(pattern: pattern)
     return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
         (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
+    }
+}
+
+/// The names of the modifiers (`.name(…)`) on the view made by `call`, whose range ends with its
+/// opening parenthesis, and on every view whose braces hold it.
+private func modifiers(onAndAround call: Range<String.Index>, in code: String) -> [String] {
+    var i = code.index(before: call.upperBound)
+    skipBlock(from: &i, in: code)
+    var names = readChain(from: &i, in: code)
+    while i < code.endIndex {
+        switch code[i] {
+        case "{": skipBlock(from: &i, in: code)
+        case "}":
+            i = code.index(after: i)
+            names += readChain(from: &i, in: code)
+        default: i = code.index(after: i)
+        }
+    }
+    return names
+}
+
+/// The names of the modifiers that follow the view that ends at `position`.
+private func chain(after position: String.Index, in code: String) -> [String] {
+    var i = position
+    return readChain(from: &i, in: code)
+}
+
+private func readChain(from i: inout String.Index, in code: String) -> [String] {
+    var names: [String] = []
+    func skipSpace() { while i < code.endIndex, code[i].isWhitespace { i = code.index(after: i) } }
+    while true {
+        skipSpace()
+        guard i < code.endIndex, code[i] == "." else { return names }
+        i = code.index(after: i)
+        let start = i
+        while i < code.endIndex, code[i].isLetter || code[i].isNumber { i = code.index(after: i) }
+        names.append(String(code[start..<i]))
+        if i < code.endIndex, code[i] == "(" { skipBlock(from: &i, in: code) }
+        skipSpace()
+        if i < code.endIndex, code[i] == "{" { skipBlock(from: &i, in: code) }
+    }
+}
+
+/// Past the parenthesis or brace that opens at `i`, to after the one that closes it.
+private func skipBlock(from i: inout String.Index, in code: String) {
+    let open = code[i], close: Character = open == "(" ? ")" : "}"
+    var depth = 0
+    while i < code.endIndex {
+        if code[i] == open { depth += 1 }
+        if code[i] == close { depth -= 1 }
+        i = code.index(after: i)
+        if depth == 0 { return }
     }
 }

@@ -189,68 +189,74 @@ struct DictationTab: View {
                     .frame(width: 110)
                 }
 
-                // The overlay's face, and whether it is out of sight at rest. Both apply to
-                // every style; dimmed while the overlay is off.
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Color.clear.frame(width: 16, height: 1)
-                        Text("Overlay face").font(OWFont.body(11))
-                        Spacer()
-                        OWMenuPicker(
-                            selection: Binding(
-                                get: { overlay.face.rawValue },
-                                set: { overlay.setFace(OverlayFace.parse($0)) }
-                            ),
-                            options: OverlayFace.allCases.map { (id: $0.rawValue, label: $0.label) }
-                        )
-                        .frame(width: 110)
-                    }
-                    Text(OverlayFace.explanation)
-                        .font(OWFont.caption())
-                        .foregroundColor(OWColor.inkSoft)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 24)
-                    OWCheckbox(label: OverlayPresence.activeOnlyLabel, isOn: Binding(
-                        get: { overlay.activeOnly },
-                        set: { overlay.setActiveOnly($0) }
-                    ))
-                    .padding(.leading, 24)
-                    Text(OverlayPresence.activeOnlyExplanation)
-                        .font(OWFont.caption())
-                        .foregroundColor(OWColor.inkSoft)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 24)
-                    // The grip on the overlay sets the same, but it shows only under the
-                    // pointer and VoiceOver cannot drag it.
-                    HStack(spacing: 8) {
-                        Color.clear.frame(width: 16, height: 1)
-                        Text(OverlayText.pinnedSettingLabel).font(OWFont.body(11))
-                        Spacer()
-                        OWMenuPicker(
-                            selection: Binding(
-                                get: { overlay.transcriptLines },
-                                set: { overlay.setPinned($0) }
-                            ),
-                            options: (0...OverlayText.maxPinned).map { (id: $0, label: OverlayText.pinnedOption($0)) }
-                        )
-                        .frame(width: 110)
-                    }
-                    .disabled(overlay.analyzerStyle != .wave)
-                    .opacity(overlay.analyzerStyle == .wave ? 1 : 0.5)
-                    Text(OverlayText.pinnedSettingExplanation)
-                        .font(OWFont.caption())
-                        .foregroundColor(OWColor.inkSoft)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 24)
-                }
-                .disabled(!overlay.isVisible)
-                .opacity(overlay.isVisible ? 1 : 0.5)
+                overlaySettings
 
                 if let err = dictationManager.error {
                     InlineBadge(text: err, color: OWColor.danger)
                 }
             }
         }
+    }
+
+    /// The overlay's face, whether it is out of sight at rest, and the dictations it keeps. A
+    /// setting that does not apply now is dimmed and off, label and control only: its info icon
+    /// stays reachable, since it says why.
+    private var overlaySettings: some View {
+        let off = !overlay.isVisible
+        let keptNote = OverlayText.pinnedSettingNote(style: overlay.analyzerStyle)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(OverlayFace.settingLabel).font(OWFont.body(11)).dimmed(off)
+                OWInfoTip(text: OverlayFace.explanation, subject: OverlayFace.settingLabel)
+                Spacer()
+                OWMenuPicker(
+                    selection: Binding(
+                        get: { overlay.face.rawValue },
+                        set: { overlay.setFace(OverlayFace.parse($0)) }
+                    ),
+                    options: OverlayFace.allCases.map { (id: $0.rawValue, label: $0.label) }
+                )
+                .frame(width: 110)
+                .dimmed(off)
+            }
+            if !off, let note = overlay.face.filledNote(reduceTransparency: overlay.reducesTransparency) {
+                overlayNote(note)
+            }
+            HStack(spacing: 6) {
+                OWCheckbox(label: OverlayPresence.activeOnlyLabel, isOn: Binding(
+                    get: { overlay.activeOnly },
+                    set: { overlay.setActiveOnly($0) }
+                ))
+                .dimmed(off)
+                OWInfoTip(text: OverlayPresence.activeOnlyExplanation, subject: OverlayPresence.activeOnlyLabel)
+            }
+            // The grip on the overlay sets the same, but it shows only under the
+            // pointer and VoiceOver cannot drag it.
+            HStack(spacing: 6) {
+                Text(OverlayText.pinnedSettingLabel).font(OWFont.body(11)).dimmed(off || keptNote != nil)
+                OWInfoTip(text: OverlayText.pinnedSettingExplanation, subject: OverlayText.pinnedSettingLabel)
+                Spacer()
+                OWMenuPicker(
+                    selection: Binding(
+                        get: { overlay.transcriptLines },
+                        set: { overlay.setPinned($0) }
+                    ),
+                    options: (0...OverlayText.maxPinned).map { (id: $0, label: OverlayText.pinnedOption($0)) }
+                )
+                .frame(width: 110)
+                .dimmed(off || keptNote != nil)
+            }
+            if !off, let keptNote { overlayNote(keptNote) }
+        }
+        .padding(.leading, 24)
+    }
+
+    /// A line under one of the overlay's settings, there only while it applies.
+    private func overlayNote(_ text: String) -> some View {
+        Text(text)
+            .font(OWFont.caption())
+            .foregroundColor(OWColor.inkSoft)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: - Language & vocabulary
@@ -509,5 +515,12 @@ struct DictationTab: View {
                 }
             }
         }
+    }
+}
+
+private extension View {
+    /// A label or a control whose setting does not apply now. Never around an info icon.
+    func dimmed(_ on: Bool) -> some View {
+        disabled(on).opacity(on ? 0.5 : 1)
     }
 }
