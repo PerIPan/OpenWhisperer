@@ -672,15 +672,10 @@ class DictationManager: ObservableObject {
             }
             activateHandsFree()
         case .pressToTalk, .holdToTalk:
-            // Ensure recorder is idle if switching away from hands-free
-            if recorder.state == .listening || recorder.state == .recording || recorder.state == .uploading {
-                uploadWatchdog?.cancel()
-                uploadWatchdog = nil
-                // Drop any in-flight transcription so its result can't type into the wrong app (T1.2)
-                activeTranscribeTask?.cancel()
-                activeTranscribeTask = nil
-                recorder.stopEngine()
-            }
+            // Coming from hands-free, `deactivateHandsFree` has closed the microphone. Between
+            // these two a dictation under way goes on: the next release or tap ends its recording,
+            // and what waits for the speech model is typed as it would have been.
+            break
         }
     }
 
