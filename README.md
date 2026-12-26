@@ -499,9 +499,11 @@ cd app
 
 `swift run OpenWhisperer --serve-tts` also starts the server, but nothing is spoken there: `/v1/audio/speech` answers 500.
 
-### Pictures of the overlay
+### Pictures of the overlay and the windows
 
 `OpenWhisperer --render-overlay <folder>` draws the overlay in 25 states into PNG files, each over a white, a black and a coloured page, and exits. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
+
+`OpenWhisperer --render-windows <folder>` does the same for the windows, in the theme that is set: every Settings tab, every step of first-run setup and the three small windows, with a list of their sizes. A theme that follows the Mac is drawn light and dark. No window is shown, no setting is changed, no permission is asked for, and no speech model or server is started. It ends with an error that names the picture when a window cuts off its content or is larger than it.
 
 ### For other programs on the same Mac
 
