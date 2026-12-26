@@ -10,19 +10,20 @@ func stateReportFailures() -> [String] {
         if got != want { failures.append("StateReport.\(name): got \(got), expected \(want)") }
     }
     func report(version: String? = "2.1.2", recording: Bool = false, speaking: Bool = false, muted: Bool = false,
-                autoSubmit: Bool = false, handsFree: Bool = false, storedFocus: String? = nil) -> StateReport {
+                autoSubmit: Bool = false, handsFree: Bool = false, storedFocus: String? = nil, target: String? = nil) -> StateReport {
         StateReport(version: version, recording: recording, speaking: speaking, muted: muted,
-                    autoSubmit: autoSubmit, handsFree: handsFree, storedFocus: storedFocus)
+                    autoSubmit: autoSubmit, handsFree: handsFree, storedFocus: storedFocus, target: target)
     }
 
-    // Exactly these keys, sorted; `focus` is there as null, never left out.
-    expect(report(), #"{"app":"OpenWhisperer","focus":null,"muted":false,"recording":false,"speaking":false,"submits":false,"version":"2.1.2"}"#, "atRest")
-    expect(report(recording: true, speaking: true, muted: true, autoSubmit: true, storedFocus: "bundleid:com.mitchellh.ghostty\n"),
-           #"{"app":"OpenWhisperer","focus":"bundleid:com.mitchellh.ghostty","muted":true,"recording":true,"speaking":true,"submits":true,"version":"2.1.2"}"#, "everything")
+    // Exactly these keys, sorted; `focus` and `target` are there as null, never left out.
+    expect(report(), #"{"app":"OpenWhisperer","focus":null,"muted":false,"recording":false,"speaking":false,"submits":false,"target":null,"version":"2.1.2"}"#, "atRest")
+    expect(report(recording: true, speaking: true, muted: true, autoSubmit: true, storedFocus: "bundleid:com.mitchellh.ghostty\n",
+                  target: "My Tool"),
+           #"{"app":"OpenWhisperer","focus":"bundleid:com.mitchellh.ghostty","muted":true,"recording":true,"speaking":true,"submits":true,"target":"My Tool","version":"2.1.2"}"#, "everything")
     // Each flag on its own key.
-    expect(report(recording: true), #"{"app":"OpenWhisperer","focus":null,"muted":false,"recording":true,"speaking":false,"submits":false,"version":"2.1.2"}"#, "recording")
-    expect(report(speaking: true), #"{"app":"OpenWhisperer","focus":null,"muted":false,"recording":false,"speaking":true,"submits":false,"version":"2.1.2"}"#, "speaking")
-    expect(report(muted: true), #"{"app":"OpenWhisperer","focus":null,"muted":true,"recording":false,"speaking":false,"submits":false,"version":"2.1.2"}"#, "muted")
+    expect(report(recording: true), #"{"app":"OpenWhisperer","focus":null,"muted":false,"recording":true,"speaking":false,"submits":false,"target":null,"version":"2.1.2"}"#, "recording")
+    expect(report(speaking: true), #"{"app":"OpenWhisperer","focus":null,"muted":false,"recording":false,"speaking":true,"submits":false,"target":null,"version":"2.1.2"}"#, "speaking")
+    expect(report(muted: true), #"{"app":"OpenWhisperer","focus":null,"muted":true,"recording":false,"speaking":false,"submits":false,"target":null,"version":"2.1.2"}"#, "muted")
 
     func field(_ key: String, _ report: StateReport) -> Any? {
         ((try? JSONSerialization.jsonObject(with: report.json)) as? [String: Any])?[key]
@@ -36,6 +37,13 @@ func stateReportFailures() -> [String] {
     }
     for empty in ["", " \n"] where !(field("focus", report(storedFocus: empty)) is NSNull) {
         failures.append("StateReport.focus: \(empty.debugDescription) should be null")
+    }
+    // The app a dictation went to: by bundle id, by name, or none yet. App Focus says nothing about it.
+    for target in ["bundleid:com.mitchellh.ghostty", "My Tool", nil] as [String?] {
+        let got = field("target", report(storedFocus: "Code", target: target))
+        if target == nil ? !(got is NSNull) : got as? String != target {
+            failures.append("StateReport.target: \(String(describing: target)) gave \(String(describing: got))")
+        }
     }
     let odd = "  Caf\u{e9} \"Code\" \\ 1/2 \n"
     if field("focus", report(storedFocus: odd)) as? String != "Caf\u{e9} \"Code\" \\ 1/2" {

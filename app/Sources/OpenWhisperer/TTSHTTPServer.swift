@@ -263,7 +263,7 @@ final class TTSHTTPServer {
         }
     }
 
-    /// Asked once a second for hours, so it only reads: two flags behind locks and four small files.
+    /// Asked once a second for hours, so it only reads: three values behind locks and four small files.
     /// It waits for neither the main thread nor the player.
     private func state() -> StateReport {
         func isPresent(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
@@ -274,7 +274,8 @@ final class TTSHTTPServer {
             muted: isPresent(Paths.ttsMuted),
             autoSubmit: isPresent(Paths.autoSubmitFlag),
             handsFree: InteractionMode.load() == .handsFree,
-            storedFocus: try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8))
+            storedFocus: try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8),
+            target: DictationManager.lastTarget)
     }
 
     private func respondNotSpoken(_ conn: NWConnection, _ message: String) {

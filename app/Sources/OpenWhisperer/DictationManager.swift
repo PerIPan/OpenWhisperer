@@ -272,7 +272,7 @@ class DictationManager: ObservableObject {
         }
     }
 
-    // MARK: - Is a dictation under way (`GET /v1/state`)
+    // MARK: - What `GET /v1/state` says of dictation
 
     /// `dictationUnderWay`, for the HTTP server's queue. Stays false in `--serve-tts`, which has no
     /// dictation.
@@ -290,6 +290,21 @@ class DictationManager: ObservableObject {
         case .recording, .uploading: return handsFreeWait != .microphone
         case .idle, .listening: return false
         }
+    }
+
+    /// The app the newest dictation is typed into (`FocusTarget.naming`), for the HTTP server's queue.
+    /// Nil until there was one.
+    private static let newestTarget = OSAllocatedUnfairLock<String?>(initialState: nil)
+    static var lastTarget: String? { newestTarget.withLock { $0 } }
+
+    /// Called just before the note in `voice_turns` is written, in the same step: a program that
+    /// sees the note asks where that dictation went, and must not read the one before it. With no
+    /// captured app (0) the keys go to the app in front.
+    private static func publishTarget(_ pid: pid_t) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let app = pid == 0 ? NSWorkspace.shared.frontmostApplication : NSRunningApplication(processIdentifier: pid)
+        let target = FocusTarget.naming(bundleID: app?.bundleIdentifier, name: app?.localizedName)
+        newestTarget.withLock { $0 = target }
     }
 
     /// Called whenever something `dictationUnderWay` reads changes; the only writer of `dictating`.
@@ -1307,6 +1322,7 @@ class DictationManager: ObservableObject {
                 && (forceSubmit || FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)))
 
         if delivery.writesVoiceTurn {
+            Self.publishTarget(targetPID)
             // Record the dictation so the UserPromptSubmit hook can recognise its prompt as
             // a voice turn (content-correlation). Written BEFORE the auto-submit Enter so
             // the signal exists when the hook fires.

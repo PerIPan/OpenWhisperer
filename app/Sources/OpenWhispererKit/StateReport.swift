@@ -12,8 +12,10 @@ public struct StateReport {
     ///   - muted: Mute Spoken Replies is on.
     ///   - autoSubmit, handsFree: either way the app presses Enter after a dictation (`submits`).
     ///   - storedFocus: the content of `auto_focus_app`, nil without one.
+    ///   - target: the app the newest dictation is typed into, App Focus or not, in the same form
+    ///     (`FocusTarget.naming`); nil until there was one.
     public init(version: String?, recording: Bool, speaking: Bool, muted: Bool,
-                autoSubmit: Bool, handsFree: Bool, storedFocus: String?) {
+                autoSubmit: Bool, handsFree: Bool, storedFocus: String?, target: String?) {
         fields = [
             "app": "OpenWhisperer",
             "version": version.flatMap { $0.isEmpty ? nil : $0 } ?? "dev",
@@ -22,6 +24,7 @@ public struct StateReport {
             "muted": muted,
             "submits": autoSubmit || handsFree,
             "focus": storedFocus.flatMap(FocusTarget.stored) ?? NSNull(),
+            "target": target ?? NSNull(),
         ]
     }
 
