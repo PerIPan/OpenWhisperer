@@ -48,7 +48,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
             // NSHostingController propagates SwiftUI's intrinsic size as the window's
             // content size, so switching tabs resizes the window to fit each tab.
-            let controller = NSHostingController(rootView: AnyView(root))
+            let controller = NSHostingController(rootView: AnyView(root.owWindowBackdrop()))
             let w = NSWindow(contentViewController: controller)
             w.title = "Open Whisperer Settings"
             w.styleMask = [.titled, .closable]   // fixed size: no .resizable

@@ -20,18 +20,18 @@ extension NSColor {
     }
 
     /// A dynamic color that resolves to `light` in Aqua and `dark` in Dark Aqua.
-    static func ow(_ light: UInt32, _ dark: UInt32) -> NSColor {
+    static func ow(_ light: UInt32, _ dark: UInt32, opacity: Double = 1) -> NSColor {
         NSColor(name: nil) { appearance in
             let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            return NSColor(owHex: isDark ? dark : light)
+            return NSColor(owHex: isDark ? dark : light).withAlphaComponent(opacity)
         }
     }
 }
 
 extension Color {
     /// Wrap a dynamic NSColor as a SwiftUI Color (keeps light/dark adaptation).
-    static func ow(_ light: UInt32, _ dark: UInt32) -> Color {
-        Color(nsColor: .ow(light, dark))
+    static func ow(_ light: UInt32, _ dark: UInt32, opacity: Double = 1) -> Color {
+        Color(nsColor: .ow(light, dark, opacity: opacity))
     }
 }
 
@@ -46,13 +46,18 @@ enum OWColor {
     private static var light: OWPalette { ThemeManager.activePalettes.light }
     private static var dark: OWPalette { ThemeManager.activePalettes.dark }
 
-    private static func token(_ keyPath: KeyPath<OWPalette, UInt32>) -> Color {
-        .ow(light[keyPath: keyPath], dark[keyPath: keyPath])
+    private static func token(_ keyPath: KeyPath<OWPalette, UInt32>, opacity: Double = 1) -> Color {
+        .ow(light[keyPath: keyPath], dark[keyPath: keyPath], opacity: opacity)
     }
 
-    // Surfaces
+    // Surfaces. `page` and `surface` are solid in every theme: help bubbles, lists that open, a
+    // slider's knob and the overlay's plates are filled with them.
     static var page: Color { token(\.page) }
     static var surface: Color { token(\.surface) }
+    /// A card in a window: `surface`, see-through on glass.
+    static var card: Color { token(\.surface, opacity: ThemeManager.surfaces.card) }
+    /// Behind text in a window that has no card: `page`, see-through on glass (`owPlate`).
+    static var plate: Color { token(\.page, opacity: ThemeManager.surfaces.plate) }
     // Lines
     static var line: Color { token(\.line) }
     // Text ramp

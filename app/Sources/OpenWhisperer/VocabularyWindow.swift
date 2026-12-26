@@ -31,7 +31,7 @@ final class VocabularyWindow: NSObject, NSWindowDelegate {
             w.center()
             w.isReleasedWhenClosed = false
             w.delegate = owner
-            w.contentView = NSHostingView(rootView: VocabularyEditorView())
+            w.contentView = NSHostingView(rootView: VocabularyEditorView().owWindowBackdrop())
             ThemeManager.style(w)
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -62,6 +62,7 @@ private struct VocabularyEditorView: View {
         }
         .padding(16)
         .frame(minWidth: 380, minHeight: 300)
+        .owGlassCard(inset: 8)
     }
 
     /// Save on every edit (atomic); empty clears the file, matching the old inline behavior.

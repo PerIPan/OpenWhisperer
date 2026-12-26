@@ -32,7 +32,7 @@ struct FirstRunView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
+            header.owPlate()
             Divider().overlay(OWColor.line)
 
             ScrollView {
@@ -46,21 +46,27 @@ struct FirstRunView: View {
                             .foregroundColor(OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Not on a card, so on glass it needs a plate: from the header down to just
+                    // below it and as wide as the window. It takes no room.
+                    .background(OWColor.plate.padding(.horizontal, -Self.margin).padding(.top, -Self.margin).padding(.bottom, -6))
                     pane
                 }
-                .padding(16)
+                .padding(Self.margin)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(height: 330)
 
             Divider().overlay(OWColor.line)
-            downloadStrip
+            downloadStrip.owPlate()
             Divider().overlay(OWColor.line)
-            footer
+            footer.owPlate()
         }
         .frame(width: 520)
-        .background(OWColor.page)
     }
+
+    /// Around the panes.
+    private static let margin: CGFloat = 16
 
     // MARK: - Chrome
 

@@ -472,7 +472,7 @@ class InstructionWindow: NSObject, NSWindowDelegate {
             let hostingView = NSHostingView(rootView: InstructionView(
                 title: title,
                 instructions: instructions
-            ))
+            ).owWindowBackdrop())
             w.contentView = hostingView
             ThemeManager.style(w)
             w.makeKeyAndOrderFront(nil)
@@ -516,5 +516,6 @@ struct InstructionView: View {
             }
         }
         .padding(16)
+        .owGlassCard(inset: 8)
     }
 }

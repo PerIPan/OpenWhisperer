@@ -1,0 +1,168 @@
+import AppKit
+import OpenWhispererKit
+import SwiftUI
+
+extension View {
+    /// The ground every titled window of the app stands on: put on the root view that goes into
+    /// the window, before `ThemeManager.style`. Glass in a glass theme, otherwise the page colour.
+    /// `HookTests` fails for a file that makes a titled window without it.
+    func owWindowBackdrop() -> some View { modifier(OWWindowBackdrop()) }
+
+    /// On glass, a card behind text that has none in the solid themes. It is `inset` points
+    /// smaller than the view on each side and takes no room of its own, so the text sits in the
+    /// same place in every theme.
+    func owGlassCard(inset: CGFloat) -> some View {
+        background {
+            if ThemeManager.surfaces.isGlass {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(OWColor.card)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(OWColor.line, lineWidth: 0.6)
+                    )
+                    .padding(inset)
+            }
+        }
+    }
+
+    /// A strip of the window that holds text and is no card: the tab bar, first-run setup's header
+    /// and footer. A plate on glass, the page colour otherwise. It stops at the titlebar, which
+    /// has the backdrop's own plate: one on the other would show as a darker band.
+    func owPlate() -> some View {
+        background(OWColor.plate, ignoresSafeAreaEdges: [])
+    }
+}
+
+private struct OWWindowBackdrop: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            // For every label that sets no colour: the system's own is black or white by the
+            // window's appearance, and no contrast check covers it.
+            .foregroundColor(OWColor.ink)
+            .background(Backdrop().ignoresSafeArea().accessibilityHidden(true))
+    }
+
+    private struct Backdrop: NSViewRepresentable {
+        func makeNSView(context: Context) -> OWBackdropView { OWBackdropView() }
+        func updateNSView(_ view: OWBackdropView, context: Context) {}   // painted by ThemeManager
+    }
+}
+
+/// The back of a window, titlebar included. In a glass theme, from the back to the front: the glass
+/// (`OWGlass`), a wash of the page colour over all of it, and a plate under the window's title. In
+/// a solid one: the page colour.
+///
+/// `ThemeManager` says which, and makes the window see-through only while this view draws glass
+/// in it. The wash is what keeps the window a window: with something drawn at every point, its
+/// titlebar too, it has an edge, a shadow, and a titlebar that takes the press that moves it.
+final class OWBackdropView: NSView {
+    private let fills = OWBackdropFills()
+    private var glass: NSView?
+    /// The window it was in last. Weak, so that a window going away reads as none.
+    private weak var home: NSWindow?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        paint(.solid)   // until ThemeManager says otherwise
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("made in code only") }
+
+    /// Draw what `surfaces` asks for, in the palette in force.
+    func paint(_ surfaces: OWSurfaces) {
+        if surfaces.isGlass != (glass != nil) || fills.superview == nil {
+            glass?.removeFromSuperview()
+            fills.removeFromSuperview()
+            glass = surfaces.isGlass ? makeGlass() : nil
+            let back = glass ?? fills
+            addSubview(back)
+            OWGlass.pin(back, to: self)
+        }
+        fills.paint(surfaces)
+        repaintGlass()
+    }
+
+    /// The fills go inside the glass, not beside it: only its content has a promised place in front.
+    private func makeGlass() -> NSView {
+        // No corner radius: the window cuts its content to its own shape, and does not tell it.
+        if OWGlass.windowsUseSystemGlass,
+           let glass = OWGlass.system(holding: fills, cornerRadius: 0, in: effectiveAppearance) {
+            return glass
+        }
+        return OWGlass.blur(OWGlass.standInMaterial(in: effectiveAppearance), holding: [fills])
+    }
+
+    private func repaintGlass() {
+        if let glass { OWGlass.repaint(glass, in: effectiveAppearance) }
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        repaintGlass()   // Auto Glass; the fills are drawn again by themselves
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        ThemeManager.backdropMoved(self, from: home === window ? nil : home)
+        home = window
+    }
+
+    // MARK: - Moving the window
+
+    // The titlebar lets a press through to what is under it, and the window moves only if that
+    // view allows it. The glass and the fills are never asked: this view answers for them.
+    override var mouseDownCanMoveWindow: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+}
+
+/// The wash over the whole window, or the page colour, and the plate under the window's title.
+private final class OWBackdropFills: NSView {
+    private let ground = OWFillView()
+    private let titlePlate = OWFillView()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addSubview(ground)
+        addSubview(titlePlate)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("made in code only") }
+
+    func paint(_ surfaces: OWSurfaces) {
+        let palettes = ThemeManager.activePalettes
+        ground.color = .ow(palettes.light.page, palettes.dark.page,
+                           opacity: surfaces.isGlass ? OWSurfaces.washOpacity : 1)
+        titlePlate.color = .ow(palettes.light.page, palettes.dark.page, opacity: surfaces.plate)
+        titlePlate.isHidden = !surfaces.isGlass
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        ground.frame = bounds
+        // The titlebar's height: what the window keeps free of content at the top.
+        let titlebar = window.map { max(0, bounds.maxY - convert($0.contentLayoutRect, from: nil).maxY) } ?? 0
+        titlePlate.frame = NSRect(x: 0, y: bounds.maxY - titlebar, width: bounds.width, height: titlebar)
+    }
+}
+
+/// One colour over its whole area. Drawn again by AppKit when the appearance changes, so a colour
+/// with a light and a dark value follows it.
+private final class OWFillView: NSView {
+    var color: NSColor = .clear {
+        didSet { needsDisplay = true }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("made in code only") }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func updateLayer() { layer?.backgroundColor = color.cgColor }
+}

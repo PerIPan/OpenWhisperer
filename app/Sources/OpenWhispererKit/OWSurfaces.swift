@@ -28,6 +28,15 @@ public struct OWSurfaces: Sendable, Equatable {
     /// Opacity of a plate's fill, same.
     public let plate: Double
 
+    /// Nothing see-through, whatever the theme.
+    public static let solid = OWSurfaces(isGlass: false, card: 1, plate: 1)
+
+    private init(isGlass: Bool, card: Double, plate: Double) {
+        self.isGlass = isGlass
+        self.card = card
+        self.plate = plate
+    }
+
     public init(theme: OWTheme, reduceTransparency: Bool = false, increaseContrast: Bool = false) {
         isGlass = theme.isGlass && !reduceTransparency
         let seeThrough = isGlass && !increaseContrast

@@ -83,20 +83,69 @@ final class ThemeManager: ObservableObject, Observable {
 
     // MARK: - Windows
 
+    // Glass in a window was tried on 31 Jul 2026 and reverted the same day, for three faults. What
+    // keeps each away now:
+    // - Raw desktop in the titlebar: the blur covered only the content. The content now runs under
+    //   the titlebar (`.fullSizeContentView`), and the backdrop fills all of it.
+    // - No drag region: a press on a point where nothing is drawn goes to the app behind. The
+    //   backdrop draws at every point, the window takes every press (`ignoresMouseEvents`), and
+    //   the backdrop lets the titlebar move the window.
+    // - No visible edge: a window's shadow and rim follow what is drawn in it. Same answer; and
+    //   its background is all but clear, not `.clear` (see `groundClear`).
+    // None of it has been seen on a display.
+
     /// The titled windows the app made, for a change of theme or display options: these, and no
     /// other window of the process (an alert, a menu, a help bubble), are painted.
     private static let windows = NSHashTable<NSWindow>.weakObjects()
+    private static let backdrops = NSHashTable<OWBackdropView>.weakObjects()
+
+    /// Behind a backdrop that draws glass. Ghostty, whose terminal has glass behind a titled
+    /// window, takes this in place of `.clear`, which gave its window another look.
+    private static let groundClear = NSColor.white.withAlphaComponent(0.001)
 
     /// Give a window the app makes the theme's appearance and ground. Every window calls this
     /// once its content is set and before it is shown: without it, a fixed light theme on a Mac in
     /// Dark Mode draws the system's white text on its white cards. `HookTests` checks that each
-    /// file making a window calls it.
+    /// file making a window calls it, and has `owWindowBackdrop()` on its root view.
     static func style(_ window: NSWindow) {
         window.appearance = shared.windowAppearance
         // The overlay has no titlebar, and its face is its ground.
         guard window.styleMask.contains(.titled) else { return }
-        window.backgroundColor = .ow(activePalettes.light.page, activePalettes.dark.page)
         windows.add(window)
+        // In every theme, so that a change of theme moves nothing: the window keeps its size, and
+        // its content starts below the titlebar (SwiftUI's safe area). AppKit keeps the content's
+        // size when this is set, and so makes the window shorter by its titlebar.
+        if !window.styleMask.contains(.fullSizeContentView) {
+            let frame = window.frame
+            window.styleMask.insert(.fullSizeContentView)
+            if window.frame != frame { window.setFrame(frame, display: false) }
+        }
+        paintGround(of: window)
+    }
+
+    /// See-through while the window holds a backdrop and the backdrop draws glass, solid in every
+    /// other case. A window made without a backdrop can never show the desktop.
+    private static func paintGround(of window: NSWindow) {
+        let backdrop = backdrops.allObjects.first { $0.window === window }
+        let glass = backdrop != nil && surfaces.isGlass
+        backdrop?.paint(surfaces)
+        window.isOpaque = !glass
+        window.backgroundColor = glass ? groundClear : .ow(activePalettes.light.page, activePalettes.dark.page)
+        window.titlebarAppearsTransparent = glass
+        window.titlebarSeparatorStyle = glass ? .none : .automatic
+        // Set, even to false, this ends the system's own rule for a see-through window, which lets
+        // a press on a transparent point through to the app behind.
+        if glass { window.ignoresMouseEvents = false }
+        window.invalidateShadow()
+    }
+
+    /// A backdrop came into a window, or left `old`. SwiftUI makes it with the window's first
+    /// layout, which can be before `style` or after it: whichever comes last paints the ground.
+    static func backdropMoved(_ backdrop: OWBackdropView, from old: NSWindow?) {
+        backdrops.add(backdrop)
+        for window in [old, backdrop.window].compactMap({ $0 }) where windows.contains(window) {
+            paintGround(of: window)
+        }
     }
 
     /// Put the theme and the display options in force, and paint the open windows in them.

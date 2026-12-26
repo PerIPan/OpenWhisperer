@@ -32,7 +32,7 @@ final class RecordingWindow: NSObject, NSWindowDelegate {
             w.center()
             w.isReleasedWhenClosed = false
             w.delegate = owner
-            w.contentView = NSHostingView(rootView: RecordingPlaceholderView())
+            w.contentView = NSHostingView(rootView: RecordingPlaceholderView().owWindowBackdrop())
             ThemeManager.style(w)
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -66,6 +66,6 @@ private struct RecordingPlaceholderView: View {
         // Explicit, not `maxHeight: .infinity` — NSHostingView propagates the view's intrinsic
         // size to the window, so an unbounded height made the window grow to ~855pt.
         .frame(width: 312, height: 152)
-        .background(OWColor.page)
+        .owGlassCard(inset: 8)
     }
 }

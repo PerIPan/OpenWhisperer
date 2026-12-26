@@ -24,8 +24,10 @@ struct OWCard<Content: View>: View {
             .padding(.vertical, 12)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(OWColor.surface)
-                    .shadow(color: Color(red: 0.18, green: 0.14, blue: 0.08).opacity(0.08), radius: 5, x: 0, y: 2)
+                    .fill(OWColor.card)
+                    // None under a see-through fill: it would show through and grey the card.
+                    .shadow(color: Color(red: 0.18, green: 0.14, blue: 0.08)
+                        .opacity(ThemeManager.surfaces.card < 1 ? 0 : 0.08), radius: 5, x: 0, y: 2)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)

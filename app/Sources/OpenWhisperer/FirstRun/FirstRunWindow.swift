@@ -46,7 +46,7 @@ final class FirstRunWindow: NSObject, NSWindowDelegate {
                 .environmentObject(appDelegate.dictationManager)
                 .environmentObject(appDelegate.accessibilityManager)
 
-            let controller = NSHostingController(rootView: AnyView(root))
+            let controller = NSHostingController(rootView: AnyView(root.owWindowBackdrop()))
             let w = NSWindow(contentViewController: controller)
             w.title = "Welcome to Open Whisperer"
             w.styleMask = [.titled, .closable]
