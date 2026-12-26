@@ -31,7 +31,7 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Settings.
 
 **Glass**
-- **The app's windows are glass** in the three new themes. What is behind them shows through Settings, first-run setup, Custom Vocabulary, Record Voice & Text and the setup instructions of each agent. Text never sits on bare glass: it is on cards and plates of the theme's colour. On macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26.
+- **The app's windows are glass** in the three new themes. What is behind them shows through Settings, first-run setup, Custom Vocabulary, Record Voice & Text, the setup instructions of each agent and the events log. Text never sits on bare glass: it is on cards and plates of the theme's colour. On macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26.
 - **Three new themes: Light Glass, Dark Glass and Auto Glass.** Light Glass is the default. Auto Glass is Light Glass or Dark Glass, as the Mac is set. The six themes of 2.2.0 stay, filled as before.
 - **With Reduce Transparency on in macOS, the windows are filled.** With Increase Contrast, every card and plate is solid.
 - **Card headers take a new theme's colours at once.** They kept the old theme's until the tab was left.
