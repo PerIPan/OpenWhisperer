@@ -6,7 +6,7 @@ import OpenWhispererKit
 /// Both audio taps — the mic input tap in `AudioRecorder` and the TTS output tap in
 /// `AudioPlaybackEngine` — reduce every buffer to `SpectrumBands.bandCount` band energies
 /// on a real-time render thread. Only three of the four overlay styles draw that result:
-/// the default `.wave` style reads `levelHistory` instead (see `OverlayStyle
+/// the default `.wave` style reads `AudioRecorder.wave` instead (see `OverlayStyle
 /// .usesSpectrumBands`). So on default settings the filterbank was computed and thrown
 /// away on every callback, and with the overlay hidden it was computed for nobody at all.
 ///

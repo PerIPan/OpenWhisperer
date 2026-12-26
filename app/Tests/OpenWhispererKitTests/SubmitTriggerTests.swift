@@ -49,6 +49,7 @@ struct KitTestRunner {
         failures += peakHoldFailures()
         failures += overlaySizeFailures()
         failures += overlayPresenceFailures()
+        failures += waveLevelsFailures()
         failures += vocabularyCorrectorFailures()
         failures += vocabularyPromptFailures()
         failures += disfluencyFilterFailures()

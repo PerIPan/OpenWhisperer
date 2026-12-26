@@ -1201,8 +1201,7 @@ extension TranscriptionOverlay {
         statusIsError = scene.messageIsError
         recorderState = scene.recorder
         currentRecorder.state = scene.recorder
-        currentRecorder.levelHistory = scene.levels.isEmpty ? Array(repeating: 0, count: 50) : scene.levels
-        currentRecorder.audioLevel = scene.levels.last ?? 0
+        currentRecorder.wave = WaveLevels(showing: scene.levels)
         isHovered = scene.hovered
         buildWindow()
         guard let w = window, let face = w.contentView, let content = contentHost else { return nil }
@@ -1456,8 +1455,8 @@ struct OverlayView: View {
 // MARK: - The row with the badge and the wave
 
 /// What the overlay is doing: a badge and the wave, or a message in full in the wave's place.
-/// Reads the overlay only, never the recorder: the recorder publishes a level many times a
-/// second, and only the wave itself has to be drawn again for it.
+/// Reads the overlay only, never the recorder: only the wave itself has to be drawn again for
+/// what the microphone gives.
 struct OverlayTopRow: View {
     @ObservedObject var overlay: TranscriptionOverlay
 
@@ -1505,7 +1504,7 @@ struct OverlayTopRow: View {
                     OverlayBadgeView(badge: badge, showsWord: overlay.isWide, theme: ThemeManager.shared.theme)
                     OverlayWave(recorder: overlay.currentRecorder,
                                 speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,
-                                onGlass: overlay.onGlass, casing: casing,
+                                onScreen: overlay.isOnScreen, onGlass: overlay.onGlass, casing: casing,
                                 theme: ThemeManager.shared.theme)
                         .frame(height: OverlayMetrics.waveHeight)
                         .frame(maxWidth: .infinity)
@@ -1765,12 +1764,15 @@ struct WaveformBar: View {
 /// recording, a synthesized blend of sines while a reply is read, a row of dots at rest.
 ///
 /// On glass each bar is one solid colour inside a casing of the page colour, so it reads over
-/// any backdrop; on the themed face it keeps the gradients of 1.6.0. This is the only view that
-/// observes the recorder's levels.
+/// any backdrop; on the themed face it keeps the gradients of 1.6.0. The recorder does not publish
+/// its levels: this view reads them on its own clock.
 struct OverlayWave: View {
     @ObservedObject var recorder: AudioRecorder
     /// A reply is being read and nothing is recorded.
     var speaking: Bool
+    /// The overlay's window is on screen. A `TimelineView` runs on in a window that is not, and
+    /// Hands-Free listens for hours.
+    var onScreen: Bool
     var onGlass: Bool
     /// The opacity of the casing around each bar on glass.
     var casing: Double
@@ -1813,7 +1815,7 @@ struct OverlayWave: View {
 
     var body: some View {
         // `Canvas`, not `Shape.fill`. Both moving branches redraw constantly — the speaking
-        // animation for the whole reply, the recording wave on every `levelHistory` publish —
+        // animation for the whole reply, the recording wave while the microphone is open —
         // and a Shape rebuilds a 50-bar `Path` *and* a fresh view identity to diff on every one
         // of those frames. Measured 2026-09-06: while a reply played, the app used ~14.9% of a
         // core with the overlay visible and 4.1% with it hidden.
@@ -1822,7 +1824,7 @@ struct OverlayWave: View {
             StillWave(look: active ? .active : look, levels: active ? Self.stillLevels(count: Self.levelCount) : Self.flat,
                       onGlass: onGlass, casing: casing, theme: theme)
         } else if speaking {
-            TimelineView(.animation(minimumInterval: Self.speakingFrameInterval)) { timeline in
+            TimelineView(.animation(minimumInterval: Self.frameInterval)) { timeline in
                 Canvas { context, size in
                     let time = timeline.date.timeIntervalSinceReferenceDate
                     Self.draw(Self.ttsLevels(count: Self.levelCount, time: time), look: .active,
@@ -1830,9 +1832,15 @@ struct OverlayWave: View {
                 }
             }
         } else {
-            Canvas { context, size in
-                Self.draw(recorder.levelHistory.map { CGFloat($0) }, look: look,
-                          in: &context, size: size, onGlass: onGlass, casing: casing)
+            TimelineView(.animation(
+                minimumInterval: recorder.state == .listening ? Self.listeningFrameInterval : Self.frameInterval,
+                paused: !recorder.isOpen || !onScreen)
+            ) { _ in
+                let levels = recorder.wave.shown(at: ProcessInfo.processInfo.systemUptime).map { CGFloat($0) }
+                Canvas { context, size in
+                    Self.draw(levels, look: look, taper: .newestLast,
+                              in: &context, size: size, onGlass: onGlass, casing: casing)
+                }
             }
         }
     }
@@ -1857,26 +1865,27 @@ struct OverlayWave: View {
     private static let levelCount = 50
     private static let flat = [CGFloat](repeating: 0, count: levelCount)
 
-    private static func draw(_ levels: [CGFloat], look: Look, in context: inout GraphicsContext,
-                             size: CGSize, onGlass: Bool, casing: Double) {
+    private static func draw(_ levels: [CGFloat], look: Look, taper: WaveTaper = .symmetric,
+                             in context: inout GraphicsContext, size: CGSize, onGlass: Bool, casing: Double) {
         if onGlass {
             // The casing first: the same bars, a point larger all round, in the page colour.
-            context.fill(bars(levels: levels, size: size, outset: 1), with: .color(OWColor.page.opacity(casing)))
+            context.fill(bars(levels: levels, size: size, taper: taper, outset: 1),
+                         with: .color(OWColor.page.opacity(casing)))
             let color = look == .active || look == .listening ? OWColor.accentDeep : OWColor.inkSoft
-            context.fill(bars(levels: levels, size: size), with: .color(color))
+            context.fill(bars(levels: levels, size: size, taper: taper), with: .color(color))
         } else {
             context.opacity = look == .working ? 0.5 : look == .rest ? 0.4 : 1
             let colors = look == .active ? waveColors : look == .listening ? listeningColors : idleColors
-            context.fill(bars(levels: levels, size: size),
+            context.fill(bars(levels: levels, size: size, taper: taper),
                          with: .linearGradient(Gradient(colors: colors), startPoint: .zero,
                                                endPoint: CGPoint(x: size.width, y: 0)))
         }
     }
 
     /// The bars for the last levels that fit: 2 pt wide with 2 pt between them, centred; at a
-    /// width that holds them all they spread out, and grow to 4 pt at most. Tapered at both ends.
-    /// `outset` makes every bar that much larger all round (the casing).
-    static func bars(levels: [CGFloat], size: CGSize, outset: CGFloat = 0) -> Path {
+    /// width that holds them all they spread out, and grow to 4 pt at most. Narrower at the ends,
+    /// as `taper` says. `outset` makes every bar that much larger all round (the casing).
+    static func bars(levels: [CGFloat], size: CGSize, taper: WaveTaper, outset: CGFloat = 0) -> Path {
         let width = size.width - 2   // a point each side, for the casing
         guard !levels.isEmpty, width >= 2, size.height > 4 else { return Path() }
         let fit = max(1, Int((width + 2) / 4))
@@ -1896,9 +1905,7 @@ struct OverlayWave: View {
         let maxHalf = midY - 1
         var path = Path()
         for (i, level) in shown.enumerated() {
-            let t = CGFloat(i) / CGFloat(max(n - 1, 1))
-            let taper = min(t * 5, (1 - t) * 5, 1.0)
-            let half = max(1, min(max(level, 0), 1) * taper * maxHalf)
+            let half = max(1, min(max(level, 0), 1) * CGFloat(taper.factor(at: i, of: n)) * maxHalf)
             let bar = CGRect(x: first + CGFloat(i) * pitch, y: midY - half, width: barWidth, height: half * 2)
                 .insetBy(dx: -outset, dy: -outset)
             // Never more than half the bar: a corner larger than that is refused by CoreGraphics.
@@ -1908,12 +1915,14 @@ struct OverlayWave: View {
         return path
     }
 
-    /// Redraw interval for the speaking animation. `TimelineView(.animation)` quantises to the
-    /// display refresh, so on a 60 Hz panel this is every third frame — 20 fps. The wave is a
-    /// decorative sine blend, not a reading of the audio, and the redraw rate is what this view
-    /// costs: every frame recomposites the window. 0.03 (30 fps) measured ~10 points of a core
-    /// while speaking; the difference at 20 fps is not visible on a smooth wave.
-    private static let speakingFrameInterval: Double = 0.05
+    /// Redraw interval of the moving wave, speaking and recording. `TimelineView(.animation)`
+    /// quantises to the display refresh, so on a 60 Hz panel this is every third frame — 20 fps.
+    /// The redraw rate is what this view costs: every frame recomposites the window. 0.03 (30 fps)
+    /// measured ~10 points of a core while speaking; the difference at 20 fps is not visible on
+    /// the speaking wave, a smooth blend of sines.
+    private static let frameInterval: Double = 0.05
+    /// While Hands-Free only listens for its start word, which can last for hours.
+    private static let listeningFrameInterval: Double = 0.1
 
     /// The shape shown instead of a moving one when the user has Reduce Motion on.
     static func stillLevels(count: Int) -> [CGFloat] { ttsLevels(count: count, time: 0) }
