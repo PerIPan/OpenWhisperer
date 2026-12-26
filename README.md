@@ -26,6 +26,31 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ## What's New
 
+### 2.2.1
+
+Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Settings.
+
+**Glass**
+- **The app's windows are glass.** Settings, first-run setup and the three small windows let what is behind them show through. Text never sits on bare glass: it is on cards and plates of the theme's colour.
+- **Three new themes: Light Glass, Dark Glass and Auto Glass.** Light Glass is the default. Auto Glass is Light Glass or Dark Glass, as the Mac is set. The six themes of 2.2.0 stay, filled as before.
+- **With Reduce Transparency on in macOS, the windows are filled.** With Increase Contrast, every card and plate is solid.
+- **Card headers take a new theme's colours at once.** They kept the old theme's until the tab was left.
+- **First-run setup grows for its status lines.** Two or more of them were drawn over the buttons at the bottom.
+
+**Overlay**
+- **The wave opens in about half a second,** on every microphone. On a microphone that delivers its sound ten times a second it took over three seconds.
+- **The speaking wave moves 1.6 times as fast,** and the overlay fades in in 0.08 seconds (0.15 before).
+
+**Settings**
+- **Hold-to-Talk comes first** wherever the three modes are listed. It is the default, as before.
+- **Overlay face, Show only while active and Dictations kept in view** have their explanations behind an ⓘ beside each, not as text under them.
+
+**Integrations**
+- **Settings → Agents ends with Integrations:** programs on the same Mac that use Open Whisperer's local server. The first is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent.
+- **A green light says that hcGUI called** in the 10 seconds before the tab was opened or **Check again** was pressed. Nothing is written into hcGUI's files, and its name is neither logged nor stored. hcGUI's releases up to 1.3.0 have no voice.
+
+**After the update:** a copy whose theme was never changed opens in Light Glass; a theme that was chosen is kept. Champagne, the default until now, is in Settings → General → Themes. The agents' hooks and Pi's extension are unchanged: nothing to approve or reload.
+
 ### 2.2.0
 
 A new overlay, and fixes from a second review of the whole app.
