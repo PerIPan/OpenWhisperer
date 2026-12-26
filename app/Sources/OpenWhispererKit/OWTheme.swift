@@ -122,7 +122,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public var summary: String {
         switch self {
         case .lightGlass:
-            return "White cards on clear glass, edged in champagne gold. What is behind a window shows around them. Stays light whatever your Mac is set to."
+            return "White cards on frosted glass, edged in champagne gold. What is behind a window shows around them. Stays light whatever your Mac is set to."
         case .darkGlass:
             return "Near-black cards on smoked glass, edged in champagne gold. What is behind a window shows around them. Stays dark whatever your Mac is set to."
         case .autoGlass:
@@ -150,7 +150,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
 
     /// Under the ⓘ of Settings → General → Themes.
     public static let explanation = "The colours of Settings, the app's other windows and the overlay. "
-        + "In Light Glass, Dark Glass and Auto Glass, what is behind a window shows through it, and text stays on cards. "
+        + "In Light Glass, Dark Glass and Auto Glass, what is behind a window shows through it, and text stays on cards and plates of the theme's colour. "
         + "Auto Glass and Cream follow your Mac's light and dark setting; every other theme never changes. "
         + "With Reduce Transparency on in macOS, every window is solid."
 
@@ -188,7 +188,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
 
     // MARK: - Palettes
 
-    // Light Glass and Dark Glass are one design, with the overlay: clear or smoked glass, plain
+    // Light Glass and Dark Glass are one design, with the overlay: frosted or smoked glass, plain
     // white or near-black cards on it, and one colour, the champagne gold of the logo. It is the
     // line around every card and under every strip, the marks and the links; `accent` is a fill,
     // with `onAccent` on it, and `accentDeep` the same gold where it has to be read. Everything
