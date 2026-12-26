@@ -40,9 +40,10 @@ private final class FirstMouseHostingView<Content: View>: NSHostingView<Content>
     }
 }
 
-/// The overlay's measures, from the visual spec of 26 Dec 2026 (2.2.0). **Not seen on a screen
-/// when they were set** (the build Mac has none): the ones marked "by eye" are the first to tune
-/// on a real display, in the direction given.
+/// The overlay's measures, from the visual spec of 26 Dec 2026 (2.2.0). The build Mac has no
+/// display: they were checked in the pictures of `--render-overlay`, which carry no blur and no
+/// motion. The ones marked "by eye" are the first to tune on a real display, in the direction
+/// given.
 enum OverlayMetrics {
     static let faceRadius: CGFloat = 16
     static let plateRadius: CGFloat = 8
@@ -87,6 +88,15 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     private var glassView: NSView?
     /// True while the window is replaced by one with another face: that close is not the user's.
     private var isRebuilding = false
+    /// Counts the view trees made. A window that was closed can outlive its close for a moment,
+    /// with views that still listen to the overlay and still report heights, measured at the old
+    /// window's width: only the newest tree's are taken (`noteMeasured`).
+    private var viewGeneration = 0
+    /// The SwiftUI content of the window, for `stage`.
+    private weak var contentHost: NSView?
+    /// Set only by `stage` (`--render-overlay`): what a picture is drawn with, in place of the
+    /// stored size, the system's display options and the screen. Nil in the running app.
+    private var staging: Staging?
 
     override init() {
         super.init()
@@ -228,17 +238,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     @Published var analyzerStyle: OverlayStyle = .defaultStyle {
         didSet {
             SpectrumGate.update(visible: isOnScreen, style: analyzerStyle)
-            guard oldValue != analyzerStyle, let window else { return }
-            window.contentMinSize = NSSize(width: OverlaySize.minWidth, height: minHeight)
+            guard oldValue != analyzerStyle, window != nil else { return }
+            setHeightLimits(nil)
             forgetMeasures()   // another layout: its views report their own
             if analyzerStyle == .wave { applyHeight(animated: false) } else { restoreSavedHeight() }
         }
-    }
-
-    /// Wave is as tall as its content, from the badge and the wave alone; the other styles keep
-    /// the height the user gave them.
-    private var minHeight: CGFloat {
-        analyzerStyle == .wave ? OverlayMetrics.rowHeight : CGFloat(OverlaySize.minHeight)
     }
 
     /// Current interaction mode — determines hint text during recording.
@@ -287,6 +291,10 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     @Published private(set) var freshLineId: Int?
     private var freshWork: DispatchWorkItem?
     private var freshRanOutUnderPointer = false
+    /// The fresh text's time is over. It is taken away once the overlay has faded out, when
+    /// that is what follows ("Show only while active"): text that vanished and a window that
+    /// shrank during the fade read as a glitch.
+    private var freshExpired = false
 
     /// How many of the last dictations stay in view (0…3). Set by the resize grip; stored.
     @Published var transcriptLines: Int = TranscriptionOverlay.loadTranscriptLines()
@@ -312,12 +320,21 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
     func persistTranscriptLines() { Self.store(lines: transcriptLines) }
 
+    /// How many dictations stay in view, from Settings → Dictation (the grip sets the same).
+    func setPinned(_ count: Int) {
+        let next = OverlayText.clampPinned(count)
+        guard next != transcriptLines else { return }
+        transcriptLines = next
+        persistTranscriptLines()
+    }
+
     private func add(_ text: String) {
         nextLineId += 1
         lines.append(Line(id: nextLineId, text: text))
         if lines.count > OverlayText.maxPinned { lines.removeFirst(lines.count - OverlayText.maxPinned) }
         freshLineId = nextLineId
         freshRanOutUnderPointer = false
+        freshExpired = false
         armFresh(after: OverlayPresence.linger(characters: text.count))
         updatePresence()
     }
@@ -327,6 +344,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         freshWork?.cancel()
         freshWork = nil
         freshRanOutUnderPointer = false
+        freshExpired = false
         lines = []
         freshLineId = nil
         updatePresence()
@@ -341,11 +359,26 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     private func freshRanOut() {
         freshWork = nil
-        // Being read or copied: it goes a moment after the pointer has left.
-        if isHovered { freshRanOutUnderPointer = true; return }
+        // Being read or copied: it goes a moment after the pointer has left. The pointer is
+        // asked itself: a window that went away under it reports no leaving, and "hovered"
+        // would then hold the text, and the overlay, for good.
+        if isHovered, pointerIsOver { freshRanOutUnderPointer = true; return }
+        if isHovered { isHovered = false }
         freshRanOutUnderPointer = false
+        guard freshLineId != nil else { return }
+        freshExpired = true
+        updatePresence()   // takes the text away: now, or after the fade
+    }
+
+    private var pointerIsOver: Bool {
+        guard let w = window, w.isVisible else { return false }
+        return w.frame.contains(NSEvent.mouseLocation)
+    }
+
+    private func dropExpiredFresh() {
+        guard freshExpired else { return }
+        freshExpired = false
         if freshLineId != nil { freshLineId = nil }
-        updatePresence()
     }
 
     private func hoverChanged() {
@@ -366,6 +399,10 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     @Published private(set) var textScrolls = false
     /// True while the grip is dragged: the window follows the pointer without animation.
     var isGripDragging = false
+    /// The top edge is the one that stays put (`OverlayPlacement.growsDown`). Settled where the
+    /// overlay is placed or left, not at every fit: the frame of a grown overlay would answer
+    /// differently, and the overlay would creep.
+    private var growsDown = false
     private var moveStart: (mouse: NSPoint, origin: NSPoint)?
     private var isMoving = false
     /// The press now down, or the last one, moved the overlay: its release is not a click on a row.
@@ -381,30 +418,31 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         if textScrolls { textScrolls = false }
     }
 
-    func noteMeasured(top: CGFloat) {
-        guard abs(top - measuredTop) > 0.5 else { return }
+    func noteMeasured(top: CGFloat, from generation: Int) {
+        guard generation == viewGeneration, abs(top - measuredTop) > 0.5 else { return }
         measuredTop = top
         applyHeight()
     }
 
-    func noteMeasured(text: CGFloat) {
-        guard abs(text - measuredText) > 0.5 else { return }
+    func noteMeasured(text: CGFloat, from generation: Int) {
+        guard generation == viewGeneration, abs(text - measuredText) > 0.5 else { return }
         measuredText = text
         applyHeight()
     }
 
-    /// Fit the Wave window to its content: the bottom edge stays, the top moves. Never while the
-    /// user drags an edge (that would fight the drag); it is applied when the drag ends. The
-    /// frame is animated through the animator, which does not hold the main thread: the text
-    /// arrives while the app is typing it. No-op for the other styles, which keep a free height.
+    /// Fit the Wave window to its content: one edge stays, the other moves (`growsDown`). Never
+    /// while the user drags an edge (that would fight the drag); it is applied when the drag
+    /// ends. The frame is animated through the animator, which does not hold the main thread:
+    /// the text arrives while the app is typing it. No-op for the other styles, which keep a
+    /// free height.
     func applyHeight(animated: Bool = true) {
         guard let w = window, analyzerStyle == .wave, !w.inLiveResize else { return }
         let top = max(measuredTop, OverlayMetrics.rowHeight)
         let chrome = top + OverlayMetrics.edge
-        let visible = (w.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let visible = staging?.screen ?? (w.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+        let room = growsDown ? w.frame.maxY - visible.minY : visible.maxY - w.frame.minY
         let area = OverlayText.area(measured: Double(measuredText), chrome: Double(chrome),
-                                    screenHeight: Double(visible.height),
-                                    roomAbove: Double(visible.maxY - w.frame.minY))
+                                    screenHeight: Double(visible.height), room: Double(room))
         if abs(textAreaHeight - CGFloat(area.height)) > 0.5 { textAreaHeight = CGFloat(area.height) }
         if textScrolls != area.scrolls { textScrolls = area.scrolls }
         var frame = w.frame
@@ -416,8 +454,10 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // and must now stand still is ended below.
         let inFlight = heightInFlight
         if abs((inFlight ?? frame.height) - height) <= 0.5, !(still && inFlight != nil) { return }
+        if growsDown { frame.origin.y = frame.maxY - height }
         frame.size.height = height
         heightInFlight = still ? nil : height
+        setHeightLimits(height)
         NSAnimationContext.runAnimationGroup({ context in
             // Through the animator in both cases: a plain setFrame would not end an animation
             // that is under way, which would then carry the window to its old target.
@@ -432,9 +472,47 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// The height the user gave LED Bars, Graph and Curtain (used when leaving the Wave style).
     private func restoreSavedHeight() {
         guard let w = window else { return }
+        setHeightLimits(nil)
         var frame = w.frame
         frame.size.height = CGFloat(Self.storedSize().height)
         w.setFrame(frame, display: true)
+    }
+
+    /// Wave is as tall as its content, so only its width is the user's to drag: with the two
+    /// limits equal, AppKit offers no resize at the top and bottom edges. Left free, a press
+    /// near those edges stretched the window (put back on release) where the user meant to
+    /// move it, and the grip sits on the top edge. The other styles keep a free height.
+    private func setHeightLimits(_ waveHeight: CGFloat?) {
+        guard let w = window else { return }
+        if analyzerStyle == .wave, let waveHeight {
+            w.contentMinSize = NSSize(width: OverlaySize.minWidth, height: waveHeight)
+            w.contentMaxSize = NSSize(width: OverlaySize.maxWidth, height: waveHeight)
+        } else {
+            w.contentMinSize = NSSize(width: OverlaySize.minWidth, height: OverlaySize.minHeight)
+            w.contentMaxSize = NSSize(width: OverlaySize.maxWidth, height: OverlaySize.maxHeight)
+        }
+    }
+
+    /// The backstop for the same: a drag of an edge never changes Wave's height.
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        guard analyzerStyle == .wave, sender.inLiveResize else { return frameSize }
+        return NSSize(width: frameSize.width, height: sender.frame.height)
+    }
+
+    /// Which edge stays put, from where the overlay now is.
+    private func settleAnchor() {
+        guard let w = window, let visible = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
+        growsDown = OverlayPlacement.growsDown(Self.rect(w.frame), in: Self.rect(visible))
+    }
+
+    /// The place is stored as the resting overlay's: stored while grown for text, an overlay
+    /// that grows downward would come back lower by the text's height.
+    private func storePosition() {
+        guard let w = window else { return }
+        let rest = analyzerStyle == .wave ? OverlayMetrics.rowHeight : w.frame.height
+        let y = growsDown ? w.frame.maxY - rest : w.frame.minY
+        try? OverlayPlacement.originValue(x: Double(w.frame.minX), y: Double(y))
+            .write(to: Paths.overlayPosition, atomically: true, encoding: .utf8)
     }
 
     /// The size the user gave the overlay; with no file, the default: the smallest.
@@ -472,11 +550,20 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         }
     }
 
+    /// `place`, then which edge stays put there.
+    private func placeAndSettle(_ w: NSWindow) {
+        place(w)
+        if let visible = (w.screen ?? NSScreen.main)?.visibleFrame {
+            growsDown = OverlayPlacement.growsDown(Self.rect(w.frame), in: Self.rect(visible))
+        }
+    }
+
     /// A display was unplugged or changed its resolution: bring the overlay back into view.
     @objc private func screensChanged() {
         guard let w = window, let visible = (w.screen ?? NSScreen.main)?.visibleFrame else { return }
         let moved = Self.kept(w.frame, in: visible)
         if moved.origin != w.frame.origin { w.setFrameOrigin(moved.origin) }
+        settleAnchor()
         applyHeight(animated: false)
     }
 
@@ -486,14 +573,18 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// panel's own events and in screen coordinates. Through 2.1 AppKit moved the window by its
     /// background, and the resize grip switched that off while the pointer was over it: when the
     /// pointer left the overlay through the grip, which went away with it, nothing switched it
-    /// back on, and the overlay could no longer be moved. Nothing can switch this off.
+    /// back on, and the overlay could no longer be moved. Here every press starts clean.
     fileprivate func leftMouse(_ event: NSEvent) {
         guard let w = window else { return }
         switch event.type {
         case .leftMouseDown:
             pressMoved = false
             isMoving = false
-            moveStart = isOverGrip(event.locationInWindow, in: w) ? nil : (NSEvent.mouseLocation, w.frame.origin)
+            let overGrip = isOverGrip(event.locationInWindow, in: w)
+            // A grip drag that was cancelled never reported its end: a new press starts clean,
+            // or no drag would move the overlay again.
+            if !overGrip { isGripDragging = false }
+            moveStart = overGrip ? nil : (NSEvent.mouseLocation, w.frame.origin)
         case .leftMouseDragged:
             guard let start = moveStart, !isGripDragging, !w.inLiveResize else { return }
             let mouse = NSEvent.mouseLocation
@@ -509,7 +600,13 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         case .leftMouseUp:
             let moved = isMoving
             cancelMove()
-            if moved { finishMove() }
+            if moved {
+                finishMove()
+                // The row under the release has seen `pressMoved` by the next turn of the run
+                // loop. Left set, a later press by VoiceOver, which sends no mouse down, would
+                // copy nothing.
+                DispatchQueue.main.async { [weak self] in self?.pressMoved = false }
+            }
         default:
             break
         }
@@ -534,9 +631,9 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             let moved = Self.kept(w.frame, in: visible)
             if moved.origin != w.frame.origin { w.setFrameOrigin(moved.origin) }
         }
-        try? OverlayPlacement.originValue(x: Double(w.frame.minX), y: Double(w.frame.minY))
-            .write(to: Paths.overlayPosition, atomically: true, encoding: .utf8)
-        applyHeight()   // the room above its bottom edge has changed
+        settleAnchor()
+        storePosition()
+        applyHeight()   // the room it can grow into has changed
     }
 
     // MARK: - On and off
@@ -550,6 +647,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         if window == nil { buildWindow() }
         isVisible = true
         mirrorTTSPlaybackState()
+        // Out of sight at rest, it still shows itself when it is switched on.
+        if activeOnly { startGrace(OverlayPresence.graceAfterSwitchedOn) }
         updatePresence()
     }
 
@@ -572,7 +671,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         graceWork = nil
         inGrace = false
         cancelMove()
-        // The face holds the whole view tree, which listens to the recorder: let it go.
+        isGripDragging = false
+        if isHovered { isHovered = false }   // a window that goes away reports no leaving
+        // The face holds the whole view tree, which listens to the recorder: let it go, now and
+        // not when the closed window is freed.
+        window?.contentView = nil
         effectView = nil
         tintView = nil
         glassView = nil
@@ -618,15 +721,20 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // The view reads the overlay as its single source of truth, the recorder included
         // (`currentRecorder`), so a recorder swap never needs a new hosting view.
         forgetMeasures()
-        let hostingView = FirstMouseHostingView(rootView: OverlayView(overlay: self))
+        viewGeneration += 1
+        let hostingView = FirstMouseHostingView(rootView: OverlayView(overlay: self, generation: viewGeneration))
+        contentHost = hostingView
         hostingView.onAppearanceChange = { [weak self] in self?.repaintFace() }
         // The window's size is ours (stored, fitted to the content, dragged by the user): the
         // root view has no fixed frame, so intrinsic-size constraints must not fight it.
         hostingView.sizingOptions = []
 
-        let size = Self.storedSize()
+        let size = staging?.size ?? Self.storedSize()
+        // Wave is made at its resting height: placed at the stored one and then fitted, an
+        // overlay parked near the top came back lower by the difference.
+        let height = analyzerStyle == .wave ? OverlayMetrics.rowHeight : CGFloat(size.height)
         let w = OverlayPanel(
-            contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
+            contentRect: NSRect(x: 0, y: 0, width: size.width, height: height),
             // .nonactivatingPanel: a click never makes Open Whisperer the active app.
             // .resizable: invisible edge grips, no chrome.
             styleMask: [.borderless, .nonactivatingPanel, .resizable],
@@ -637,8 +745,13 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         w.hidesOnDeactivate = false          // a panel's default would hide it: the app is never active
         w.becomesKeyOnlyIfNeeded = true
         w.allowsToolTipsWhenApplicationIsInactive = true
-        w.contentMinSize = NSSize(width: OverlaySize.minWidth, height: minHeight)
-        w.contentMaxSize = NSSize(width: OverlaySize.maxWidth, height: OverlaySize.maxHeight)
+        // Hiding the app (Cmd+H in Settings) would take the overlay with it, and nothing brings
+        // it back: the app is never made active again by a dictation.
+        w.canHide = false
+        // Set, even to false, this ends the system's own rule for a see-through window, which
+        // lets a click on a fully transparent point through to the app behind. Whether bare
+        // glass counts as transparent there is not known; a press on it must move the overlay.
+        w.ignoresMouseEvents = false
         w.level = .floating
         // On every Space and over full-screen apps: dictation goes on there too.
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -655,14 +768,15 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         ThemeManager.style(w)   // before the face: its colours are resolved in the window's appearance
 
         let workspace = NSWorkspace.shared
-        reducesTransparency = workspace.accessibilityDisplayShouldReduceTransparency
-        increasesContrast = workspace.accessibilityDisplayShouldIncreaseContrast
+        reducesTransparency = staging?.reducesTransparency ?? workspace.accessibilityDisplayShouldReduceTransparency
+        increasesContrast = staging?.increasesContrast ?? workspace.accessibilityDisplayShouldIncreaseContrast
         w.contentView = makeFace(holding: hostingView, in: w.effectiveAppearance)
         isWide = w.frame.width >= OverlayMetrics.wideFrom
 
-        place(w)
+        if staging == nil { placeAndSettle(w) } else { growsDown = false }
         w.alphaValue = 0   // `updatePresence` brings it on screen
         self.window = w
+        setHeightLimits(analyzerStyle == .wave ? height : nil)
         if analyzerStyle == .wave { applyHeight(animated: false) }
     }
 
@@ -736,15 +850,20 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         isRebuilding = true
         old.close()
         isRebuilding = false
+        old.contentView = nil   // its views stop listening now
         window = nil
         buildWindow()
         guard let w = window else { return }
         w.setFrame(frame, display: false)
+        settleAnchor()
+        // The new views report their heights before the window is shown: fitted to none, it
+        // would drop to the wave alone and grow back.
+        w.contentView?.layoutSubtreeIfNeeded()
+        if analyzerStyle == .wave { applyHeight(animated: false) }
         if wasOnScreen {
             w.alphaValue = 1
             w.orderFrontRegardless()
         }
-        if analyzerStyle == .wave { applyHeight(animated: false) }
     }
 
     func windowDidResize(_ notification: Notification) {
@@ -759,7 +878,13 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         guard let w = notification.object as? NSWindow else { return }
         let height = analyzerStyle == .wave ? Self.storedSize().height : Double(w.frame.height)
         Self.store(OverlaySize(width: Double(w.frame.width), height: height))
-        if analyzerStyle == .wave { applyHeight(animated: false) }
+        // A drag of the left edge moved the overlay too.
+        if FileManager.default.fileExists(atPath: Paths.overlayPosition.path) { storePosition() }
+        // On the next turn of the run loop: the resize may still count as under way here, and
+        // the fit refuses to run during one.
+        if analyzerStyle == .wave {
+            DispatchQueue.main.async { [weak self] in self?.applyHeight(animated: false) }
+        }
     }
 
     /// Stretchable rounded-rect mask for the effect view — the sanctioned way to shape
@@ -801,16 +926,19 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             }
         }
         lastActivity = now
-        let held = freshLineId != nil || inGrace
+        // Only Wave draws the text: the other styles would stay as an empty plate for it.
+        let held = (analyzerStyle == .wave && freshLineId != nil && !freshExpired) || inGrace
         let wanted = OverlayPresence.isOnScreen(.init(
             enabled: isVisible, activeOnly: activeOnly, recording: now.recording,
             transcribing: now.transcribing, speaking: now.speaking, problem: statusIsError, freshText: held))
         guard wanted else {
             appearWork?.cancel()
             appearWork = nil
-            setOnScreen(false)
+            setOnScreen(false)   // text whose time is over goes once the fade has ended
+            if window?.isVisible != true { dropExpiredFresh() }
             return
         }
+        dropExpiredFresh()   // it stays on screen: the text goes now
         // A recording alone waits a moment before it shows the overlay: with Ctrl as the key,
         // every Ctrl+C starts a recording and cancels it, and would flash the overlay.
         let recordingAlone = activeOnly && now.recording && !now.transcribing && !now.speaking
@@ -873,6 +1001,9 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             }, completionHandler: { [weak self, weak w] in
                 guard let self, let w, !self.isOnScreen, self.window === w else { return }
                 w.orderOut(nil)
+                // A window ordered out under the pointer reports no leaving.
+                if self.isHovered { self.isHovered = false }
+                self.dropExpiredFresh()
             })
         }
     }
@@ -908,11 +1039,14 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             dm.$handsFreeBlock.sink { _ in recompute() }.store(in: &statusCancellables)
             dm.$deliveryRefusal.sink { _ in recompute() }.store(in: &statusCancellables)
             // A recording, a transcription: what "Show only while active" shows the overlay for.
+            // The value delivered is not used, the recorder is read at that moment: a cancelled
+            // or empty recording goes through "transcribing" and back to rest in one call, and
+            // the two values, arriving in turn, showed the overlay for over a second on every
+            // Ctrl+C with Ctrl as the key.
             dm.recorder.$state
-                .removeDuplicates()
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self] state in
-                    guard let self, self.recorderState != state else { return }
+                .sink { [weak self, weak recorder = dm.recorder] _ in
+                    guard let self, let state = recorder?.state, self.recorderState != state else { return }
                     self.recorderState = state
                     self.updatePresence()
                 }
@@ -955,6 +1089,105 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
 }
 
+// MARK: - Pictures without a screen (`--render-overlay`)
+
+extension TranscriptionOverlay {
+    /// One state of the overlay to draw, see `OverlaySnapshotMode`.
+    struct Scene {
+        var name: String
+        var face: OverlayFace = .glass
+        var style: OverlayStyle = .wave
+        var width: Double = OverlaySize.minWidth
+        /// LED Bars, Graph and Curtain keep the height they are given; Wave fits its content.
+        var height: Double = OverlaySize.minHeight
+        var recorder: AudioRecorder.State = .idle
+        var speaking = false
+        var mode: InteractionMode = .holdToTalk
+        var message: String?
+        var messageIsError = false
+        /// Dictations, oldest first.
+        var texts: [String] = []
+        var pinned = 0
+        var newestIsFresh = false
+        /// Microphone levels for the wave, 0…1.
+        var levels: [Float] = []
+        var reducesTransparency = false
+        var increasesContrast = false
+        var hovered = false
+    }
+
+    fileprivate struct Staging {
+        let size: OverlaySize
+        let reducesTransparency: Bool
+        let increasesContrast: Bool
+        let screen: NSRect
+    }
+
+    /// A staged window's SwiftUI content, and what stands in a picture for the face behind it,
+    /// which the window server draws.
+    struct Staged {
+        let content: NSView
+        /// The window's size. The content must have it too.
+        let size: NSSize
+        let drawnFace: OverlayFace
+        let hasSystemGlass: Bool
+        /// The glass's tint, or the themed face's colour; nil for the blur that stands in for
+        /// glass before macOS 26, which has neither.
+        let fill: NSColor?
+        let textAreaHeight: CGFloat
+        let textScrolls: Bool
+    }
+
+    /// Build the real window in `scene`, fitted as on a screen of `screen` points. It is never
+    /// ordered front, and no setting is stored: the state is set directly, past the setters
+    /// that write files.
+    func stage(_ scene: Scene, screen: NSSize) -> Staged? {
+        if let old = window {
+            isRebuilding = true
+            old.close()
+            isRebuilding = false
+        }
+        letGo()
+        viewGeneration += 1   // nothing of the last scene's views is taken
+        freshWork?.cancel()
+        freshWork = nil
+        staging = Staging(size: OverlaySize(width: scene.width, height: scene.height),
+                          reducesTransparency: scene.reducesTransparency,
+                          increasesContrast: scene.increasesContrast,
+                          screen: NSRect(origin: .zero, size: screen))
+        analyzerStyle = scene.style
+        face = scene.face
+        interactionMode = scene.mode
+        transcriptLines = OverlayText.clampPinned(scene.pinned)
+        lines = scene.texts.suffix(OverlayText.maxPinned).enumerated().map { Line(id: $0.offset + 1, text: $0.element) }
+        nextLineId = lines.count
+        freshLineId = scene.newestIsFresh ? lines.last?.id : nil
+        isTTSPlaying = scene.speaking
+        statusText = scene.message
+        statusIsError = scene.messageIsError
+        recorderState = scene.recorder
+        currentRecorder.state = scene.recorder
+        currentRecorder.levelHistory = scene.levels.isEmpty ? Array(repeating: 0, count: 50) : scene.levels
+        currentRecorder.audioLevel = scene.levels.last ?? 0
+        isHovered = scene.hovered
+        buildWindow()
+        guard let w = window, let face = w.contentView, let content = contentHost else { return nil }
+        // The views report their heights while they are laid out, and the window takes them.
+        for _ in 0..<5 {
+            face.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+        let fill: NSColor?
+        switch (drawnFace, hasSystemGlass) {
+        case (.glass, true): fill = Self.glassTint(in: w.effectiveAppearance)
+        case (.glass, false): fill = nil
+        case (.themed, _): fill = Self.faceplateColor(opaque: reducesTransparency)
+        }
+        return Staged(content: content, size: w.frame.size, drawnFace: drawnFace, hasSystemGlass: hasSystemGlass,
+                      fill: fill, textAreaHeight: textAreaHeight, textScrolls: textScrolls)
+    }
+}
+
 // MARK: - Measured heights
 
 /// The height of the row with the badge and the wave (or a message in full).
@@ -982,6 +1215,8 @@ struct OverlayView: View {
     /// The overlay is the single source of truth, the live recorder included (`currentRecorder`):
     /// a recorder passed in at init would be frozen at the moment the hosting view was made.
     @ObservedObject var overlay: TranscriptionOverlay
+    /// Which of the overlay's view trees this is: heights from an older one are not taken.
+    let generation: Int
     @State private var copiedLineId: Int?
     /// The rows kept and the pointer's height on screen when the grip's drag began.
     @State private var gripStart: (lines: Int, y: CGFloat)?
@@ -1061,8 +1296,8 @@ struct OverlayView: View {
         // The themed face is a panel of the page colour, as before 2.2.0.
         .background(overlay.onGlass ? Color.clear : OWColor.page.opacity(overlay.reducesTransparency ? 1 : 0.98))
         .overlay(alignment: .top) { grip }
-        .onPreferenceChange(TopHeightKey.self) { overlay.noteMeasured(top: $0) }
-        .onPreferenceChange(TextHeightKey.self) { overlay.noteMeasured(text: $0) }
+        .onPreferenceChange(TopHeightKey.self) { overlay.noteMeasured(top: $0, from: generation) }
+        .onPreferenceChange(TextHeightKey.self) { overlay.noteMeasured(text: $0, from: generation) }
     }
 
     /// The dictated text, wrapped and in full. It is measured at its natural height, which the
@@ -1072,6 +1307,8 @@ struct OverlayView: View {
             textPlate(shown)
                 .fixedSize(horizontal: false, vertical: true)
                 .reportsHeight(TextHeightKey.self)
+                // Room to scroll the last line clear of the fade at the bottom edge.
+                .padding(.bottom, overlay.textScrolls ? 16 : 0)
         }
         .scrollDisabled(!overlay.textScrolls)
         .frame(height: max(overlay.textAreaHeight, 0))
@@ -1117,8 +1354,7 @@ struct OverlayView: View {
     }
 
     /// The grip: shown while the pointer is over the overlay, at the top centre, over the
-    /// content (it takes no height). Dragged up, more of the last dictations stay in view; the
-    /// window's bottom edge stays where it is.
+    /// content (it takes no height). Dragged up, more of the last dictations stay in view.
     @ViewBuilder
     private var grip: some View {
         VStack(spacing: 2) {
@@ -1214,7 +1450,7 @@ struct OverlayTopRow: View {
         Group {
             if let message {
                 HStack(alignment: .top, spacing: 8) {
-                    OverlayBadgeView(badge: badge, showsWord: false)
+                    OverlayBadgeView(badge: badge, showsWord: false, theme: ThemeManager.shared.theme)
                         .padding(.top, 4)   // level with the first line of the message
                     Text(message)
                         .font(.custom("Outfit", size: 11))
@@ -1231,7 +1467,7 @@ struct OverlayTopRow: View {
                 }
             } else {
                 HStack(alignment: .center, spacing: 8) {
-                    OverlayBadgeView(badge: badge, showsWord: overlay.isWide)
+                    OverlayBadgeView(badge: badge, showsWord: overlay.isWide, theme: ThemeManager.shared.theme)
                     OverlayWave(recorder: overlay.currentRecorder,
                                 speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,
                                 onGlass: overlay.onGlass, casing: casing,
@@ -1287,6 +1523,9 @@ struct OverlayBadgeView: View {
     /// The overlay is wide enough for the word. The slot keeps its width for every state, so the
     /// wave does not jump when the state changes.
     let showsWord: Bool
+    /// Not read: with it, a change of theme makes SwiftUI draw the badge again. Its other two
+    /// inputs stay the same then, and the body was skipped, old colours and all.
+    let theme: OWTheme
 
     private var color: Color {
         switch badge {
@@ -1627,7 +1866,9 @@ struct OverlayWave: View {
             let half = max(1, min(max(level, 0), 1) * taper * maxHalf)
             let bar = CGRect(x: first + CGFloat(i) * pitch, y: midY - half, width: barWidth, height: half * 2)
                 .insetBy(dx: -outset, dy: -outset)
-            path.addRoundedRect(in: bar, cornerSize: CGSize(width: 1 + outset, height: 1 + outset))
+            // Never more than half the bar: a corner larger than that is refused by CoreGraphics.
+            let corner = min(1 + outset, bar.width / 2, bar.height / 2)
+            path.addRoundedRect(in: bar, cornerSize: CGSize(width: corner, height: corner))
         }
         return path
     }

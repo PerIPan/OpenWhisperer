@@ -76,8 +76,23 @@ func overlayPresenceFailures() -> [String] {
     let tiny = OverlayText.area(measured: 500, chrome: 60, screenHeight: 100)
     expect(tiny.height == OverlayText.minimumArea && tiny.scrolls, "text.area.tiny", "got \(tiny)")
     // Near the top of the screen there is less room than half of it.
-    let near = OverlayText.area(measured: 500, chrome: 60, screenHeight: 900, roomAbove: 200)
-    expect(near.height == 140 && near.scrolls, "text.area.roomAbove", "got \(near)")
+    let near = OverlayText.area(measured: 500, chrome: 60, screenHeight: 900, room: 200)
+    expect(near.height == 140 && near.scrolls, "text.area.room", "got \(near)")
+
+    // The edge that stays put: the one nearer its edge of the screen.
+    let screenRect = OverlayPlacement.Rect(x: 0, y: 0, width: 1440, height: 875)
+    expect(!OverlayPlacement.growsDown(.init(x: 1240, y: 20, width: 180, height: 44), in: screenRect),
+           "place.growsUp", "at the bottom of the screen the overlay grows upward")
+    expect(OverlayPlacement.growsDown(.init(x: 1240, y: 825, width: 180, height: 44), in: screenRect),
+           "place.growsDown", "under the menu bar it grows downward, not behind the bar")
+    expect(!OverlayPlacement.growsDown(.init(x: 0, y: 415.5, width: 180, height: 44), in: screenRect),
+           "place.middle", "in the very middle it grows upward, as before")
+    let pushed = OverlayPlacement.Rect(x: 0, y: 100, width: 180, height: 44)
+    expect(OverlayPlacement.growsDown(.init(x: 0, y: 900, width: 180, height: 44), in: .init(x: 0, y: 100, width: 1440, height: 875))
+           && !OverlayPlacement.growsDown(pushed, in: .init(x: 0, y: 100, width: 1440, height: 875)),
+           "place.offsetScreen", "the rule reads the screen's own origin (a display above or beside the main one)")
+    expect((0...3).map(OverlayText.pinnedOption) == ["None", "The last one", "The last 2", "The last 3"],
+           "text.pinnedOption", "got \((0...3).map(OverlayText.pinnedOption))")
     let odd = OverlayText.area(measured: .nan, chrome: 60, screenHeight: 900)
     expect(odd.height == 0 && !odd.scrolls, "text.area.nan", "got \(odd)")
 

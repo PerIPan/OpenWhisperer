@@ -4,7 +4,7 @@ import OpenWhispererKit
 
 /// Tiny embedded HTTP/1.1 server (Network.framework, zero deps) ported from the former Python
 /// TTS server for the bash hook. Loopback-only. Serves exactly what the hook, the health
-/// checks and other programs on this Mac (hcGUI) need:
+/// checks and other programs on this Mac need:
 ///   GET  /v1/models        -> 200 minimal models JSON
 ///   GET  /v1/state         -> 200 what the app is doing now (`StateReport`)
 ///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 400 without text | 500 when Pocket can't say it

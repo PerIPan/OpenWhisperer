@@ -220,6 +220,28 @@ struct DictationTab: View {
                         .foregroundColor(OWColor.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 24)
+                    // The grip on the overlay sets the same, but it shows only under the
+                    // pointer and VoiceOver cannot drag it.
+                    HStack(spacing: 8) {
+                        Color.clear.frame(width: 16, height: 1)
+                        Text(OverlayText.pinnedSettingLabel).font(OWFont.body(11))
+                        Spacer()
+                        OWMenuPicker(
+                            selection: Binding(
+                                get: { overlay.transcriptLines },
+                                set: { overlay.setPinned($0) }
+                            ),
+                            options: (0...OverlayText.maxPinned).map { (id: $0, label: OverlayText.pinnedOption($0)) }
+                        )
+                        .frame(width: 110)
+                    }
+                    .disabled(overlay.analyzerStyle != .wave)
+                    .opacity(overlay.analyzerStyle == .wave ? 1 : 0.5)
+                    Text(OverlayText.pinnedSettingExplanation)
+                        .font(OWFont.caption())
+                        .foregroundColor(OWColor.inkSoft)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 24)
                 }
                 .disabled(!overlay.isVisible)
                 .opacity(overlay.isVisible ? 1 : 0.5)

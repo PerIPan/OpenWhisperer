@@ -37,13 +37,15 @@ public enum OverlayFace: String, CaseIterable, Equatable {
     public static let explanation = "Glass shows what is behind the overlay; text and wave sit on plates of the theme's colour. "
         + "Theme colour fills the whole overlay. With Reduce Transparency on in macOS, the overlay is always filled."
 
-    /// On glass, the opacity of the plate of the page colour under text. Not seen on a screen
-    /// when it was set: 0.72 keeps the ink at 4.5:1 or more over a black and over a white
-    /// backdrop in every theme (`OWThemeChecks`), so tune it upward only.
-    public static let textPlateOpacity: Double = 0.72
+    /// On glass, the opacity of the plate of the page colour under text. Set from pictures
+    /// drawn without the glass's blur (`--render-overlay`), over a page of sharp text: at 0.72
+    /// the page behind showed through the dictation and both were hard to read; at 0.90 the
+    /// dictation reads over a white, a black and a coloured page. Reading must not depend on a
+    /// blur. `OWThemeChecks` holds ink at 4.5:1 over black and over white in every theme.
+    public static let textPlateOpacity: Double = 0.90
     /// On glass, the opacity of the casing of the page colour around the wave's bars and the
     /// grip: 3:1 or more for the bars, same check.
-    public static let casingOpacity: Double = 0.80
+    public static let casingOpacity: Double = 0.86
 }
 
 /// Whether the overlay is on screen.
@@ -68,6 +70,10 @@ public enum OverlayPresence {
     /// Seconds it stays after a reply ended, and after a transcription that typed nothing.
     public static let graceAfterReply: TimeInterval = 1.5
     public static let graceAfterTranscribing: TimeInterval = 1
+    /// With "Show only while active": how long the overlay shows itself when it is switched on
+    /// or its style is picked. Without it, Show Overlay would seem to do nothing, and there
+    /// would be nothing to drag into place.
+    public static let graceAfterSwitchedOn: TimeInterval = 3
 
     public struct Inputs: Equatable {
         /// The overlay is switched on (Settings, or Show Overlay in the menu).
@@ -132,6 +138,19 @@ public enum OverlayText {
         }
     }
 
+    /// The same choice in Settings → Dictation, where the row's label says what is chosen.
+    public static func pinnedOption(_ n: Int) -> String {
+        switch clampPinned(n) {
+        case 0: return "None"
+        case 1: return "The last one"
+        default: return "The last \(clampPinned(n))"
+        }
+    }
+
+    public static let pinnedSettingLabel = "Dictations kept in view"
+    public static let pinnedSettingExplanation = "Wave only. The text of a dictation is shown under the wave for 8 to 20 seconds; "
+        + "the ones kept stay. The grip at the overlay's top edge sets the same."
+
     /// The least the text area gets when the screen leaves less: about one line.
     public static let minimumArea: Double = 24
 
@@ -140,12 +159,12 @@ public enum OverlayText {
 
     /// The height of the text area for text that measures `measured`, under `chrome` points of
     /// wave: the text in full, until the overlay would pass half the screen; then it scrolls.
-    /// `roomAbove` is the distance from the window's bottom edge, which stays put, to the top of
-    /// the screen: the overlay never grows past it.
+    /// `room` is the distance from the window's edge that stays put to the screen's far edge
+    /// (`OverlayPlacement.growsDown`): the overlay never grows past it.
     public static func area(measured: Double, chrome: Double, screenHeight: Double,
-                            roomAbove: Double = .infinity) -> (height: Double, scrolls: Bool) {
+                            room: Double = .infinity) -> (height: Double, scrolls: Bool) {
         guard measured.isFinite, measured > 0 else { return (0, false) }
-        let cap = min((screenHeight * screenShare).rounded(.down), roomAbove)
+        let cap = min((screenHeight * screenShare).rounded(.down), room)
         let room = max(minimumArea, cap - chrome)
         return measured <= room ? (measured, false) : (room, true)
     }
@@ -164,6 +183,13 @@ public enum OverlayPlacement {
 
     /// Distance from the screen's edges where the overlay first appears.
     public static let margin: Double = 20
+
+    /// Which edge stays put while the overlay grows for text: the one nearer its edge of the
+    /// screen. At the bottom of the screen it grows upward; parked under the menu bar it grows
+    /// downward, where growing upward would put the wave behind the bar.
+    public static func growsDown(_ frame: Rect, in visible: Rect) -> Bool {
+        (visible.maxY - frame.maxY) < (frame.y - visible.y)
+    }
 
     /// The bottom right corner of `visible`, `margin` in.
     public static func bottomRight(width: Double, height: Double, in visible: Rect) -> Rect {
