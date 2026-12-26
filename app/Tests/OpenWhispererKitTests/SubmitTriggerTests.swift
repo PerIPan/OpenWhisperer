@@ -23,6 +23,7 @@ struct KitTestRunner {
         failures += autoFocusResolutionFailures()
         failures += mcpServerFailures()
         failures += loopbackRequestFailures()
+        failures += integrationFailures()
         failures += playbackLedgerFailures()
         failures += replyQueueFailures()
         failures += stateReportFailures()

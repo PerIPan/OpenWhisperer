@@ -49,16 +49,21 @@ func transcriptLogFailures() -> [String] {
 
 /// The log calls in `code` that are handed a text, not just its length.
 func transcriptLogCalls(in code: String) -> [String] {
-    let logCall = #"\b(os_log|NSLog|kwLog|print|debugPrint|dump)\s*\(|\.(log|trace|debug|info|notice|warning|error|critical|fault)\("#
-    let text = #"\b(text|finalText|cleaned|trimmed|corrected|defillered|transcript|transcription|lastTranscription"#
+    logCalls(in: code, handed: #"\b(text|finalText|cleaned|trimmed|corrected|defillered|transcript|transcription|lastTranscription"#
         + #"|utterance|sentences?|phrase|prompt|heard|spoken|pieces|samples|chunks?|lastProcessedText)\b"#
-        + #"(?!\s*\.(text\.)?(utf16\.)?(count|isEmpty|missing)\b)"#
+        + #"(?!\s*\.(text\.)?(utf16\.)?(count|isEmpty|missing)\b)"#)
+}
+
+/// The log calls in `code` with something in their arguments that matches `pattern`; the words of
+/// string literals do not count, what is interpolated into them does.
+func logCalls(in code: String, handed pattern: String) -> [String] {
+    let logCall = #"\b(os_log|NSLog|kwLog|print|debugPrint|dump)\s*\(|\.(log|trace|debug|info|notice|warning|error|critical|fault)\("#
     var calls: [String] = []
     var from = code.startIndex
     while let call = code.range(of: logCall, options: .regularExpression, range: from..<code.endIndex) {
         var index = call.upperBound
         let arguments = swiftExpression(in: code, from: &index)
-        if arguments.range(of: text, options: .regularExpression) != nil {
+        if arguments.range(of: pattern, options: .regularExpression) != nil {
             calls.append(String(code[call.lowerBound..<index]))
         }
         from = call.upperBound
