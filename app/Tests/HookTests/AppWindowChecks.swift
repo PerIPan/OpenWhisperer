@@ -104,6 +104,15 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
     }
 
     let manager = code["ThemeManager.swift"] ?? ""
+    // Why a glass theme's windows are filled is said under its summary, and comes and goes with the
+    // switch in macOS: the value is part of the observed look, not asked of the system by the view.
+    let general = (code["Settings/GeneralTab.swift"] ?? "").components(separatedBy: .whitespacesAndNewlines).joined()
+    if !general.contains("themeLine(themeManager.theme.summary)ifletnote=themeManager.theme.filledNote(reduceTransparency:ThemeManager.reducesTransparency){themeLine(note)}") {
+        failures.append("GeneralTab must draw OWTheme.filledNote under the theme's summary, from ThemeManager.reducesTransparency")
+    }
+    if !manager.contains("static var reducesTransparency: Bool { shared.look.reducesTransparency }") {
+        failures.append("ThemeManager.reducesTransparency must be read from the observed look: else the note does not change while the window is open")
+    }
     let style = functionBody(named: "style", in: manager) ?? ""
     if !style.contains("window.styleMask.contains(.titled)") || !style.contains("paintGround(of: window)") {
         failures.append("ThemeManager.style must paint the ground of every titled window")

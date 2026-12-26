@@ -22,6 +22,9 @@ final class ThemeManager: ObservableObject, Observable {
     /// A glass theme is in force, see-through or not: with Reduce Transparency its windows are
     /// solid, and its lines and controls stay its own.
     static var isGlassTheme: Bool { shared.look.isGlassTheme }
+    /// Reduce Transparency is on in macOS. Observed like the others: a view that says so changes
+    /// with the switch.
+    static var reducesTransparency: Bool { shared.look.reducesTransparency }
 
     @Published var theme: OWTheme {
         didSet {
@@ -39,6 +42,7 @@ final class ThemeManager: ObservableObject, Observable {
         let palettes: (light: OWPalette, dark: OWPalette)
         let surfaces: OWSurfaces
         let isGlassTheme: Bool
+        let reducesTransparency: Bool
     }
 
     private let registrar = ObservationRegistrar()
@@ -64,10 +68,12 @@ final class ThemeManager: ObservableObject, Observable {
 
     private static func look(for theme: OWTheme) -> Look {
         let options = NSWorkspace.shared
+        let reduces = options.accessibilityDisplayShouldReduceTransparency
         return Look(palettes: theme.palettes, surfaces: OWSurfaces(
             theme: theme,
-            reduceTransparency: options.accessibilityDisplayShouldReduceTransparency,
-            increaseContrast: options.accessibilityDisplayShouldIncreaseContrast), isGlassTheme: theme.isGlass)
+            reduceTransparency: reduces,
+            increaseContrast: options.accessibilityDisplayShouldIncreaseContrast),
+            isGlassTheme: theme.isGlass, reducesTransparency: reduces)
     }
 
     /// The AppKit appearance a theme's own windows should draw with, or `nil` to follow the

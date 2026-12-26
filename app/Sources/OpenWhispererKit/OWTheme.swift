@@ -142,6 +142,12 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         }
     }
 
+    /// Under the summary, on the page itself, while the windows are not the glass it describes (the
+    /// overlay's note is `OverlayFace.filledNote`).
+    public func filledNote(reduceTransparency: Bool) -> String? {
+        isGlass && reduceTransparency ? "The windows are filled: Reduce Transparency is on in macOS." : nil
+    }
+
     /// Under the ⓘ of Settings → General → Themes.
     public static let explanation = "The colours of Settings, the app's other windows and the overlay. "
         + "In Light Glass, Dark Glass and Auto Glass, what is behind a window shows through it, and text stays on cards. "

@@ -127,6 +127,16 @@ func owThemeFailures() -> [String] {
             failures.append("OWTheme.explanation must name \(theme.label), as the picker does")
         }
     }
+    // Under the summary, which speaks of what shows through: only while nothing does.
+    for theme in OWTheme.allCases {
+        for reduced in [false, true] {
+            let note = theme.filledNote(reduceTransparency: reduced)
+            let wanted = theme.isGlass && reduced ? "The windows are filled: Reduce Transparency is on in macOS." : nil
+            if note != wanted {
+                failures.append("OWTheme.\(theme.rawValue).filledNote(reduceTransparency: \(reduced)) is \(note ?? "nothing"), not \(wanted ?? "nothing")")
+            }
+        }
+    }
     for theme in OWTheme.allCases {
         let follows = theme.summary.contains("as your Mac is set.")
         let stays = theme.summary.contains("whatever your Mac is set to.")

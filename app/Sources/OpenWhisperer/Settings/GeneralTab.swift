@@ -124,13 +124,20 @@ struct GeneralTab: View {
                 // Matches the Dictation tab's mode caption (11pt / inkSoft) rather than the
                 // fainter 10pt default — this line carries the follows-system-vs-fixed caveat,
                 // so it is the last place to under-emphasise.
-                Text(themeManager.theme.summary)
-                    .font(OWFont.caption(11))
-                    .foregroundColor(OWColor.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                themeLine(themeManager.theme.summary)
+                if let note = themeManager.theme.filledNote(reduceTransparency: ThemeManager.reducesTransparency) {
+                    themeLine(note)
+                }
             }
         }
+    }
+
+    private func themeLine(_ text: String) -> some View {
+        Text(text)
+            .font(OWFont.caption(11))
+            .foregroundColor(OWColor.inkSoft)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Set-once preference, so it sits last — below Permissions, which is the tab's
