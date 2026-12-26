@@ -3,12 +3,13 @@ import Foundation
 /// A dictation's text as it is typed into another app.
 public enum TypedText {
     /// Without control characters, except newline and tab: a terminal takes the others as
-    /// commands (Escape, Ctrl+C), not as text.
+    /// commands (Escape, Ctrl+C), not as text. The no-break spaces of French punctuation (U+00A0,
+    /// U+202F) become plain ones: a terminal can take the first for Option+Space.
     public static func clean(_ text: String) -> String {
         var kept = String.UnicodeScalarView()
-        kept.append(contentsOf: text.unicodeScalars.filter {
+        kept.append(contentsOf: text.unicodeScalars.lazy.filter {
             $0 == "\n" || $0 == "\t" || $0.properties.generalCategory != .control
-        })
+        }.map { $0 == "\u{A0}" || $0 == "\u{202F}" ? " " : $0 })
         return String(kept)
     }
 

@@ -27,3 +27,32 @@ func playbackEngineFailures() -> [String] {
     }
     return []
 }
+
+/// `TTSPlaybackController.stop(id:)` stops one text and never the others.
+///
+/// `bargeIn()`, a new `generation` or an emptied queue would silence every agent's words. Without a
+/// new `activeItemGen`, what the stopped text's synthesis still reports would count for the next
+/// one. It needs a voice and an audio device, so the source is checked, comments stripped.
+func stopOneTextFailures() -> [String] {
+    let file = Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer/TTSPlaybackController.swift")
+    guard let text = try? String(contentsOf: file, encoding: .utf8),
+          let stop = functionBody(named: "stop", in: swiftCodeOnly(text)) else {
+        return ["TTSPlaybackController.swift: func stop() not found at \(file.path)"]
+    }
+    var failures: [String] = []
+    for wrong in [#"\bbargeIn\("#, #"\bgeneration\b"#, #"\bremoveAll\("#, #"\bgiveUp\("#]
+    where stop.range(of: wrong, options: .regularExpression) != nil {
+        failures.append("TTSPlaybackController.stop(id:) must stop one text only; it must not use \(wrong)")
+    }
+    let steps = ["queue.remove(id: id)", "guard place == .current else { return true }", "activeItemGen += 1",
+                 "playTask?.cancel()", "stopEngine()", "startNext()"]
+    var from = stop.startIndex
+    for step in steps {
+        guard let found = stop.range(of: step, range: from..<stop.endIndex) else {
+            failures.append("TTSPlaybackController.stop(id:) must do, in this order: \(steps.joined(separator: ", ")); missing: \(step)")
+            break
+        }
+        from = found.upperBound
+    }
+    return failures
+}

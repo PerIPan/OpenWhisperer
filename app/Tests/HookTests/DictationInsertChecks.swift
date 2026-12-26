@@ -70,6 +70,7 @@ func dictationInsertFailures() -> [String] {
         failures.append("insertText() must decide with DictationDelivery.plan(text:submit:)")
     }
     let gates: [(call: String, gate: String)] = [
+        ("publishTarget(targetPID)", "if delivery.writesVoiceTurn {"),
         ("voiceTurns.record(", "if delivery.writesVoiceTurn {"),
         ("doInsertText(", "if delivery.typesText {"),
         ("postKey(0x24", "if delivery.pressesEnter {"),
@@ -84,6 +85,19 @@ func dictationInsertFailures() -> [String] {
         if !enclosingIfs(insert[..<callRange.lowerBound]).contains(gate) {
             failures.append("insertText(): \(call) must sit inside `\(gate)` (DictationDelivery: an empty text is not typed and writes no voice_turn, a bare trigger word only presses Enter)")
         }
+    }
+    // Another program sees the note and asks GET /v1/state where that dictation went. Stored after
+    // the note, or in a later step, the answer would name the app of the dictation before it.
+    if let target = insert.range(of: "publishTarget(targetPID)"), let note = insert.range(of: "voiceTurns.record("),
+       target.lowerBound > note.lowerBound {
+        failures.append("insertText() must publish the target before it writes the note (voiceTurns.record)")
+    }
+    let publish = functionBody(named: "publishTarget", in: code) ?? ""
+    if swiftFiles(in: sources).reduce(0, { $0 + $1.code.components(separatedBy: "newestTarget.withLock { $0 =").count - 1 }) != 1
+        || !publish.contains("newestTarget.withLock { $0 = target }")
+        || !publish.contains("pid == 0 ? NSWorkspace.shared.frontmostApplication : NSRunningApplication(processIdentifier: pid)")
+        || publish.range(of: #"\basync|\bTask\b"#, options: .regularExpression) != nil {
+        failures.append("Only publishTarget() may store the newest target, at once: the app of that pid, or the one in front when none was captured (0)")
     }
     if insert.components(separatedBy: "autoSubmitFlag").count - 1 > 1 {
         failures.append("insertText() must read Auto-Submit once, for DictationDelivery.plan, not decide the Enter a second way")

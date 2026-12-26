@@ -24,6 +24,8 @@ struct KitTestRunner {
         failures += mcpServerFailures()
         failures += loopbackRequestFailures()
         failures += playbackLedgerFailures()
+        failures += replyQueueFailures()
+        failures += stateReportFailures()
         failures += ttsVolumeFailures()
         failures += ttsVoiceRegistryFailures()
         failures += ttsVoiceRouterFailures()

@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Combine
+import os
 import os.log
 import OpenWhispererKit
 
@@ -78,7 +79,10 @@ class DictationManager: ObservableObject {
     private var cliDictations: Set<String> = []
 
     private var isTyping = false {  // prevent concurrent typeText
-        didSet { if !isTyping { startHandsFree(waitingFor: .dictation) } }
+        didSet {
+            publishDictating()
+            if !isTyping { startHandsFree(waitingFor: .dictation) }
+        }
     }
 
     /// Minimum sample count to bother transcribing (~0.1s at 16kHz mono).
@@ -108,6 +112,7 @@ class DictationManager: ObservableObject {
     private var originPID: pid_t = 0
 
     private var recorderSink: AnyCancellable?
+    private var dictatingSink: AnyCancellable?
     private var refusalClearSink: AnyCancellable?
     private var engineErrorSink: AnyCancellable?
     private var recorderIdleSink: AnyCancellable?
@@ -144,7 +149,7 @@ class DictationManager: ObservableObject {
     /// What hands-free waits for while it is the mode but cannot listen yet: a dictation made
     /// before the switch, or a microphone that is allowed and connected.
     private enum HandsFreeWait { case dictation, microphone }
-    private var handsFreeWait: HandsFreeWait?
+    private var handsFreeWait: HandsFreeWait? { didSet { publishDictating() } }
     /// The microphone was replaced: the noise level is still the old one's.
     private var handsFreeNeedsCalibration = false
     /// Mirrors `TTSPlaybackState.shared.isPlaying` for barge-in / mic muting. Was a 0.5 s
@@ -165,6 +170,7 @@ class DictationManager: ObservableObject {
             .sink { [weak self] newState in
                 self?.recorderState = newState
             }
+        dictatingSink = recorder.$state.sink { [weak self] _ in self?.publishDictating() }
         // The refusal line clears when a recording starts. DispatchQueue.main, not RunLoop.main
         // (see the note below): refuse() runs on the main queue while a menu is tracking, and a
         // `.recording` held back until the menu closes would then clear a newer refusal.
@@ -263,6 +269,52 @@ class DictationManager: ObservableObject {
                   app.activationPolicy == .regular,
                   app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
             self.lastRegularAppPID = app.processIdentifier
+        }
+    }
+
+    // MARK: - What `GET /v1/state` says of dictation
+
+    /// `dictationUnderWay`, for the HTTP server's queue. Stays false in `--serve-tts`, which has no
+    /// dictation.
+    private static let dictating = OSAllocatedUnfairLock(initialState: false)
+    static var isDictating: Bool { dictating.withLock { $0 } }
+
+    /// From the start of the recording until the text is typed or dropped. Read from what a
+    /// dictation runs on, never switched off by one of its many endings (typed, refused, nothing
+    /// heard, a shortcut, failed, timed out, the mode changed): each of them has to make the
+    /// recorder and `isTyping` ready for the next dictation, or there would be none.
+    private var dictationUnderWay: Bool {
+        if isTyping { return true }
+        switch recorder.state {
+        // Without a microphone hands-free drops what it had, and the recorder may keep its state.
+        case .recording, .uploading: return handsFreeWait != .microphone
+        case .idle, .listening: return false
+        }
+    }
+
+    /// The app the newest dictation is typed into (`FocusTarget.naming`), for the HTTP server's queue.
+    /// Nil until there was one.
+    private static let newestTarget = OSAllocatedUnfairLock<String?>(initialState: nil)
+    static var lastTarget: String? { newestTarget.withLock { $0 } }
+
+    /// Called just before the note in `voice_turns` is written, in the same step: a program that
+    /// sees the note asks where that dictation went, and must not read the one before it. With no
+    /// captured app (0) the keys go to the app in front.
+    private static func publishTarget(_ pid: pid_t) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let app = pid == 0 ? NSWorkspace.shared.frontmostApplication : NSRunningApplication(processIdentifier: pid)
+        let target = FocusTarget.naming(bundleID: app?.bundleIdentifier, name: app?.localizedName)
+        newestTarget.withLock { $0 = target }
+    }
+
+    /// Called whenever something `dictationUnderWay` reads changes; the only writer of `dictating`.
+    /// Read in the main queue's next turn: `$state` reports before the state is set, and between a
+    /// transcription and its typing the recorder is idle for a moment.
+    private func publishDictating() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let now = self.dictationUnderWay
+            Self.dictating.withLock { $0 = now }
         }
     }
 
@@ -1270,6 +1322,7 @@ class DictationManager: ObservableObject {
                 && (forceSubmit || FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)))
 
         if delivery.writesVoiceTurn {
+            Self.publishTarget(targetPID)
             // Record the dictation so the UserPromptSubmit hook can recognise its prompt as
             // a voice turn (content-correlation). Written BEFORE the auto-submit Enter so
             // the signal exists when the hook fires.

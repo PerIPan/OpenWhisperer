@@ -39,4 +39,11 @@ public enum FocusTarget: Equatable {
     public static func tag(bundleID: String) -> String {
         bundleIDPrefix + bundleID
     }
+
+    /// Any app in the same form, for `GET /v1/state`: by its bundle id, else by its name as macOS
+    /// shows it. Nil when it has neither.
+    public static func naming(bundleID: String?, name: String?) -> String? {
+        if let bundleID, !bundleID.isEmpty { return tag(bundleID: bundleID) }
+        return name.flatMap { $0.isEmpty ? nil : $0 }
+    }
 }

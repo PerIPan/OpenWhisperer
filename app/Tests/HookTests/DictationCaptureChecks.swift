@@ -115,6 +115,30 @@ func dictationCaptureFailures() -> [String] {
         failures.append("Only activateHandsFree() may ask for Speech Recognition: no other mode needs it")
     }
 
+    // MARK: `recording` of GET /v1/state
+
+    // Read from the recorder and `isTyping` whenever one of them changes. A second writer, for one
+    // ending of a dictation, is how it would stay "recording" after another.
+    let dictation = code("DictationManager.swift")
+    let publish = body("publishDictating", "DictationManager.swift")
+    if uses(of: "dictating.withLock { $0 =") != ["DictationManager.swift": 1]
+        || publish.range(of: #"DispatchQueue\.main\.async \{[\s\S]*let now = self\.dictationUnderWay\s+Self\.dictating\.withLock \{ \$0 = now \}"#,
+                         options: .regularExpression) == nil {
+        failures.append("Only publishDictating() may write `dictating`, from dictationUnderWay, in the main queue's next turn")
+    }
+    for (what, observer) in [
+        ("isTyping", #"var isTyping = false \{\s*didSet \{\s*publishDictating\(\)"#),
+        ("handsFreeWait", #"var handsFreeWait: HandsFreeWait\? \{ didSet \{ publishDictating\(\) \} \}"#),
+        ("the recorder's state", #"recorder\.\$state\.sink \{ \[weak self\] _ in self\?\.publishDictating\(\) \}"#),
+    ] where dictation.range(of: observer, options: .regularExpression) == nil {
+        failures.append("DictationManager must call publishDictating() whenever \(what) changes: dictationUnderWay reads it")
+    }
+    if dictation.range(of: #"var dictationUnderWay: Bool \{\s*if isTyping \{ return true \}\s*switch recorder\.state \{"#
+        + #"\s*case \.recording, \.uploading: return handsFreeWait != \.microphone\s*case \.idle, \.listening: return false"#,
+                       options: .regularExpression) == nil {
+        failures.append("dictationUnderWay must be true while typing, recording and transcribing, and false while hands-free only listens or has no microphone")
+    }
+
     // MARK: The debug log
 
     let writers = uses(of: "paste_debug.log").keys.filter { !["Diagnostics.swift", "AdvancedTab.swift"].contains($0) }
