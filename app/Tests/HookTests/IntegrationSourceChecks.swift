@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 /// What a caller says about itself, and how Settings → Agents → Integrations shows it.
 ///
@@ -7,6 +8,7 @@ import Foundation
 /// - The `User-Agent` is used for that and nothing else. It is never logged.
 /// - The light is read when the tab opens and when Check again is pressed, never watched (owner,
 ///   26 Dec 2026: "keep the process light").
+/// - The README says of hcGUI what the app says of it.
 ///
 /// The app target is not unit-testable here, so its source is checked, comments stripped.
 func integrationSourceFailures() -> [String] {
@@ -74,6 +76,12 @@ func integrationSourceFailures() -> [String] {
     }
     if count("look()", in: card) != 3 || count(".onAppear", in: card) != 1 {
         failures.append("IntegrationsCard must look twice in its code and no more: in its one onAppear, and in Check again")
+    }
+
+    // The same facts in the same words in the README, limits included.
+    let readme = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("README.md"), encoding: .utf8)) ?? ""
+    for sentence in [Integration.hcGUI.withOpenWhisperer, Integration.hcGUI.whenItCalls] where !readme.contains(sentence) {
+        failures.append("README.md must say of hcGUI word for word what the app says: \"\(sentence)\"")
     }
     return failures
 }

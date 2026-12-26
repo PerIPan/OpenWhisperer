@@ -67,6 +67,18 @@ func integrationFailures() -> [String] {
     check("the names sent differ", Set(Integration.allCases.map { $0.product.lowercased() }).count == Integration.allCases.count)
     check("hcGUI's page", Integration.hcGUI.page.absoluteString == "https://github.com/PerIPan/herdr-core-GUI")
 
+    // What is said of hcGUI is what its source does (read 26 Dec 2026). Its voice speaks one line, not
+    // the answer, and only for Claude Code. With its voice off it still calls when a person has it read
+    // an answer aloud or opens its list of voices, so it does not call "only" while its voice is on.
+    let does = Integration.hcGUI.withOpenWhisperer
+    check("hcGUI's line says that one line is spoken", does.contains("one line of ") && !does.contains("read aloud"))
+    check("hcGUI's line names the one agent it speaks for", does.contains("Claude Code's answer to a dictated prompt"))
+    let when = Integration.hcGUI.whenItCalls
+    check("hcGUI calls while its voice is on, and not only then",
+          when.contains("once a second while its voice is on") && !when.contains("only"))
+    check("the app says which hcGUI has no voice, so a light that stays off has its reason",
+          when.contains("releases up to 1.3.0 have no voice") && Integration.help.contains(when))
+
     // The words.
     check("the status words", Integration.statusText(isConnected: true) == "Connected"
           && Integration.statusText(isConnected: false) == "Not connected")

@@ -27,14 +27,15 @@ public enum Integration: CaseIterable, Sendable {
 
     public var withOpenWhisperer: String {
         switch self {
-        case .hcGUI: return "With its voice on, the answer to a dictated prompt is read aloud by Open Whisperer, in a voice for each agent."
+        case .hcGUI: return "With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer, in a voice for each agent."
         }
     }
 
-    /// Why it can be running and yet not "Connected".
+    /// Why it can be running and yet not "Connected". hcGUI also calls with its voice off, when a person
+    /// has it read an answer aloud or opens its list of voices: never say that it calls "only" then.
     public var whenItCalls: String {
         switch self {
-        case .hcGUI: return "hcGUI calls only while its voice is on."
+        case .hcGUI: return "hcGUI calls once a second while its voice is on. Its releases up to 1.3.0 have no voice."
         }
     }
 
