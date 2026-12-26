@@ -12,7 +12,7 @@ public enum OverlayStyle: String, CaseIterable {
 
     /// Whether this style renders `SpectrumBands` output.
     ///
-    /// `.wave` draws `AudioRecorder.levelHistory` instead and never reads the bands, so
+    /// `.wave` draws `AudioRecorder.wave` instead and never reads the bands, so
     /// for the default style the 96-band filterbank both audio taps run is pure waste.
     /// `SpectrumGate` consults this to skip the analysis when nothing will display it.
     ///
