@@ -67,6 +67,48 @@ func replyQueueFailures() -> [String] {
     stopped.removeAll()
     check(stopped.isIdle && stopped.remove(id: abc[1]) == nil && stopped.remove(id: abc[2]) == nil, "after removeAll nothing is left to stop")
 
+    // The trigger key went down. A shortcut (Ctrl+C) leaves every text; through 2.1.2 the press
+    // itself had already thrown all of them away.
+    var (held, texts) = speaking("a", "b", "c")
+    check(!held.isPaused, "no press, no pause")
+    held.pause()
+    check(held.isPaused && held.current?.text == "a" && held.waiting.map(\.text) == ["b", "c"], "a press removes nothing")
+    held.goOn()
+    check(!held.isPaused && held.current?.text == "a" && held.waiting.map(\.text) == ["b", "c"], "nor does a shortcut")
+    check(!held.dropPaused() && held.waiting.count == 2, "a dictation without a press before it drops nothing")
+
+    // A dictation drops what was there when the key went down, and nothing that came later: that
+    // text waits for the recording to end, as it always has.
+    held.pause()
+    let later = held.add(text: "later", voice: "")
+    check(held.dropPaused() && held.current == nil && held.waiting.map(\.id) == [later].compactMap { $0 } && !held.isPaused,
+          "a dictation drops the texts from before the press only")
+    held.removeAll()
+    held.pause()
+    let first2 = held.add(text: "came during the press", voice: "")
+    _ = held.next()
+    check(!held.dropPaused() && held.current?.id == first2, "a text that came during the press stays, also when its turn has come")
+
+    // One text is stopped by its id, or everything is, while the key is down.
+    (held, texts) = speaking("a", "b", "c")
+    held.pause()
+    check(held.remove(id: texts[0]) == .current && held.isPaused, "a text can be stopped during the press")
+    _ = held.next()
+    check(held.dropPaused() && held.isIdle, "and the one whose turn came is dropped with the rest")
+    (held, texts) = speaking("a", "b")
+    held.pause()
+    held.removeAll()
+    check(held.isPaused, "the press goes on when everything is stopped")
+    let after = held.add(text: "preview", voice: "")
+    _ = held.next()
+    check(!held.dropPaused() && held.current?.id == after && !held.isPaused, "and what is spoken after it stays")
+    // A second press while the first is still open counts from the second.
+    (held, texts) = speaking("a")
+    held.pause()
+    _ = held.add(text: "b", voice: "")
+    held.pause()
+    check(held.dropPaused() && held.isIdle, "a new press holds what is there then")
+
     let message = ReplyQueue.fullMessage
     check(message.hasPrefix("Not spoken: ") && message.contains("32") && message.hasSuffix(".")
           && message.filter { $0 == "." }.count == 1 && !message.contains("Do not retry"),

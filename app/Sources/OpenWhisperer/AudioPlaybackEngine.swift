@@ -15,8 +15,8 @@ final class AudioPlaybackEngine {
     private let player = AVAudioPlayerNode()
     private let format: AVAudioFormat
     private var ledger = PlaybackLedger<AVAudioPCMBuffer>()
-    /// The output changed and `restart()` has not run yet: clips wait in the ledger.
-    private var interrupted = false
+    /// `interrupt()` was called and `restart()` has not run yet: clips wait in the ledger.
+    private(set) var isInterrupted = false
     private var configChangeObserver: NSObjectProtocol?
 
     /// Invoked when a clip is over, with its id: heard to its end, or thrown away.
@@ -67,26 +67,28 @@ final class AudioPlaybackEngine {
         }
     }
 
-    /// The output changed: stop the graph and keep every clip not heard to its end.
+    /// The output changed, or the replies are paused: stop the graph and keep every clip not heard
+    /// to its end.
     func interrupt() {
-        interrupted = true
+        isInterrupted = true
         ledger.interrupted()
         player.stop()
         engine.stop()
     }
 
-    /// Start on the new output and play what `interrupt()` kept, the clip that was cut from its
-    /// start. Throws while the new device is not ready; the clips stay for the next try.
-    func restart() throws {
+    /// Start again and play what `interrupt()` kept, the clip that was cut from its start. Throws
+    /// while a new device is not ready; the clips stay for the next try. `isRetry`: see
+    /// `PlaybackLedger.replay`.
+    func restart(isRetry: Bool) throws {
         try engine.start()
-        interrupted = false
-        for entry in ledger.replay() { hand(entry) }
+        isInterrupted = false
+        for entry in ledger.replay(isRetry: isRetry) { hand(entry) }
     }
 
     /// Open the output device before there is something to play, so that it is awake for the
     /// first sound. A failure is reported by the `schedule` that follows.
     func wake() {
-        if !interrupted, !engine.isRunning { try? engine.start() }
+        if !isInterrupted, !engine.isRunning { try? engine.start() }
     }
 
     /// Reduce `buffer`'s channel-0 samples to `SpectrumBands.bandCount` normalized band
@@ -124,7 +126,7 @@ final class AudioPlaybackEngine {
         guard !samples.isEmpty,
               let buffer = Self.makeBuffer(samples, format: format, volume: volume) else { return }
 
-        if !interrupted, !engine.isRunning {
+        if !isInterrupted, !engine.isRunning {
             var started = false
             // Stopped with clips left: the output changed and the news is still on its way. Starting
             // it here would count the clips it threw away as heard.
@@ -143,7 +145,7 @@ final class AudioPlaybackEngine {
         }
 
         let entry = ledger.add(buffer)
-        if !interrupted { hand(entry) }
+        if !isInterrupted { hand(entry) }
     }
 
     private func hand(_ entry: PlaybackLedger<AVAudioPCMBuffer>.Entry) {
@@ -159,7 +161,7 @@ final class AudioPlaybackEngine {
     /// `schedule` starts the engine again.
     func stop() {
         ledger.removeAll()
-        interrupted = false
+        isInterrupted = false
         player.stop()
         engine.stop()
     }

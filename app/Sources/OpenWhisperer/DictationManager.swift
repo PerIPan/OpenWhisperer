@@ -91,6 +91,11 @@ class DictationManager: ObservableObject {
 
     /// Minimum sample count to bother transcribing (~0.1s at 16kHz mono).
     private static let minSampleCount = 1600
+    /// Set from a press in Hold-to-Talk until it is known what the press was; the replies are
+    /// paused meanwhile. Fires when the hold has outlived a shortcut.
+    private var replyPause: DispatchWorkItem?
+    /// The last call made to the player (`tellPlayer`).
+    private var playerCall: Task<Void, Never>?
     /// Pending word that this hold records nothing (`tellNotRecording`).
     private var notRecording: DispatchWorkItem?
     /// Pending `RecordingCap` stop for the current recording.
@@ -747,7 +752,7 @@ class DictationManager: ObservableObject {
             if recorder.state != .recording { tellNotRecording(after: HoldTiming.dictationFrom) }
             return
         }
-        killTTS()
+        pauseReplies()
         playClick()
         prewarmSTTIfNeeded()
         captureTargetApp()
@@ -775,6 +780,7 @@ class DictationManager: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
         notRecording?.cancel()
+        endReplyPause(asDictation: false)
         guard recorder.state == .recording else { return }
         switch HoldTiming.otherKey(after: recordingAge) {
         case .discard:
@@ -832,6 +838,7 @@ class DictationManager: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         guard interactionMode == .holdToTalk else { return }
         notRecording?.cancel()
+        endReplyPause(asDictation: true)
         guard recorder.state == .recording else { return }
         playClick()
         finishAndTranscribe()
@@ -1339,11 +1346,48 @@ class DictationManager: ObservableObject {
     /// for STT). The controller removes `tts_playing.lock` and clears `TTSPlaybackState`; we do
     /// both directly too, so the UI reacts immediately even if the controller is unset.
     func killTTS() {
-        let controller = ttsController
-        Task { await controller?.bargeIn() }
+        tellPlayer { await $0.bargeIn() }
         try? FileManager.default.removeItem(
             at: Paths.appSupport.appendingPathComponent("tts_playing.lock"))
         TTSPlaybackState.shared.set(false)
+    }
+
+    /// The trigger key went down in Hold-to-Talk. The recording starts with the press, so the reply
+    /// must be silent at once; but the press can be a shortcut (Ctrl+C with Ctrl as the key), and
+    /// through 2.1.2 each of those ended the reply and every one that waited. So the reply is only
+    /// interrupted until another key, the release or the length of the hold says what it was.
+    private func pauseReplies() {
+        endReplyPause(asDictation: true)
+        tellPlayer { await $0.pause() }
+        // Not left to the release alone: it can go unseen, and the mode can change during the hold.
+        let decided = DispatchWorkItem { [weak self] in self?.endReplyPause(asDictation: true) }
+        replyPause = decided
+        DispatchQueue.main.asyncAfter(deadline: .now() + HoldTiming.shortcutWindow, execute: decided)
+    }
+
+    /// It is known what the press was. Does nothing when no reply was paused, or it was said before.
+    private func endReplyPause(asDictation: Bool) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard let decided = replyPause else { return }
+        decided.cancel()
+        replyPause = nil
+        if asDictation {
+            tellPlayer { await $0.bargeInFromPause() }
+        } else {
+            tellPlayer { await $0.goOn() }
+        }
+    }
+
+    /// Calls to the player run one after the other, in the order they are made here. Tasks of their
+    /// own could overtake each other, and a pause that came after its end would never be over.
+    private func tellPlayer(_ call: @escaping @Sendable (TTSPlaybackController) async -> Void) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard let controller = ttsController else { return }
+        let before = playerCall
+        playerCall = Task {
+            await before?.value
+            await call(controller)
+        }
     }
 
     // MARK: - Insert Text (main thread orchestrator)

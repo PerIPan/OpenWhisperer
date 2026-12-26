@@ -9,7 +9,8 @@ import OpenWhispererKit
 /// stood in for (owner, 3 Nov 2026), and the sentences after it still play. Owns the `tts_playing.lock` file and publishes the same
 /// "Speaking…" state in-process via `TTSPlaybackState` (overlay waveform + hands-free
 /// mic-muting subscribe to it). Barge-in cancels pending synthesis — freeing
-/// the ANE for STT — and stops audio instantly; `stop(id:)` does that for one text only.
+/// the ANE for STT — and stops audio instantly; `stop(id:)` does that for one text only, and
+/// `pause()` stops only the sound, until it is known whether the user dictates.
 actor TTSPlaybackController {
     private let tts: TTSEngines
     private let engine = AudioPlaybackEngine()
@@ -42,8 +43,8 @@ actor TTSPlaybackController {
     private var idleStop: Task<Void, Never>?
     private static let idleDelay: TimeInterval = 2
 
-    /// Goes on with the reply after the audio output changed. The new device may not be ready at
-    /// once (Bluetooth), so it is tried for 5 s.
+    /// Goes on with the reply after the audio output changed or a pause. The device may not be
+    /// ready at once (Bluetooth), so it is tried for 5 s.
     private var restart: Task<Void, Never>?
     private static let restartDelay: TimeInterval = 0.25
     private static let restartTries = 20
@@ -122,8 +123,8 @@ actor TTSPlaybackController {
 
         playTask = Task {
             var scheduledFrames = 0
-            // Hold off playing if the user is currently speaking/recording.
-            while await self.isUserRecording() {
+            // Hold off playing if the user is currently speaking/recording, or may be about to.
+            while await self.mustWait() {
                 if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { return }
                 try? await Task.sleep(nanoseconds: 100_000_000) // 100ms
             }
@@ -165,6 +166,43 @@ actor TTSPlaybackController {
         playTask = nil
         stopEngine()
         removeLock()
+    }
+
+    // MARK: - The trigger key (Hold-to-Talk)
+
+    /// The trigger key went down. The sound stops at once, but nothing is dropped, and synthesis
+    /// goes on: the press may be a shortcut (Ctrl+C with Ctrl as the key). `goOn()` or
+    /// `bargeInFromPause()` must follow, whatever happens in between.
+    func pause() {
+        queue.pause()
+        if queue.current != nil { interruptEngine() }
+    }
+
+    /// The press was a shortcut: the reply goes on from the start of the sentence that was cut, as
+    /// after an output change, and the texts behind it still wait.
+    func goOn() {
+        queue.goOn()
+        endInterruption()
+    }
+
+    /// The press was a dictation: barge in, as of the moment the key went down. A text that came
+    /// since is spoken once the recording has ended.
+    func bargeInFromPause() {
+        guard queue.dropPaused() else { return endInterruption() }
+        generation += 1
+        playTask?.cancel()
+        playTask = nil
+        stopEngine()
+        removeLock()
+        startNext()
+    }
+
+    /// Play on, if the engine is still interrupted: the paused text can be over by now, or stopped
+    /// by its id. An engine left interrupted would keep every later clip waiting.
+    private func endInterruption() {
+        guard engine.isInterrupted else { return }
+        guard queue.current != nil else { return engine.stop() }
+        restartEngine(isRetry: false)
     }
 
     /// Stop one text, whether it sounds, is being synthesized or waits; the others are still
@@ -275,19 +313,36 @@ actor TTSPlaybackController {
     /// notifications, and each starts the wait again.
     private func outputChanged() {
         guard queue.current != nil else { return engine.stop() }
+        interruptEngine()
+        // The trigger key is down, and opening the microphone can change the output (AirPods).
+        // What the press was decides whether the reply goes on.
+        guard !queue.isPaused else { return }
+        guard !engine.isStuck else { return giveUp() }
+        NSLog("TTSPlaybackController: the audio output changed or is not ready; the reply goes on when it is")
+        restartEngine(isRetry: true)
+    }
+
+    /// Stop the sound and keep the clips for `restartEngine`.
+    private func interruptEngine() {
         engine.interrupt()
         drainWatchdog?.cancel()
         drainWatchdog = nil
         restart?.cancel()
         restart = nil
-        guard !engine.isStuck else { return giveUp() }
-        NSLog("TTSPlaybackController: the audio output changed or is not ready; the reply goes on when it is")
+    }
+
+    /// Start the interrupted engine again. `isRetry`: the output went away and gets a moment
+    /// first, and the try counts (`PlaybackLedger.isStuck`). After a pause it is tried at once.
+    private func restartEngine(isRetry: Bool) {
+        restart?.cancel()
         restart = Task {
-            for _ in 0..<Self.restartTries {
-                try? await Task.sleep(nanoseconds: UInt64(Self.restartDelay * 1_000_000_000))
+            for attempt in 0..<Self.restartTries {
+                if isRetry || attempt > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(Self.restartDelay * 1_000_000_000))
+                }
                 guard !Task.isCancelled else { return }
                 do {
-                    try engine.restart()
+                    try engine.restart(isRetry: isRetry)
                 } catch {
                     continue
                 }
@@ -321,6 +376,13 @@ actor TTSPlaybackController {
 
     private static func readVolume() -> Float {
         TTSVolume.parse(try? String(contentsOf: Paths.ttsVolume, encoding: .utf8))
+    }
+
+    /// A text whose turn has come waits while the trigger key is down and may be starting a
+    /// recording, and while one runs.
+    private func mustWait() async -> Bool {
+        if queue.isPaused { return true }
+        return await isUserRecording()
     }
 
     private func isUserRecording() async -> Bool {

@@ -27,6 +27,8 @@ public struct ReplyQueue: Sendable {
     /// The text being spoken: from its first synthesis until its last sound.
     public private(set) var current: Item?
     public private(set) var waiting: [Item] = []
+    /// The texts that were here when the trigger key went down, by id. Nil when no press is open.
+    private var paused: Set<String>?
 
     public init() {}
 
@@ -64,5 +66,31 @@ public struct ReplyQueue: Sendable {
     public mutating func removeAll() {
         current = nil
         waiting = []
+    }
+
+    // MARK: - The trigger key
+
+    /// The trigger key is down and it is not known yet what the press is.
+    public var isPaused: Bool { paused != nil }
+
+    /// The trigger key went down in Hold-to-Talk. It may start a dictation, which interrupts the
+    /// replies for good, or a shortcut (Ctrl+C), which must not cost one: nothing is removed until
+    /// `goOn()` or `dropPaused()` says which. Through 2.1.2 the press itself emptied the queue.
+    public mutating func pause() {
+        paused = Set((waiting + [current].compactMap { $0 }).map(\.id))
+    }
+
+    /// The press was a shortcut: every text stays.
+    public mutating func goOn() { paused = nil }
+
+    /// The press was a dictation: the texts that were here when the key went down go, the ones
+    /// that came since stay. True when the one being spoken was dropped.
+    public mutating func dropPaused() -> Bool {
+        guard let dropped = paused else { return false }
+        paused = nil
+        waiting.removeAll { dropped.contains($0.id) }
+        guard let id = current?.id, dropped.contains(id) else { return false }
+        current = nil
+        return true
     }
 }
