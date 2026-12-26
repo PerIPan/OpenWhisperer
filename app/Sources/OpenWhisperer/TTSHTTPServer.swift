@@ -6,6 +6,7 @@ import OpenWhispererKit
 /// TTS server for the bash hook. Loopback-only. Serves exactly what the hook, the health
 /// checks and other programs on this Mac (hcGUI) need:
 ///   GET  /v1/models        -> 200 minimal models JSON
+///   GET  /v1/state         -> 200 what the app is doing now (`StateReport`)
 ///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 400 without text | 500 when Pocket can't say it
 ///   POST /v1/audio/play    -> 202 {"status":"accepted","id":…}; plays sentence-by-sentence via the
 ///                             in-app player (200 {"status":"muted"|"not_spoken"} when nothing will play)
@@ -168,6 +169,9 @@ final class TTSHTTPServer {
             let json = #"{"object":"list","data":[{"id":"kyutai/pocket-tts","object":"model"}]}"#
             respond(conn, "200 OK", Data(json.utf8), contentType: "application/json")
 
+        case ("GET", "/v1/state"):
+            respond(conn, "200 OK", state().json, contentType: "application/json")
+
         case ("POST", "/v1/audio/speech"):
             guard let request = SpeechRequest(body: req.body) else { return refuseWithoutText(conn) }
             let voice = request.voice ?? Self.userVoice()
@@ -257,6 +261,20 @@ final class TTSHTTPServer {
                     Data(#"{"error":"not_found"}"#.utf8),
                     contentType: "application/json")
         }
+    }
+
+    /// Asked once a second for hours, so it only reads: two flags behind locks and four small files.
+    /// It waits for neither the main thread nor the player.
+    private func state() -> StateReport {
+        func isPresent(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
+        return StateReport(
+            version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+            recording: DictationManager.isDictating,
+            speaking: playback.isSpeaking,
+            muted: isPresent(Paths.ttsMuted),
+            autoSubmit: isPresent(Paths.autoSubmitFlag),
+            handsFree: InteractionMode.load() == .handsFree,
+            storedFocus: try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8))
     }
 
     private func respondNotSpoken(_ conn: NWConnection, _ message: String) {
