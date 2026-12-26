@@ -152,7 +152,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public static let explanation = "The colours of Settings, the app's other windows and the overlay. "
         + "In Light Glass, Dark Glass and Auto Glass, what is behind a window shows through it, and text stays on cards and plates of the theme's colour. "
         + "Auto Glass and Cream follow your Mac's light and dark setting; every other theme never changes. "
-        + "With Reduce Transparency on in macOS, every window is solid."
+        + "With Reduce Transparency on in macOS, every window is filled."
 
     /// Parse a persisted value, falling back to the default for anything unrecognised so a
     /// hand-edited or stale pref can never leave the UI unstyled.
