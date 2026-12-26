@@ -17,7 +17,8 @@ import OpenWhispererKit
 /// the `tts_speed` setting went with the engines that used it.
 ///
 /// A plain `final class` rather than an actor: its only state is the once-only log of legacy ids,
-/// behind its own lock, and `PocketSpeaker` is an actor that serializes itself.
+/// behind its own lock, and `PocketSpeaker` is an actor. That does not make runs wait for each
+/// other: it is free again while the speech program works, so its callers ask for one at a time.
 final class TTSEngines: Sendable {
     private let pocket = PocketSpeaker()
     private let legacyIDs = LoggedOnce()

@@ -8,6 +8,7 @@ import OpenWhispererKit
 ///   GET  /v1/models        -> 200 minimal models JSON
 ///   GET  /v1/state         -> 200 what the app is doing now (`StateReport`)
 ///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 400 without text | 500 when Pocket can't say it
+///                             | 503 with too many waiting; one is made at a time
 ///   POST /v1/audio/play    -> 202 {"status":"accepted","id":…}; plays sentence-by-sentence via the
 ///                             in-app player (200 {"status":"muted"|"not_spoken"} when nothing will play)
 ///   POST /v1/audio/stop    -> 200 {"status":"stopped"|"not_playing"}; stops the one text with that id
@@ -15,7 +16,9 @@ import OpenWhispererKit
 ///   POST /mcp              -> MCP (Streamable HTTP) JSON-RPC; exposes the `speak` tool to agents
 ///
 /// One request per connection (`Connection: close`), which is all `curl` (the hook) needs.
-final class TTSHTTPServer {
+///
+/// Sendable by hand: what changes is used on `queue` only, and `listener` by who starts and stops it.
+final class TTSHTTPServer: @unchecked Sendable {
     private let port: NWEndpoint.Port
     private let tts: TTSEngines
     private let playback: TTSPlaybackController
@@ -79,7 +82,7 @@ final class TTSHTTPServer {
     /// which can download a stock voice first (up to 60 s) and is held to Pocket's own run
     /// limit. Through 2.1.0 this timer cut such a reply at 10 s, and curl got an empty reply.
     private static let requestTimeout: TimeInterval = 10
-    /// Upper bound on answering a parsed request (see `receive`).
+    /// Upper bound on answering a parsed request (see `receive`), a WAV's wait for its turn included.
     private static let answerTimeout: TimeInterval = 300
 
     private func accept(_ conn: NWConnection) {
@@ -174,16 +177,7 @@ final class TTSHTTPServer {
 
         case ("POST", "/v1/audio/speech"):
             guard let request = SpeechRequest(body: req.body) else { return refuseWithoutText(conn) }
-            let voice = request.voice ?? Self.userVoice()
-            Task { [tts] in
-                do {
-                    let wav = try await tts.synthesize(request.input, voice: voice)
-                    self.respond(conn, "200 OK", wav, contentType: "audio/wav")
-                } catch {
-                    self.respond(conn, "500 Internal Server Error",
-                                 Data(#"{"error":"TTS generation failed"}"#.utf8), contentType: "application/json")
-                }
-            }
+            makeWav(of: request.input, voice: request.voice ?? Self.userVoice(), for: conn)
 
         case ("POST", "/v1/audio/play"):
             // Fire-and-forget: hand the text to the in-app player and return immediately. The
@@ -276,6 +270,62 @@ final class TTSHTTPServer {
             handsFree: InteractionMode.load() == .handsFree,
             storedFocus: try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8),
             target: DictationManager.lastTarget)
+    }
+
+    // MARK: - WAVs (`/v1/audio/speech`)
+
+    /// The texts to make a WAV of. One run at a time: each takes about 500 MB, and 16 at once all
+    /// ran past their time limit, which pauses the voice for every agent (measured, 24 Dec 2026).
+    /// Replies are not held up by it: the player has its own queue. This, `wavClients` and `wavRun`
+    /// are used on `queue` only.
+    private var wavs = ReplyQueue()
+    /// Who waits for each text's WAV, by the text's id, until it is answered or has left.
+    private var wavClients: [String: NWConnection] = [:]
+    private var wavRun: Task<Void, Never>?
+
+    private func makeWav(of text: String, voice: String, for conn: NWConnection) {
+        guard let id = wavs.add(text: text, voice: voice) else {
+            let error = #"{"error":"\#(ReplyQueue.maxWaiting) texts are already waiting for their audio; try again when fewer are waiting"}"#
+            return respond(conn, "503 Service Unavailable", Data(error.utf8), contentType: "application/json")
+        }
+        wavClients[id] = conn
+        dropWavWhenGone(id, conn)
+        if wavs.current == nil { startNextWav() }
+    }
+
+    private func startNextWav() {
+        guard let item = wavs.next() else { return }
+        wavRun = Task { [tts, queue] in
+            let wav = try? await tts.synthesize(item.text, voice: item.voice)
+            queue.async { self.wavEnded(item.id, wav) }
+        }
+    }
+
+    private func wavEnded(_ id: String, _ wav: Data?) {
+        // A dropped one has already made room for the next.
+        guard wavs.current?.id == id, let conn = wavClients.removeValue(forKey: id) else { return }
+        if let wav {
+            respond(conn, "200 OK", wav, contentType: "audio/wav")
+        } else {
+            respond(conn, "500 Internal Server Error", Data(#"{"error":"TTS generation failed"}"#.utf8),
+                    contentType: "application/json")
+        }
+        startNextWav()
+    }
+
+    /// Nobody reads the WAV of a client that has left (Ctrl+C on `speak.sh`, or `answerTimeout`):
+    /// its text is taken out of the queue, and the speech program is stopped if it is at it. A
+    /// client that closes only its sending side looks the same and is dropped too; curl does not.
+    private func dropWavWhenGone(_ id: String, _ conn: NWConnection) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 10) { [weak self] _, _, isComplete, error in
+            guard let self, self.wavClients[id] != nil else { return }  // answered
+            guard isComplete || error != nil else { return self.dropWavWhenGone(id, conn) }
+            self.wavClients[id] = nil
+            conn.cancel()
+            guard self.wavs.remove(id: id) == .current else { return }
+            self.wavRun?.cancel()
+            self.startNextWav()
+        }
     }
 
     private func respondNotSpoken(_ conn: NWConnection, _ message: String) {
