@@ -7,8 +7,9 @@ import SwiftUI
 /// the three small ones. For looking at them on a Mac without a display, and for comparing a
 /// change before and after.
 ///
-/// The theme is the stored one (`ui_theme`), and the only stored thing that is read. A theme that
-/// follows the Mac is drawn twice, light and dark.
+/// The theme is the stored one (`ui_theme`), and the only setting that is read. The login item of the
+/// Mac is read too, for General, and never changed. A theme that follows the Mac is drawn twice,
+/// light and dark.
 ///
 /// **Nothing is shown, stored, asked for or started.** Every setting and every agent's file is read
 /// and written in an empty home folder of the mode's own (`SnapshotHome`), the recorder is one that

@@ -22,9 +22,11 @@ enum ModelStorage {
             .map { Location(name: $0.name, url: $0.url) }
     }
 
-    /// Bytes the removed engines' folders still take; 0 when they are gone.
+    /// Bytes the removed engines' folders still take; 0 when they are gone. Settings → Advanced asks
+    /// as it opens, so this looks in the home folder of `Paths`: the user's in the app, and an empty
+    /// one in the picture modes, which must not show the files of whoever draws the pictures.
     static func removedEnginesSize() -> Int64 {
-        OldVoiceFiles.size(home: FileManager.default.homeDirectoryForCurrentUser)
+        OldVoiceFiles.size(home: Paths.agentFiles.home)
     }
 
     /// Remove only those folders (and FluidAudio's above them, if that left them empty). Asked for

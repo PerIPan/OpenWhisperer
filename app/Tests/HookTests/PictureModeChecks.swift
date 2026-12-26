@@ -61,6 +61,11 @@ func pictureModeFailures() -> [String] {
     where !paths.contains(line) {
         failures.append("Paths must hold \"\(line)…\": without it the pictures' settings or agent files are the user's")
     }
+    // Settings → Advanced has a row for the removed engines' files, which are not among the settings.
+    if functionBody(named: "removedEnginesSize", in: code["ModelStorage.swift"] ?? "")?
+        .trimmingCharacters(in: .whitespacesAndNewlines) != "OldVoiceFiles.size(home: Paths.agentFiles.home)" {
+        failures.append("ModelStorage.removedEnginesSize must look in the home folder of Paths: else the pictures show the old files of whoever draws them")
+    }
     for (name, text) in code {
         if name != "SnapshotHome.swift", name != "Paths.swift", text.contains("useStandIn(") {
             failures.append("\(name) calls Paths.useStandIn: only the pictures may, the app would forget every setting")
