@@ -221,6 +221,7 @@ struct AdvancedTab: View {
             return
         }
         let alert = NSAlert()
+        ThemeManager.styleAlert(alert)
         alert.alertStyle = .warning
         alert.messageText = "Remove the old Kokoro and Supertonic-3 files?"
         alert.informativeText = "Frees \(ModelStorage.format(total)):\n\n"
@@ -284,6 +285,7 @@ struct AdvancedTab: View {
     private func deleteModels() {
         let total = ModelStorage.breakdown().total
         let alert = NSAlert()
+        ThemeManager.styleAlert(alert)
         alert.alertStyle = .warning
         alert.messageText = "Delete downloaded models?"
         alert.informativeText = ModelStorage.confirmationMessage()

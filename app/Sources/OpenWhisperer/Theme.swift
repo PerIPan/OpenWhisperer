@@ -3,10 +3,10 @@ import SwiftUI
 import CoreText
 import OpenWhispererKit
 
-// MARK: - Color helpers (warm "Open Whisperer" palette from openwhisperer.com)
+// MARK: - Color helpers
 //
-// Tokens are appearance-aware: a light value (the site's cream/gold) and a warm-dark
-// value so the menubar popover never shows a bright cream panel against a dark menu bar.
+// Tokens are appearance-aware: a light value and a dark one. They differ only in the themes that
+// follow the Mac's light and dark setting (`OWTheme.appearance`).
 
 extension NSColor {
     /// Build an opaque sRGB color from a 0xRRGGBB literal.
@@ -40,8 +40,8 @@ extension Color {
 /// Live colour tokens for the selected theme.
 ///
 /// Every token is a computed `var`, not a `let`: the palette changes at runtime when the user
-/// picks a theme, and a stored constant would freeze the launch-time appearance. `ThemeManager`
-/// publishes the change so SwiftUI re-renders and re-reads these.
+/// picks a theme, and a stored constant would freeze the launch-time appearance. What they read is
+/// observed (`ThemeManager`), so a view that used one in its body is drawn again at a change.
 enum OWColor {
     private static var light: OWPalette { ThemeManager.activePalettes.light }
     private static var dark: OWPalette { ThemeManager.activePalettes.dark }

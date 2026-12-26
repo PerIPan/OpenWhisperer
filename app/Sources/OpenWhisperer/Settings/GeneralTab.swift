@@ -109,10 +109,7 @@ struct GeneralTab: View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 OWCardHeader(title: "Themes", icon: "paintpalette",
-                             help: "The app's colour palette — Settings, the menubar popover and "
-                                 + "the overlay all follow it. Cream is Open Whisperer's own "
-                                 + "identity and the only theme that follows your system's "
-                                 + "light/dark setting; the rest hold their look either way.")
+                             help: OWTheme.explanation)
 
                 OWPickerRow(label: "Theme", labelWidth: 74) {
                     OWMenuPicker(

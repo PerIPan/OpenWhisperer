@@ -85,7 +85,7 @@ enum Paths {
 
     /// TTS voice file (the app speaks in it; voice-shared.sh and Pi read it for the nudge)
     static let ttsVoice = appSupport.appendingPathComponent("tts_voice")
-    /// Selected appearance (see `OWTheme`); absent means the default cream.
+    /// Selected theme (`OWTheme`), stored when one is picked; absent means the default.
     static let uiTheme = appSupport.appendingPathComponent("ui_theme")
 
     /// TTS spoken-summary style/length: terse | normal | rich | full. Read by
