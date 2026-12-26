@@ -21,6 +21,12 @@ enum TextLanguageDetector {
         top(text, constraints: pocketLanguages)
     }
 
+    /// Load Apple's language model now: the first detection of a process takes 38 ms, a later one
+    /// 1 to 2 ms (measured, 24 Dec 2026), and one of either kind warms both.
+    static func warmUp() {
+        _ = guess(for: "Open Whisperer speaks this reply.")
+    }
+
     private static let pocketLanguages: [NLLanguage] = PocketTTS.languages.map { NLLanguage(rawValue: $0) }
 
     private static func top(_ text: String, constraints: [NLLanguage]) -> TTSLanguageFollow.Guess? {

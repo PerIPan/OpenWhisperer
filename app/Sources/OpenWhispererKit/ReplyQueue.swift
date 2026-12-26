@@ -5,6 +5,8 @@ import Foundation
 ///
 /// Every text has an id. `POST /v1/audio/play` hands it out and `POST /v1/audio/stop` takes it, so
 /// a program can stop its own words and never another agent's.
+///
+/// `TTSHTTPServer` keeps a second one, for the WAVs that `POST /v1/audio/speech` makes.
 public struct ReplyQueue: Sendable {
     public struct Item: Sendable, Equatable {
         public let id: String

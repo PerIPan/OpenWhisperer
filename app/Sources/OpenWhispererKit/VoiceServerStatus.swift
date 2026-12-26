@@ -31,7 +31,7 @@ public enum VoiceServerStatus: String, Sendable, Equatable {
     /// - Parameters:
     ///   - reachable: whether the port answered; nil until it has been asked. Read only while the
     ///     server runs, as another program on the port can answer the same request.
-    ///   - failure: why the last start failed.
+    ///   - failure: why the server does not run.
     public func line(port: Int, reachable: Bool?, failure: String) -> Line {
         switch self {
         case .stopped: return Line("Stopped", .neutral)
@@ -50,5 +50,10 @@ public enum VoiceServerStatus: String, Sendable, Equatable {
     public static func startFailure(port: Int, inUse: Bool, reason: String) -> String {
         inUse ? "Port \(port) is used by another program."
               : "The voice server could not start on port \(port) (\(reason))."
+    }
+
+    /// Why a server that had started on `port` no longer runs, in words.
+    public static func runFailure(port: Int, reason: String) -> String {
+        "The voice server stopped by itself on port \(port) (\(reason))."
     }
 }

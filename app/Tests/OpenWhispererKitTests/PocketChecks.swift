@@ -226,6 +226,18 @@ func pocketFailures() -> [String] {
     said("Line one.\nLine two.", "Line one. Line two.", "one line")
     said("It\u{2019}s done.", "It's done.", "plain apostrophe")
 
+    // A line without a letter or a digit is voiced as a noise of about a second (measured, 24 Dec
+    // 2026: "-----", "***", "|---|---|" and three check marks), so it is not spoken.
+    for line in ["...", "\u{2026}", "\u{2014}", "-----", "***", "|---|---|", "```", "?!", "$", "\u{2705}",
+                 "\u{2705} \u{2705} \u{2705}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", "\u{1F1EC}\u{1F1F7}",
+                 "1\u{FE0F}\u{20E3}", "\u{2139}\u{FE0F}", "", " \n "] {
+        check(!PocketText.hasWords(line), "\(line.debugDescription) has nothing to say")
+    }
+    for line in ["OK.", "3", "\u{E9}", "e\u{301}", "\u{BD}", "\u{2705} Done", "1\u{FE0F}\u{20E3} Install it", "```swift", "| 3 |",
+                 "\u{2026}and then", "\u{D1}"] {
+        check(PocketText.hasWords(line), "\(line.debugDescription) is still spoken")
+    }
+
     // The six other languages: no English rewrite ("dollars", "o'clock" are English words), only one
     // line and the pause guard; English through the language entry point is the English pass.
     for (text, language) in [("Es kostet $5.99 um 2:00 PM.", "de"), ("Páginas 10-20.", "es"), ("C'est l'heure.", "fr")] {

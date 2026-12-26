@@ -27,7 +27,7 @@ public struct SetupModels: Equatable, Sendable {
     /// - Parameters:
     ///   - speechLine: the speech model's own status, with its download percentage or failure.
     ///   - voiceLine: `PocketReadiness.statusLine` for the selected voice's model.
-    ///   - serverFailure: why the voice server's last start failed.
+    ///   - serverFailure: why the voice server does not run.
     public init(speechFailed: Bool, speechReady: Bool, speechLine: String?,
                 server: VoiceServerStatus, serverFailure: String,
                 voice: PocketModelState, voiceLine: String) {
