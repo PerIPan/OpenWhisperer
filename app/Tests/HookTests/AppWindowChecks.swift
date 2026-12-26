@@ -86,6 +86,10 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
            count(#"\b(NSGlassEffectView|NSVisualEffectView)\s*\(|\.glassEffect\(|GlassEffectContainer|\.(ultraThin|thin|regular|thick|ultraThick)Material\b"#, text) > 0 {
             failures.append("\(name) makes glass or a blur of its own — OWGlass makes it, for the overlay and the windows alike")
         }
+        // The backdrop's ink colour reaches a link too: "Check now" was plain text in every theme.
+        if count(#"\.buttonStyle\(\.link\)"#, text) > count(#"\.foregroundColor\(OWColor\.link\)"#, text) {
+            failures.append("\(name) has a link without .foregroundColor(OWColor.link) — it looks like plain text")
+        }
         if count(#"\bNSAlert\s*\("#, text) > count(#"\bThemeManager\.styleAlert\("#, text) {
             failures.append("\(name) shows an alert without ThemeManager.styleAlert(_:) — it opens white over a dark theme")
         }

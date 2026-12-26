@@ -171,6 +171,7 @@ struct GeneralTab: View {
                     if updates.isEnabled {
                         Button("Check now") { updates.checkNow() }
                             .buttonStyle(.link)
+                            .foregroundColor(OWColor.link)   // else the ink colour every window sets
                             .font(OWFont.caption(11))
                     }
                 }
@@ -223,6 +224,7 @@ struct GeneralTab: View {
                         if let release = updates.available {
                             Button("\(release.version) available") { updates.openReleasePage() }
                                 .buttonStyle(.link)
+                                .foregroundColor(OWColor.link)   // else the ink colour every window sets
                                 .font(OWFont.caption(11))
                         }
                     }

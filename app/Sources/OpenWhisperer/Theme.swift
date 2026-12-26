@@ -69,6 +69,8 @@ enum OWColor {
     static var accentDeep: Color { token(\.accentDeep) }
     static var onAccent: Color { token(\.onAccent) }
     static var success: Color { accentDeep }
+    /// A button drawn as a link. The system's blue, but on glass a colour the contrast checks cover.
+    static var link: Color { ThemeManager.surfaces.isGlass ? accentDeep : Color(nsColor: .linkColor) }
     // Fills
     static var pillFill: Color { token(\.pillFill) }
     static var pickerBg: Color { token(\.pickerBg) }
