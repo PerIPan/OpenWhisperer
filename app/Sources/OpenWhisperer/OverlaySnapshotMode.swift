@@ -16,7 +16,7 @@ import SwiftUI
 /// there. Nothing that moves is shown either, and nothing about the pointer.
 enum OverlaySnapshotMode {
     /// The screen the overlay is fitted to: text scrolls past half its height.
-    private static let screen = NSSize(width: 1440, height: 900)
+    static let screen = NSSize(width: 1440, height: 900)
     private static let margin: CGFloat = 14
 
     @MainActor
@@ -74,7 +74,7 @@ enum OverlaySnapshotMode {
         + "after one line, with three dots where the rest should have been."
 
     /// A level history shaped like a spoken phrase.
-    private static let speech: [Float] = (0..<50).map { i in
+    static let speech: [Float] = (0..<50).map { i in
         let x = Float(i)
         let envelope = 0.5 + 0.5 * sin(x * 0.21)
         let syllable = abs(sin(x * 0.9)) * 0.7 + abs(sin(x * 2.3)) * 0.3

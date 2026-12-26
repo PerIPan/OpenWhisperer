@@ -2,8 +2,8 @@ import SwiftUI
 import OpenWhispererKit
 
 /// Entry point. Normal launch runs the SwiftUI menu-bar app; `--serve-tts` runs a headless
-/// native-TTS HTTP server (for testing/diagnostics and CI) without the GUI; `--render-overlay` and
-/// `--render-windows` draw pictures of the app into a folder and end.
+/// native-TTS HTTP server (for testing/diagnostics and CI) without the GUI; `--render-overlay`,
+/// `--render-windows` and `--render-screenshots` draw pictures of the app into a folder and end.
 @main
 enum OpenWhispererMain {
     static func main() {
@@ -13,6 +13,8 @@ enum OpenWhispererMain {
             MainActor.assumeIsolated { OverlaySnapshotMode.run(folder: folder) }
         } else if let folder = pictureFolder(after: "--render-windows") {
             MainActor.assumeIsolated { WindowSnapshotMode.run(folder: folder) }
+        } else if let folder = pictureFolder(after: "--render-screenshots") {
+            MainActor.assumeIsolated { ScreenshotMode.run(folder: folder) }
         } else if CommandLine.arguments.contains("--diag-stt") {
             // Headless STT load probe — spins the main run loop (so MainActor work can
             // proceed, unlike a main-thread semaphore wait) and prints the exact

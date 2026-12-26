@@ -10,12 +10,9 @@ import SwiftUI
 /// The theme is the stored one (`ui_theme`), and the only stored thing that is read. A theme that
 /// follows the Mac is drawn twice, light and dark.
 ///
-/// **Nothing is shown, stored, asked for or started.** A tab that opens is not a passive thing: it
-/// checks the microphone's permission, which asks for it the first time; it stores what it has just
-/// read; a chosen voice starts the download of its model, a stored Hands-Free opens the microphone.
-/// So every setting and every agent's file is read and written in an empty home folder of the
-/// mode's own, removed at the end (`Paths.useStandIn`), the recorder is one that never asks, and
-/// the server and the models are only said to run.
+/// **Nothing is shown, stored, asked for or started.** Every setting and every agent's file is read
+/// and written in an empty home folder of the mode's own (`SnapshotHome`), the recorder is one that
+/// never asks, and the server and the models are only said to run (`StagedApp`).
 ///
 /// **What a picture cannot show:** the glass and the blur, which the window server draws. Behind the
 /// window is the page itself, with the theme's own wash over it, and that is harder to read on than
@@ -29,27 +26,10 @@ enum WindowSnapshotMode {
     @MainActor
     static func run(folder: String) -> Never {
         let out = SnapshotDrawing.folder(folder, mode: "render-windows")
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("ow-pictures-\(UUID().uuidString)")
-        func end(_ failure: String?, code: Int32) -> Never {
-            if let failure { FileHandle.standardError.write(Data("render-windows: \(failure)\n".utf8)) }
-            try? FileManager.default.removeItem(at: home)
-            exit(code)
-        }
-        do {
-            try furnish(home)
-        } catch {
-            end("cannot make a folder to work in: \(error.localizedDescription)", code: 1)
-        }
-        guard Paths.useStandIn(home: home) else {
-            end("a setting was read too early; nothing is drawn, so that none is changed", code: 1)
-        }
-
-        registerBundledFonts()
-        NSApplication.shared.setActivationPolicy(.accessory)
-        // Without a login session macOS hands out an empty icon; the logo is in Settings.
-        if let logo = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) {
-            NSApplication.shared.applicationIconImage = logo
-        }
+        // Settings that open the parts of a tab which are folded away by default.
+        let home = SnapshotHome.enter(mode: "render-windows", settings: [
+            "stt_vocabulary": "Open Whisperer\nPocket TTS\nWhisperKit\n", "auto_focus_app": "Code", "auto_submit": "on",
+        ])
         let app = StagedApp()
         let theme = ThemeManager.shared.theme
         let surfaces = ThemeManager.surfaces
@@ -90,37 +70,21 @@ enum WindowSnapshotMode {
         do {
             try listing.write(to: out.appendingPathComponent("\(theme.rawValue)-windows.txt"), atomically: true, encoding: .utf8)
         } catch {
-            end("the list of pictures could not be written: \(error.localizedDescription)", code: 1)
+            home.end("the list of pictures could not be written: \(error.localizedDescription)", code: 1)
         }
         FileHandle.standardOutput.write(Data(listing.utf8))
-        end(nil, code: failed ? 1 : 0)
-    }
-
-    /// The home folder the mode works in: the stored theme, and settings that open the parts of a tab
-    /// which are folded away by default.
-    private static func furnish(_ home: URL) throws {
-        let settings = home.appendingPathComponent("Library/Application Support/OpenWhisperer")
-        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        let theme = Paths.settingsFolder.appendingPathComponent("ui_theme")
-        if FileManager.default.fileExists(atPath: theme.path) {
-            try FileManager.default.copyItem(at: theme, to: settings.appendingPathComponent("ui_theme"))
-        }
-        for (name, value) in ["stt_vocabulary": "Open Whisperer\nPocket TTS\nWhisperKit\n",
-                              "auto_focus_app": "Code", "auto_submit": "on"] {
-            try value.write(to: settings.appendingPathComponent(name), atomically: true, encoding: .utf8)
-        }
+        home.end(code: failed ? 1 : 0)
     }
 
     /// The looks a theme has: one, or a light and a dark one when it follows the Mac.
-    private static func forms(of theme: OWTheme) -> [(name: String, appearance: NSAppearance?)] {
+    static func forms(of theme: OWTheme) -> [(name: String, appearance: NSAppearance?)] {
         guard theme.appearance == .followsSystem else { return [(theme.rawValue, nil)] }
         return [("\(theme.rawValue)-light", NSAppearance(named: .aqua)), ("\(theme.rawValue)-dark", NSAppearance(named: .darkAqua))]
     }
 
     /// Let the views load, report their sizes and lay themselves out again.
     @MainActor
-    private static func settle(_ window: NSWindow) {
+    static func settle(_ window: NSWindow) {
         for _ in 0..<6 {
             window.layoutIfNeeded()
             RunLoop.main.run(until: Date().addingTimeInterval(0.03))
@@ -132,7 +96,7 @@ enum WindowSnapshotMode {
 
     /// The backdrop is the back of the root view: where it ends, the root view ends.
     @MainActor
-    private static func faults(of window: NSWindow, whole: Bool) -> [String] {
+    static func faults(of window: NSWindow, whole: Bool) -> [String] {
         guard let content = window.contentView, let backdrop = views(OWBackdropView.self, in: content).first else {
             return ["HAS NO BACKDROP"]
         }
@@ -164,11 +128,11 @@ enum WindowSnapshotMode {
     }
 
     @MainActor
-    private static func views<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
+    static func views<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
         (view as? V).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }
     }
 
-    private static func measure(_ size: NSSize) -> String { "\(Int(size.width))x\(Int(size.height)) pt" }
+    static func measure(_ size: NSSize) -> String { "\(Int(size.width))x\(Int(size.height)) pt" }
 
     // MARK: - Drawing
 
@@ -185,9 +149,10 @@ enum WindowSnapshotMode {
     }
 }
 
-/// The objects behind the windows, told what to show. Nothing in them runs.
+/// The objects behind the windows, told what to show. Nothing in them runs. For `--render-windows` and
+/// `--render-screenshots`.
 @MainActor
-private final class StagedApp {
+final class StagedApp {
     enum Condition { case ready, starting, problems }
 
     struct Scene {
@@ -227,6 +192,11 @@ private final class StagedApp {
         }
     }
 
+    /// What the app would ask the user to look at now: nothing when all is ready.
+    var attention: [AttentionItem] {
+        AttentionItem.current(dictation: dictation, server: server, accessibility: accessibility)
+    }
+
     var scenes: [Scene] {
         var scenes: [Scene] = []
         for tab in SettingsTab.allCases {
@@ -253,7 +223,7 @@ private final class StagedApp {
         return scenes
     }
 
-    private func settings(_ tab: SettingsTab, scrolls: Bool = true) -> NSWindow {
+    func settings(_ tab: SettingsTab, scrolls: Bool = true) -> NSWindow {
         SettingsWindow.make(SettingsSelection(tab: tab), server: server, dictation: dictation,
                             accessibility: accessibility, scrolls: scrolls)
     }
