@@ -38,7 +38,7 @@ Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Sett
 - **First-run setup grows for its status lines.** Two or more of them were drawn over the buttons at the bottom.
 
 **Overlay**
-- **The wave opens in about half a second,** on every microphone. On a microphone that delivers its sound ten times a second it took over three seconds.
+- **The wave opens in about half a second** at the overlay's smallest width, and in under a second in a wider one. On a microphone that delivers its sound ten times a second it took over three seconds.
 - **The speaking wave moves 1.6 times as fast,** and the overlay fades in in 0.08 seconds (0.15 before).
 
 **Settings**
@@ -46,10 +46,10 @@ Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Sett
 - **Overlay face, Show only while active and Dictations kept in view** have their explanations behind an ⓘ beside each, not as text under them.
 
 **Integrations**
-- **Settings → Agents ends with Integrations:** programs on the same Mac that use Open Whisperer's local server. The first is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent.
-- **A green light says that hcGUI called** in the 10 seconds before the tab was opened or **Check again** was pressed. Nothing is written into hcGUI's files, and its name is neither logged nor stored. hcGUI's releases up to 1.3.0 have no voice.
+- **Settings → Agents ends with Integrations:** programs on the same Mac that use Open Whisperer's local server. The first is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. A Claude Code on the same Mac that is connected in Settings → Agents is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI; Disconnect leaves it to hcGUI, which then needs its own two hooks on that Mac.
+- **A green light says that hcGUI called** in the 10 seconds before the tab was opened or **Check again** was pressed. Nothing is written into hcGUI's files, and its name is neither logged nor stored. hcGUI's releases up to 1.3.0 have no voice: with those the light stays off.
 
-**After the update:** a copy whose theme was never changed opens in Light Glass; a theme that was chosen is kept. Champagne, the default until now, is in Settings → General → Themes. The agents' hooks and Pi's extension are unchanged: nothing to approve or reload.
+**After the update:** a copy whose theme was never changed opens in Light Glass; a theme that was chosen is kept. Champagne, the default until now, is in Settings → General → Themes. The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
 
 ### 2.2.0
 
@@ -321,7 +321,7 @@ Everything else lives in the **Settings** window (⌘,), across five tabs:
 
 **Agents** — all four agents (Claude Code, Codex CLI, Pi, Antigravity) with their own status and **Connect** and **Disconnect** buttons; connect as many as you use. Connected means that both the hook and the `speak` tool are in place; otherwise the row names what is missing. Only each agent's standard folder is used: a Claude Code or Codex folder set with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` has to be edited by hand. Each has an ⓘ explaining exactly which files get written.
 
-The tab ends with **Integrations**: programs on the same Mac that use Open Whisperer's local server. Today that is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. A green light means that it called in the 10 seconds before the tab was opened or **Check again** was pressed; the light does not change by itself. There is nothing to connect, and nothing is written into its files. hcGUI calls once a second while its voice is on. Its releases up to 1.3.0 have no voice. With those the light stays off.
+The tab ends with **Integrations**: programs on the same Mac that use Open Whisperer's local server. Today that is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. A Claude Code on the same Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on the same Mac. A green light means that it called in the 10 seconds before the tab was opened or **Check again** was pressed; the light does not change by itself. A click on the title opens the section; it opens by itself when hcGUI called in those 10 seconds. There is nothing to connect, and nothing is written into its files. hcGUI calls about once a second while its voice is on. Its releases up to 1.3.0 have no voice. With those the light stays off.
 
 **Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), the events log, and Copy Diagnostics.
 

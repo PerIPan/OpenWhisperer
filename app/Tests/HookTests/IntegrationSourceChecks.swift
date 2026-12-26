@@ -80,7 +80,9 @@ func integrationSourceFailures() -> [String] {
 
     // The same facts in the same words in the README, limits included.
     let readme = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("README.md"), encoding: .utf8)) ?? ""
-    for sentence in [Integration.hcGUI.withOpenWhisperer, Integration.hcGUI.whenItCalls] where !readme.contains(sentence) {
+    // Only "this Mac" is not the README's: it can be read on another one.
+    let limit = Integration.hcGUI.limit.replacingOccurrences(of: "on this Mac", with: "on the same Mac")
+    for sentence in [Integration.hcGUI.withOpenWhisperer, limit, Integration.hcGUI.whenItCalls] where !readme.contains(sentence) {
         failures.append("README.md must say of hcGUI word for word what the app says: \"\(sentence)\"")
     }
     return failures

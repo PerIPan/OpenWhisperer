@@ -55,7 +55,7 @@ func integrationFailures() -> [String] {
 
     // A row can't be drawn without these.
     for integration in Integration.allCases {
-        for text in [integration.name, integration.whatItIs, integration.withOpenWhisperer, integration.whenItCalls]
+        for text in [integration.name, integration.whatItIs, integration.withOpenWhisperer, integration.limit, integration.whenItCalls]
         where text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || text.contains("\n") {
             failures.append("Integration.\(integration): a name or a line is empty or not one line: \(text.debugDescription)")
         }
@@ -73,6 +73,10 @@ func integrationFailures() -> [String] {
     let does = Integration.hcGUI.withOpenWhisperer
     check("hcGUI's line says that one line is spoken", does.contains("one line of ") && !does.contains("read aloud"))
     check("hcGUI's line names the one agent it speaks for", does.contains("Claude Code's answer to a dictated prompt"))
+    let limit = Integration.hcGUI.limit
+    check("hcGUI's limit names the Claude Code it does not speak for, whose voice is heard, and the way out",
+          limit.contains("A Claude Code on this Mac that is connected above") && limit.contains("not by hcGUI")
+          && limit.contains("in the voice of Settings → Voice") && limit.contains("Disconnect leaves it to hcGUI"))
     let when = Integration.hcGUI.whenItCalls
     check("hcGUI calls while its voice is on, and not only then",
           when.contains("once a second while its voice is on") && !when.contains("only"))

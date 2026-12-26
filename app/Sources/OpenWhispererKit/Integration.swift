@@ -31,11 +31,19 @@ public enum Integration: CaseIterable, Sendable {
         }
     }
 
+    /// Which answers it does not speak. The hook of a connected Claude Code claims the dictation, so
+    /// its `speak` call is what is heard and hcGUI stays silent (hcGUI's README says the same).
+    public var limit: String {
+        switch self {
+        case .hcGUI: return "A Claude Code on this Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on this Mac."
+        }
+    }
+
     /// Why it can be running and yet not "Connected". hcGUI also calls with its voice off, when a person
     /// has it read an answer aloud or opens its list of voices: never say that it calls "only" then.
     public var whenItCalls: String {
         switch self {
-        case .hcGUI: return "hcGUI calls once a second while its voice is on. Its releases up to 1.3.0 have no voice."
+        case .hcGUI: return "hcGUI calls about once a second while its voice is on. Its releases up to 1.3.0 have no voice."
         }
     }
 

@@ -110,7 +110,7 @@ struct IntegrationsCard: View {
                         .buttonStyle(OWRowButtonStyle())
                         .accessibilityLabel("\(integration.name) on GitHub")
                 }
-                ForEach([integration.whatItIs, integration.withOpenWhisperer], id: \.self) { line in
+                ForEach([integration.whatItIs, integration.withOpenWhisperer, integration.limit], id: \.self) { line in
                     Text(line)
                         .font(OWFont.caption())
                         .foregroundColor(OWColor.inkSoft)
