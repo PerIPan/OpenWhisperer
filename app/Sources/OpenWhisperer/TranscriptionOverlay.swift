@@ -1017,7 +1017,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
                 if analyzerStyle == .wave { applyHeight(animated: false) }
             }
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.15
+                context.duration = 0.08   // short: a recording alone has waited already
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 w.animator().alphaValue = 1
             }
@@ -1927,13 +1927,14 @@ struct OverlayWave: View {
     /// The shape shown instead of a moving one when the user has Reduce Motion on.
     static func stillLevels(count: Int) -> [CGFloat] { ttsLevels(count: count, time: 0) }
 
-    /// Sine-blended levels for the TTS "speaking" animation.
+    /// Sine-blended levels for the TTS "speaking" animation. The three speeds are 1.6 times those
+    /// of 2.2.0 (the owner, 26 Dec 2026: "a little faster"). No more frames a second for it.
     private static func ttsLevels(count: Int, time: Double) -> [CGFloat] {
         (0..<count).map { i in
             let t = Double(i) / Double(max(count - 1, 1))
-            let w1 = sin(time * 3.0 + t * .pi * 4) * 0.35
-            let w2 = sin(time * 1.8 + t * .pi * 2.5) * 0.25
-            let w3 = sin(time * 5.0 + t * .pi * 7) * 0.1
+            let w1 = sin(time * 4.8 + t * .pi * 4) * 0.35
+            let w2 = sin(time * 2.88 + t * .pi * 2.5) * 0.25
+            let w3 = sin(time * 8.0 + t * .pi * 7) * 0.1
             return CGFloat(max(0.05, (w1 + w2 + w3 + 0.5) * 0.8))
         }
     }
