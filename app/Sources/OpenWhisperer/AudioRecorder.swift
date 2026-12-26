@@ -7,7 +7,7 @@ import OpenWhispererKit
 
 private let audioLog = OSLog(subsystem: "com.openwhisperer.app", category: "audio")
 
-/// Records microphone audio, provides real-time RMS levels for waveform,
+/// Records microphone audio, keeps the levels the overlay's wave draws,
 /// and exports 16 kHz mono Float32 PCM for in-process WhisperKit transcription.
 class AudioRecorder: ObservableObject {
     enum State {
@@ -18,8 +18,12 @@ class AudioRecorder: ObservableObject {
 
     // @Published must only be mutated from main thread
     @Published var state: State = .idle
-    @Published var audioLevel: Float = 0.0
-    @Published var levelHistory: [Float] = Array(repeating: 0, count: 50)
+    /// What the overlay's wave draws. Main thread only, and not @Published on purpose: the wave
+    /// reads it on a clock of its own (`OverlayWave`), and a publish for every microphone buffer
+    /// redrew it on top of that.
+    var wave = WaveLevels()
+    /// The microphone is open. The wave's clock runs only then.
+    @Published private(set) var isOpen = false
     /// Normalized (0…1) per-band energy of the latest input buffer's channel-0 samples,
     /// for the overlay's segmented spectrum display — see `SpectrumBands`.
     @Published private(set) var spectrumBands: [Float] = []
@@ -72,7 +76,9 @@ class AudioRecorder: ObservableObject {
         set { bufferLock.lock(); _bufferingForSTT = newValue; bufferLock.unlock() }
     }
 
-    private var engine: AVAudioEngine?
+    private var engine: AVAudioEngine? {
+        didSet { if isOpen != (engine != nil) { isOpen = engine != nil } }
+    }
     private var engineObserver: NSObjectProtocol?
     /// The input `engine` was opened on.
     private var openInput: (device: AudioDeviceID, format: AVAudioFormat)?
@@ -84,7 +90,8 @@ class AudioRecorder: ObservableObject {
     /// Protected by bufferLock — accessed from audio tap thread and main thread.
     private var converter: AVAudioConverter?
     private let targetSampleRate: Double = 16000
-    private let smoothing: Float = 0.25
+    /// The open microphone's buffers, for one line in the log.
+    private var bufferRate = BufferRate()
     // swiftlint:disable:next force_unwrapping — PCM Int16 16kHz mono is always supported
     private let targetFormat: AVAudioFormat = {
         guard let fmt = AVAudioFormat(commonFormat: .pcmFormatInt16,
@@ -96,8 +103,13 @@ class AudioRecorder: ObservableObject {
         return fmt
     }()
 
+    /// False for a recorder that is only looked at and never opens the microphone: the overlay's
+    /// placeholder, and the one behind the pictures of `--render-windows`.
+    private let checksPermission: Bool
+
     init(skipPermissionCheck: Bool = false) {
-        if !skipPermissionCheck {
+        checksPermission = !skipPermissionCheck
+        if checksPermission {
             checkPermission()
             watchInput()
         }
@@ -106,6 +118,7 @@ class AudioRecorder: ObservableObject {
     // MARK: - Permissions
 
     func checkPermission() {
+        guard checksPermission else { return }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined else {
             DispatchQueue.main.async { self.refreshPermission() }
             return
@@ -265,10 +278,13 @@ class AudioRecorder: ObservableObject {
         }
         self.engine = engine
         openInput = (Self.defaultInputDevice(), input)
+        bufferRate = BufferRate()
         bufferLock.lock()
         converter = conv
         bufferLock.unlock()
 
+        let sampleRate = hwFormat.sampleRate
+        var cutter = WaveCutter(sampleRate: sampleRate)   // this tap's own, on its thread only
         let bufferSize: AVAudioFrameCount = 512
         inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: hwFormat) { [weak self] buffer, _ in
             guard let self else { return }
@@ -276,9 +292,10 @@ class AudioRecorder: ObservableObject {
             // Feed raw audio to keyword detector (any thread safe)
             self.onRawAudioBuffer?(buffer)
 
-            let rms = self.computeRMS(buffer: buffer)
+            let blocks = self.measure(buffer, with: &cutter)
+            let frames = Int(buffer.frameLength)
             // Skipped unless something is actually displaying the bands — the default
-            // `.wave` overlay style reads levelHistory, not these. See `SpectrumGate`.
+            // `.wave` overlay style reads `wave`, not these. See `SpectrumGate`.
             let bands = SpectrumGate.isEnabled ? self.spectrumBands(buffer: buffer) : nil
             DispatchQueue.main.async {
                 // Drop stale publishes: a tap callback can enqueue this block just
@@ -287,14 +304,16 @@ class AudioRecorder: ObservableObject {
                 // leftover spectrum frame on the overlay. stopRecording nils the
                 // engine before clearing, so a nil engine marks this block stale.
                 guard self.engine != nil else { return }
-                self.audioLevel = self.audioLevel * (1 - self.smoothing) + rms * self.smoothing
-                self.levelHistory.removeFirst()
-                self.levelHistory.append(self.audioLevel)
+                let now = ProcessInfo.processInfo.systemUptime
+                self.wave.append(blocks, at: now)
+                if let line = self.bufferRate.line(frames: frames, sampleRate: sampleRate, at: now) {
+                    DebugLog.log(line)
+                }
                 if let bands { self.spectrumBands = bands }
 
                 // Silence detection for hands-free mode
                 if self.silenceDetectionEnabled {
-                    self.updateSilenceState(rms: rms)
+                    self.updateSilenceState()
                 }
             }
 
@@ -342,8 +361,7 @@ class AudioRecorder: ObservableObject {
         // Clear the analyzer frame too: a leftover non-zero frame keeps the spectrum canvas
         // *unpaused* — its TimelineView only pauses on all-zero bands — redrawing a frozen bar
         // at 30 fps until the next dictation.
-        audioLevel = 0
-        levelHistory = Array(repeating: 0, count: 50)
+        wave = WaveLevels()
         spectrumBands = []
     }
 
@@ -468,13 +486,14 @@ class AudioRecorder: ObservableObject {
 
     /// Called on main thread from audio tap. Tracks silence duration and fires callback.
     /// Uses raw (unscaled) RMS for consistent threshold behavior across microphones (#1).
-    private func updateSilenceState(rms: Float) {
+    /// Publishes only what changed: this runs for every buffer, and each publish redraws the wave.
+    private func updateSilenceState() {
         dispatchPrecondition(condition: .onQueue(.main))
         let threshold = ambientNoiseFloor * speechThresholdMultiplier
         // Use thread-safe accessor — rawRMS is written on CoreAudio tap thread (C-1 / M-4)
         let nowSilent = safeRawRMS < threshold
 
-        isSilent = nowSilent
+        if isSilent != nowSilent { isSilent = nowSilent }
 
         if nowSilent {
             if silenceStart == nil {
@@ -489,7 +508,7 @@ class AudioRecorder: ObservableObject {
             }
         } else {
             // Speech detected — reset silence timer
-            silenceStart = nil
+            if silenceStart != nil { silenceStart = nil }
             silenceFired = false
         }
     }
@@ -513,19 +532,17 @@ class AudioRecorder: ObservableObject {
         return rawRMS
     }
 
-    private func computeRMS(buffer: AVAudioPCMBuffer) -> Float {
-        guard let channelData = buffer.floatChannelData else { return 0 }
+    /// The loudness of `buffer`'s first channel: of all of it for `rawRMS`, and cut into the
+    /// blocks the wave draws.
+    private func measure(_ buffer: AVAudioPCMBuffer, with cutter: inout WaveCutter) -> WaveBlocks {
         let count = Int(buffer.frameLength)
-        guard count > 0 else { return 0 }
-        let data = UnsafeBufferPointer(start: channelData[0], count: count)
-        let sumSq = data.reduce(Float(0)) { $0 + $1 * $1 }
-        let rms = sqrt(sumSq / Float(count))
+        guard let channelData = buffer.floatChannelData, count > 0 else { return WaveBlocks() }
+        let blocks = cutter.cut(UnsafeBufferPointer(start: channelData[0], count: count))
         // Protect write: called from CoreAudio tap thread (C-1)
         bufferLock.lock()
-        rawRMS = rms
+        rawRMS = blocks.rms
         bufferLock.unlock()
-        // Scale for UI display only (0–1 range for waveform)
-        return min(rms * 120.0, 1.0)
+        return blocks
     }
 
     /// Reduce `buffer`'s channel-0 samples to `SpectrumBands.bandCount` normalized band

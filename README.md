@@ -7,24 +7,54 @@
 Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [Codex CLI](https://github.com/openai/codex), Antigravity, and Pi on Apple Silicon. Talk to your AI, hear it talk back — all running locally on your Mac. Three voice input modes, voice personas, Auto-Focus & easy setup. Open Source.
 
 <p align="center">
-  <img src="docs/screenshots/dictation.png" width="45%" alt="Settings — Dictation tab: mode, trigger key, overlay style, language, custom vocabulary, App Focus">
-  <img src="docs/screenshots/voice.png" width="45%" alt="Settings — Voice tab: voice picker and volume, spoken-reply length and when replies are spoken">
+  <img src="docs/screenshots/dictation.png" width="45%" alt="Settings, Dictation tab in Light Glass: mode, trigger key, overlay style and face, language, custom vocabulary and App Focus">
+  <img src="docs/screenshots/voice.png" width="45%" alt="Settings, Voice tab: voice and volume, the length of spoken replies and when they are spoken">
 </p>
 <p align="center">
-  <img src="docs/screenshots/agents.png" width="45%" alt="Settings — Agents tab: Claude Code, Codex CLI, Pi and Antigravity, each with its own connect button, and the spoken-reply persona">
-  <img src="docs/screenshots/advanced.png" width="45%" alt="Settings — Advanced tab: model status, Translate to English, the local TTS server and port, logs and diagnostics">
+  <img src="docs/screenshots/agents.png" width="45%" alt="Settings, Agents tab: Claude Code, Codex CLI, Pi and Antigravity, each with its own Connect button, the persona, and Integrations closed">
+  <img src="docs/screenshots/integrations.png" width="45%" alt="Settings, Agents tab at its end: Integrations open, hcGUI connected, with the link to its GitHub page">
 </p>
 <p align="center">
-  <img src="docs/screenshots/general.png" width="45%" alt="Settings — General tab: version, the speech engines in use, permissions and launch at login">
+  <img src="docs/screenshots/advanced.png" width="45%" alt="Settings, Advanced tab: the state of the models, Translate to English, the server and its port, the events log and diagnostics">
+  <img src="docs/screenshots/general.png" width="45%" alt="Settings, General tab: version, the speech engines, permissions and the theme, Light Glass">
 </p>
+<p align="center">
+  <img src="docs/screenshots/overlay.png" width="312" alt="The overlay in Light Glass during a dictation: the badge, the wave and the dictated text">
+</p>
+<p align="center"><sub>Settings and the overlay in Light Glass, the default theme. Drawn by the app itself with <code>scripts/screenshots.sh</code>, not taken from a display: the backdrop and the blur of the glass are stand-ins drawn by code.</sub></p>
 
 ## What It Does
 
-You use your coding agent — **Claude Code, Codex, Antigravity, or Pi** — normally. After a turn you dictated by voice, the AI's reply is automatically spoken aloud through your Mac's speakers using a local TTS model. Pick an English voice and the reply is written in a persona to match its accent (five of the six: Alba's accent is not documented, so Alba gets none); pick Jane in Spanish, Italian, Portuguese, Dutch, German or French and it's written in that language instead (you can also set replies to always speak — see Response mode). Three voice input modes: **Press-to-Talk** (press hotkey to start/stop), **Hold-to-Talk** (hold hotkey to record, release to transcribe), or **Hands-Free** (say "initiate" to start recording, 3s silence auto-transcribes, say "hold on" to interrupt TTS).
+You use your coding agent — **Claude Code, Codex, Antigravity, or Pi** — normally. After a turn you dictated by voice, the AI's reply is automatically spoken aloud through your Mac's speakers using a local TTS model. Pick an English voice and the reply is written in a persona to match its accent (five of the six: Alba's accent is not documented, so Alba gets none); pick Jane in Spanish, Italian, Portuguese, Dutch, German or French and it's written in that language instead (you can also set replies to always speak — see Response mode). Three voice input modes: **Hold-to-Talk (default)** (hold hotkey to record, release to transcribe), **Press-to-Talk** (press hotkey to start/stop), or **Hands-Free** (say "initiate" to start recording, 3s silence auto-transcribes, say "hold on" to interrupt TTS).
 
 Everything runs on your Mac — no cloud APIs; nothing you say or type leaves your machine. The only network traffic is the one-time model downloads and, unless you turn it off, a once-a-day check of GitHub for a newer version number.
 
 ## What's New
+
+### 2.2.1
+
+Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Settings.
+
+**Glass**
+- **The app's windows are glass** in the three new themes. What is behind them shows through Settings, first-run setup, Custom Vocabulary, Record Voice & Text, the setup instructions of each agent and the events log. Text never sits on bare glass: it is on cards and plates of the theme's colour. On macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26.
+- **Three new themes: Light Glass, Dark Glass and Auto Glass.** Light Glass is the default. Auto Glass is Light Glass or Dark Glass, as the Mac is set. The six themes of 2.2.0 stay, filled as before.
+- **With Reduce Transparency on in macOS, the windows are filled.** With Increase Contrast, every card and plate is solid.
+- **Card headers take a new theme's colours at once.** They kept the old theme's until the tab was left.
+- **First-run setup grows for its status lines.** Several failures at once were drawn over the buttons at the bottom.
+
+**Overlay**
+- **The wave opens in about half a second** at the overlay's smallest width, and in under a second in a wider one. On a microphone that delivers its sound ten times a second it took over three seconds.
+- **The speaking wave moves 1.6 times as fast,** and the overlay fades in in 0.08 seconds (0.15 before).
+
+**Settings**
+- **Hold-to-Talk comes first** wherever the three modes are listed. It is the default, as before.
+- **Overlay face, Show only while active and Dictations kept in view** have their explanations behind an ⓘ beside each, not as text under them.
+
+**Integrations**
+- **Settings → Agents ends with Integrations:** programs on the same Mac that use Open Whisperer's local server. The first is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. A Claude Code on the same Mac that is connected in Settings → Agents is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI; Disconnect leaves it to hcGUI, which then needs its own two hooks on that Mac.
+- **A green light says that hcGUI called** in the 10 seconds before the tab was opened or **Check again** was pressed. Nothing is written into hcGUI's files, and its name is neither logged nor stored. hcGUI's releases up to 1.3.0 have no voice: with those the light stays off.
+
+**After the update:** a copy whose theme was never changed opens in Light Glass; every other copy keeps its theme. Champagne, the default until now, is in Settings → General → Themes. The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
 
 ### 2.2.0
 
@@ -247,7 +277,7 @@ A bug-fix release, from a review of the whole app.
 
 ## Install
 
-[**Download OpenWhisperer-2.2.0.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.2.0/OpenWhisperer-2.2.0.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
+[**Download OpenWhisperer-2.2.1.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.2.1/OpenWhisperer-2.2.1.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
 
 ### First launch on a new Mac
 
@@ -256,7 +286,7 @@ OpenWhisperer isn't signed with a paid Apple Developer ID, so macOS blocks the f
 - **macOS 15 (Sequoia) and later:** open the app and dismiss the *"Apple could not verify…"* warning. Then open **System Settings → Privacy & Security**, scroll to *"OpenWhisperer was blocked"*, and click **Open Anyway**. (Right-click → Open no longer gets past this on macOS 15.)
 - **Any macOS, from Terminal:** clear the download's quarantine flag before you open the DMG:
   ```bash
-  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.2.0.dmg
+  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.2.1.dmg
   ```
   If you already copied the app to Applications: `xattr -cr /Applications/OpenWhisperer.app`
 
@@ -296,11 +326,13 @@ Everything else lives in the **Settings** window (⌘,), across five tabs:
 
 **Agents** — all four agents (Claude Code, Codex CLI, Pi, Antigravity) with their own status and **Connect** and **Disconnect** buttons; connect as many as you use. Connected means that both the hook and the `speak` tool are in place; otherwise the row names what is missing. Only each agent's standard folder is used: a Claude Code or Codex folder set with `CLAUDE_CONFIG_DIR` or `CODEX_HOME` has to be edited by hand. Each has an ⓘ explaining exactly which files get written.
 
+The tab ends with **Integrations**: programs on the same Mac that use Open Whisperer's local server. Today that is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. A Claude Code on the same Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on the same Mac. A green light means that it called in the 10 seconds before the tab was opened or **Check again** was pressed; the light does not change by itself. A click on the title opens the section; it opens by itself when hcGUI called in those 10 seconds. There is nothing to connect, and nothing is written into its files. hcGUI calls about once a second while its voice is on. Its releases up to 1.3.0 have no voice. With those the light stays off.
+
 **Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), the events log, and Copy Diagnostics.
 
-**General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Cream · Light · Dark · Pastel · Champagne · Sky), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
+**General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Light Glass, the default · Dark Glass · Auto Glass · Cream · Light · Dark · Pastel · Champagne · Sky; Auto Glass and Cream follow the light and dark setting of the Mac, the others never change; on macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26; with Reduce Transparency on in macOS, every window is solid), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
 
-Hover the **ⓘ** on any section for in-app help.
+Hover the **ⓘ** on any section, or next to one of the overlay's settings, for in-app help.
 
 ## Voice Input Modes
 
@@ -499,17 +531,23 @@ cd app
 
 `swift run OpenWhisperer --serve-tts` also starts the server, but nothing is spoken there: `/v1/audio/speech` answers 500.
 
-### Pictures of the overlay
+### Pictures of the overlay and the windows
 
 `OpenWhisperer --render-overlay <folder>` draws the overlay in 25 states into PNG files, each over a white, a black and a coloured page, and exits. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
 
+`OpenWhisperer --render-windows <folder>` does the same for the windows, in the theme that is set: every Settings tab, every step of first-run setup, Custom Vocabulary, Record Voice & Text and the setup instructions of an agent, with a list of their sizes. A theme that follows the Mac is drawn light and dark. The glass itself is not in these pictures, neither its blur nor its tint: only the theme's colour that lies over it. No window is shown, no setting is changed, no permission is asked for, and no speech model or server is started. It ends with an error that names the picture when a window cuts off its content or is larger than it.
+
+`scripts/screenshots.sh <folder> [theme]` builds the app and draws the pictures for this page and the website: the windows and the overlay are the app's own drawing in a staged state. The backdrop, the shadow and the window's edge are drawn by code, and so is a stand-in for the glass: that backdrop, blurred, under the theme's tint. They are not photographs of a display.
+
 ### For other programs on the same Mac
 
-The app's server answers only programs on the Mac itself, and refuses every request that carries an `Origin` header (a web page). Its port is 8000, or the number in `~/Library/Application Support/OpenWhisperer/tts_port` when that file exists. Since 2.2.0 two calls let another program work beside the app: ask what it is doing, and stop one text it had spoken.
+The app's server answers only programs on the Mac itself, and refuses every request that carries an `Origin` header (a web page). Its port is 8000, or the number in `~/Library/Application Support/OpenWhisperer/tts_port` when that file exists. Since 2.2.0 two calls let another program, such as [hcGUI](https://github.com/PerIPan/herdr-core-GUI), work beside the app: ask what it is doing, and stop one text it had spoken.
 
-- `GET /v1/state` → `{"app":"OpenWhisperer","version":"2.2.0","recording":false,"speaking":false,"muted":false,"submits":false,"focus":null,"target":null}`. `recording`: a dictation is under way, until its text is typed. `speaking`: a text sounds or waits. `muted`: Mute Spoken Replies is on. `submits`: Return is pressed after a dictation. `focus`: the App Focus app, `bundleid:<id>` or a name. `target`: the app the newest dictation was typed into, in the same form. A 404 means 2.1.2 or older
+- `GET /v1/state` → `{"app":"OpenWhisperer","version":"2.2.1","recording":false,"speaking":false,"muted":false,"submits":false,"focus":null,"target":null}`. `recording`: a dictation is under way, until its text is typed. `speaking`: a text sounds or waits. `muted`: Mute Spoken Replies is on. `submits`: Return is pressed after a dictation. `focus`: the App Focus app, `bundleid:<id>` or a name. `target`: the app the newest dictation was typed into, in the same form. A 404 means 2.1.2 or older
 - `POST /v1/audio/play` with `{"input":"…","voice":"pocket:vera"}` → `202 {"status":"accepted","id":"…"}`. `voice` is optional; the ids are those of Settings → Voice (`pocket:heart`, `pocket:jane`, `pocket:eve`, `pocket:michael`, `pocket:vera`, `pocket:alba`, `pocket:de:jane` and the five other languages). Nothing is played, and the answer says so, when replies are muted (`"muted"`) or when the text can't be spoken, or 32 texts already wait (`"not_spoken"`, with the reason in `message`)
 - `POST /v1/audio/stop` with `{"id":"…"}` → `{"status":"stopped"}`, or `{"status":"not_playing"}` when that text is over. Only that one text is stopped: the others are still spoken. Without an id the answer is 400; there is no "stop everything"
+
+A `User-Agent` header is optional and changes no answer. When it is the name of a program that Open Whisperer knows (`hcGUI`, or `hcGUI/<version>`), Settings → Agents → **Integrations** shows that program as connected, as described above. The name is neither logged nor stored.
 
 ## File Structure
 

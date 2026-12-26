@@ -10,7 +10,7 @@ private let dictLog = OSLog(subsystem: "com.openwhisperer.app", category: "dicta
 /// Orchestrates the record → upload → type cycle for all interaction modes.
 /// Feeds audio to the in-process STT model and types the result into the focused app.
 class DictationManager: ObservableObject {
-    let recorder = AudioRecorder()
+    let recorder: AudioRecorder
     let keywordDetector = KeywordDetector()
     /// In-process WhisperKit STT (CoreML/ANE). Restored 2026-07-30, replacing Parakeet
     /// 2026-07-13 — see the engine-configurability spec's migration addendum.
@@ -30,7 +30,7 @@ class DictationManager: ObservableObject {
     /// Mirrors recorder.state as a direct @Published so SwiftUI views reliably update.
     @Published var recorderState: AudioRecorder.State = .idle
     /// Current interaction mode
-    @Published var interactionMode: InteractionMode = .pressToTalk {
+    @Published var interactionMode: InteractionMode = .holdToTalk {
         didSet {
             if interactionMode != oldValue {
                 handleModeChange(from: oldValue, to: interactionMode)
@@ -179,7 +179,8 @@ class DictationManager: ObservableObject {
     /// Replaces the keyword session once the quiet window after a reply closes.
     private var freshKeywordSession: DispatchWorkItem?
 
-    init() {
+    init(recorder: AudioRecorder = AudioRecorder()) {
+        self.recorder = recorder
         recorderSink = recorder.$state
             .receive(on: RunLoop.main)
             .sink { [weak self] newState in

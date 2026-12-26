@@ -7,11 +7,6 @@ struct SettingsView: View {
     @EnvironmentObject var serverManager: ServerManager
     @EnvironmentObject var dictationManager: DictationManager
     @EnvironmentObject var accessibilityManager: AccessibilityManager
-    /// Observed so a theme change re-renders the whole window. Without this only the tab
-    /// that owns the picker repainted, and the rest kept its old colours until you
-    /// switched tabs and forced a rebuild.
-    @ObservedObject private var themeManager = ThemeManager.shared
-
     /// Fixed content size (the window is not user-resizable). The height is explicit
     /// rather than derived from each tab: sizing to content clipped the tallest tab
     /// (Dictation) and made the window jump on every switch. With a fixed height the
@@ -21,28 +16,35 @@ struct SettingsView: View {
 
     /// Owned by `SettingsWindow` so re-opening can switch tabs on a live window.
     @EnvironmentObject var selection: SettingsSelection
+    /// False only for a picture: the tab at its full height, so that nothing is below the fold.
+    var scrolls = true
 
     var body: some View {
         VStack(spacing: 0) {
             OWTabBar(selection: $selection.tab, needsAttention: needsAttention)
 
-            ScrollView {
-                Group {
-                    switch selection.tab {
-                    case .general:   GeneralTab()
-                    case .dictation: DictationTab()
-                    case .voice:     VoiceTab()
-                    case .agents:    AgentsTab()
-                    case .advanced:  AdvancedTab()
-                    }
-                }
-                .padding(18)
-                .frame(width: Self.contentWidth, alignment: .topLeading)
+            if scrolls {
+                ScrollView { tab }
+                    .frame(width: Self.contentWidth, height: Self.contentHeight)
+            } else {
+                tab.fixedSize(horizontal: false, vertical: true)   // the height it takes in a ScrollView
             }
-            .frame(width: Self.contentWidth, height: Self.contentHeight)
         }
         .frame(width: Self.contentWidth)
-        .background(OWColor.page)
+    }
+
+    private var tab: some View {
+        Group {
+            switch selection.tab {
+            case .general:   GeneralTab()
+            case .dictation: DictationTab()
+            case .voice:     VoiceTab()
+            case .agents:    AgentsTab()
+            case .advanced:  AdvancedTab()
+            }
+        }
+        .padding(18)
+        .frame(width: Self.contentWidth, alignment: .topLeading)
     }
 
     /// General says what is wrong — badges its (logo) tab from anywhere.

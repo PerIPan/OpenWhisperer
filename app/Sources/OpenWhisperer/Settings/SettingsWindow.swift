@@ -40,27 +40,35 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let selection = SettingsSelection(tab: tab)
             owner.selection = selection
 
-            let root = SettingsView()
-                .environmentObject(selection)
-                .environmentObject(appDelegate.serverManager)
-                .environmentObject(appDelegate.dictationManager)
-                .environmentObject(appDelegate.accessibilityManager)
-
-            // NSHostingController propagates SwiftUI's intrinsic size as the window's
-            // content size, so switching tabs resizes the window to fit each tab.
-            let controller = NSHostingController(rootView: AnyView(root))
-            let w = NSWindow(contentViewController: controller)
-            w.title = "Open Whisperer Settings"
-            w.styleMask = [.titled, .closable]   // fixed size: no .resizable
-            w.isReleasedWhenClosed = false
+            let w = make(selection, server: appDelegate.serverManager, dictation: appDelegate.dictationManager,
+                         accessibility: appDelegate.accessibilityManager)
             w.delegate = owner
-            ThemeManager.style(w)
             w.center()
             w.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
 
             owner.window = w
         }
+    }
+
+    /// The window, not yet on screen. `scrolls` is false for a picture of the whole tab.
+    static func make(_ selection: SettingsSelection, server: ServerManager, dictation: DictationManager,
+                     accessibility: AccessibilityManager, scrolls: Bool = true) -> NSWindow {
+        let root = SettingsView(scrolls: scrolls)
+            .environmentObject(selection)
+            .environmentObject(server)
+            .environmentObject(dictation)
+            .environmentObject(accessibility)
+
+        // NSHostingController propagates SwiftUI's intrinsic size as the window's
+        // content size, so switching tabs resizes the window to fit each tab.
+        let controller = NSHostingController(rootView: AnyView(root.owWindowBackdrop()))
+        let w = NSWindow(contentViewController: controller)
+        w.title = "Open Whisperer Settings"
+        w.styleMask = [.titled, .closable]   // fixed size: no .resizable
+        w.isReleasedWhenClosed = false
+        ThemeManager.style(w)
+        return w
     }
 
     /// Land on the tab with the way out when something needs attention, otherwise the first

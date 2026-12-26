@@ -458,28 +458,29 @@ class InstructionWindow: NSObject, NSWindowDelegate {
             // Append on main thread to avoid data race (BUG-10)
             InstructionWindow.activeWindows.append(self)
 
-            let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 820, height: 520),
-                styleMask: [.titled, .closable, .resizable],
-                backing: .buffered,
-                defer: false
-            )
-            w.title = title
-            w.center()
-            w.isReleasedWhenClosed = false
+            let w = make()
             w.delegate = self
-
-            let hostingView = NSHostingView(rootView: InstructionView(
-                title: title,
-                instructions: instructions
-            ))
-            w.contentView = hostingView
-            ThemeManager.style(w)
             w.makeKeyAndOrderFront(nil)
             NSApp.activate()
 
             self.window = w
         }
+    }
+
+    /// The window, not yet on screen.
+    func make() -> NSWindow {
+        let w = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 520),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        w.title = title
+        w.center()
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: InstructionView(title: title, instructions: instructions).owWindowBackdrop())
+        ThemeManager.style(w)
+        return w
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -516,5 +517,6 @@ struct InstructionView: View {
             }
         }
         .padding(16)
+        .owGlassCard(inset: 8)
     }
 }

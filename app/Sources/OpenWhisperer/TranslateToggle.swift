@@ -33,6 +33,7 @@ enum TranslateToggle {
     @MainActor
     private static func confirmDownload() -> Bool {
         let alert = NSAlert()
+        ThemeManager.styleAlert(alert)
         alert.alertStyle = .informational
         alert.messageText = "Download the translation model?"
         alert.informativeText = """

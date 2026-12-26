@@ -2,19 +2,19 @@ import SwiftUI
 import OpenWhispererKit
 
 /// Entry point. Normal launch runs the SwiftUI menu-bar app; `--serve-tts` runs a headless
-/// native-TTS HTTP server (for testing/diagnostics and CI) without the GUI.
+/// native-TTS HTTP server (for testing/diagnostics and CI) without the GUI; `--render-overlay`,
+/// `--render-windows` and `--render-screenshots` draw pictures of the app into a folder and end.
 @main
 enum OpenWhispererMain {
     static func main() {
         if CommandLine.arguments.contains("--serve-tts") {
             ServeTTSMode.run()
-        } else if let flag = CommandLine.arguments.firstIndex(of: "--render-overlay") {
-            // Pictures of the overlay, without a window on screen: see `OverlaySnapshotMode`.
-            guard CommandLine.arguments.count > flag + 1 else {
-                FileHandle.standardError.write(Data("usage: OpenWhisperer --render-overlay <folder>\n".utf8))
-                exit(2)
-            }
-            MainActor.assumeIsolated { OverlaySnapshotMode.run(folder: CommandLine.arguments[flag + 1]) }
+        } else if let folder = pictureFolder(after: "--render-overlay") {
+            MainActor.assumeIsolated { OverlaySnapshotMode.run(folder: folder) }
+        } else if let folder = pictureFolder(after: "--render-windows") {
+            MainActor.assumeIsolated { WindowSnapshotMode.run(folder: folder) }
+        } else if let folder = pictureFolder(after: "--render-screenshots") {
+            MainActor.assumeIsolated { ScreenshotMode.run(folder: folder) }
         } else if CommandLine.arguments.contains("--diag-stt") {
             // Headless STT load probe — spins the main run loop (so MainActor work can
             // proceed, unlike a main-thread semaphore wait) and prints the exact
@@ -41,6 +41,16 @@ enum OpenWhispererMain {
         } else {
             OpenWhispererApp.main()
         }
+    }
+
+    /// The folder named after `flag`; nil when the flag is not there.
+    private static func pictureFolder(after flag: String) -> String? {
+        guard let index = CommandLine.arguments.firstIndex(of: flag) else { return nil }
+        guard CommandLine.arguments.count > index + 1 else {
+            FileHandle.standardError.write(Data("usage: OpenWhisperer \(flag) <folder>\n".utf8))
+            exit(2)
+        }
+        return CommandLine.arguments[index + 1]
     }
 }
 

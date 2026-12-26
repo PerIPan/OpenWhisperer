@@ -22,15 +22,23 @@ struct OWCard<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(OWColor.surface)
-                    .shadow(color: Color(red: 0.18, green: 0.14, blue: 0.08).opacity(0.08), radius: 5, x: 0, y: 2)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(OWColor.line, lineWidth: 0.6)
-            )
+            .background(OWCardFace())
+    }
+}
+
+// MARK: - OWAppLogo
+
+/// The app's icon in the shape macOS gives it in the Dock. The icon file is a full square with white
+/// corners, which macOS cuts off there: drawn as it is, it shows as a white square.
+struct OWAppLogo: View {
+    let icon: NSImage
+    let side: CGFloat
+
+    var body: some View {
+        Image(nsImage: icon)
+            .resizable()
+            .frame(width: side, height: side)
+            .clipShape(RoundedRectangle(cornerRadius: side * 0.2237, style: .continuous))
     }
 }
 
@@ -56,7 +64,7 @@ struct OWCardHeader: View {
                 .font(OWFont.serif(13))
                 .foregroundColor(OWColor.ink)
             if let help {
-                OWInfoTip(text: help)
+                OWInfoTip(text: help, subject: title)
             }
         }
     }
@@ -70,6 +78,9 @@ struct OWCardHeader: View {
 /// so the bubble is always visible and never clipped by the card bounds.
 struct OWInfoTip: View {
     let text: String
+    /// What the text is about, for VoiceOver ("Help: Overlay face"): several icons that are all
+    /// called "Help" cannot be told apart.
+    var subject: String? = nil
     @State private var show = false
 
     var body: some View {
@@ -80,7 +91,7 @@ struct OWInfoTip: View {
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
-            .accessibilityLabel("Help")
+            .accessibilityLabel(subject.map { "Help: \($0)" } ?? "Help")
             .accessibilityValue(text)
             .onHover { show = $0 }
             .popover(isPresented: $show, arrowEdge: .bottom) {
@@ -156,7 +167,7 @@ struct OWMenuPicker<T: Hashable>: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.accent.opacity(0.6))
+                    .foregroundColor(OWColor.listArrows)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
@@ -165,7 +176,7 @@ struct OWMenuPicker<T: Hashable>: View {
                     .fill(OWColor.pickerBg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.checkboxBorder, lineWidth: 1)
+                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
                     )
             )
         }
@@ -245,7 +256,7 @@ struct OWSearchablePicker: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.accent.opacity(0.6))
+                    .foregroundColor(OWColor.listArrows)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
@@ -254,7 +265,7 @@ struct OWSearchablePicker: View {
                     .fill(OWColor.pickerBg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.checkboxBorder, lineWidth: 1)
+                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
                     )
             )
             .contentShape(Rectangle())
@@ -420,7 +431,7 @@ struct OWAppPicker: View {
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.accent.opacity(0.6))
+                    .foregroundColor(OWColor.listArrows)
             }
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
@@ -429,7 +440,7 @@ struct OWAppPicker: View {
                     .fill(OWColor.pickerBg)
                     .overlay(
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.checkboxBorder, lineWidth: 1)
+                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
                     )
             )
             .contentShape(Rectangle())
@@ -671,7 +682,7 @@ struct OWSlider: View {
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(OWColor.pillFill)
+                    .fill(OWColor.track)
                     .frame(height: Self.track)
                 Capsule()
                     .fill(OWColor.accent)

@@ -10,7 +10,9 @@ class AccessibilityManager: ObservableObject {
     private var pollTimer: Timer?
     private var hasPrompted = false
 
-    init() {
+    /// `watches` is false for the pictures of `--render-windows`, which say themselves what is granted.
+    init(watches: Bool = true) {
+        guard watches else { return }
         isGranted = AXIsProcessTrusted()
         startPolling()
     }

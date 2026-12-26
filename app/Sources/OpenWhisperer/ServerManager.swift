@@ -209,6 +209,25 @@ class ServerManager: ObservableObject {
         tts.retry()
     }
 
+    /// Whether the server's port answers. `answer` is called on the main thread.
+    func probe(_ answer: @escaping (Bool) -> Void) {
+        if isStaged { return answer(true) }
+        ConfigManager.testTTS(port: port) { ok in DispatchQueue.main.async { answer(ok) } }
+    }
+
+    /// Set only by `stage`: what the views show is made up, and nothing is asked over the network.
+    private var isStaged = false
+
+    /// For the pictures of `--render-windows`: show a server and voice models in these states.
+    /// Nothing is started, fetched or asked.
+    func stage(_ status: VoiceServerStatus, failure: String = "", voice: PocketModelState) {
+        isStaged = true
+        self.status = status
+        lastError = failure
+        for model in PocketTTS.models { tts.status.set(voice, for: model) }
+        refreshVoiceStates()
+    }
+
     /// Settings → Advanced → Delete models. The voice forgets what it had checked before its files
     /// go, and a server that was on starts again, which fetches the selected voice again. So does one
     /// that had failed to start: its reason ("Port 8000 is used by another program.") must not

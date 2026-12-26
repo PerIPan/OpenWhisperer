@@ -46,14 +46,24 @@ public struct OWPalette: Sendable, Equatable {
 
 /// The app's selectable appearances.
 ///
-/// **Champagne** is the default. **Cream** is the original Open Whisperer identity and remains
-/// the only theme that follows the system's light/dark appearance, because that is how the app
-/// behaved before themes existed.
-/// The other five are ports of the Authé design system's palettes (`apps/authe-app/app/globals.css`
-/// — `:root`, `.dark`, `.pastel`, `.champ`, `.sky-champ`), whose OKLCH values were converted to
-/// sRGB. A fixed theme deliberately does *not* follow the system appearance: picking "Dark" means
-/// dark, not "dark unless macOS says otherwise".
+/// **Light Glass** is the default since 2.2.1 (owner, 26 Dec 2026). It leads the list with **Dark
+/// Glass** and **Auto Glass**, which is the one or the other, as the Mac is set. In these three,
+/// what is behind a window shows through it (`OWSurfaces`); in every other theme the windows are
+/// solid.
+///
+/// **Cream** is the original Open Whisperer identity and follows the Mac's light and dark setting
+/// too, because that is how the app behaved before themes existed. The other five are ports of the
+/// Authé design system's palettes (`apps/authe-app/app/globals.css` — `:root`, `.dark`, `.pastel`,
+/// `.champ`, `.sky-champ`), whose OKLCH values were converted to sRGB. A fixed theme deliberately
+/// does *not* follow the Mac: picking "Dark" means dark, not "dark unless macOS says otherwise".
+///
+/// The raw values are what `ui_theme` holds. They are written out, in lowercase, because `parse`
+/// lowercases what it reads: the implicit "darkGlass" would never be found again, and picking Dark
+/// Glass would give the default.
 public enum OWTheme: String, CaseIterable, Sendable, Equatable {
+    case lightGlass = "lightglass"
+    case darkGlass = "darkglass"
+    case autoGlass = "autoglass"
     case cream
     case light
     case dark
@@ -61,13 +71,15 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     case champagne
     case sky
 
-    /// Champagne is the shipped default as of 2.0.1 — the brand's own palette. Note this is
-    /// what an install with no stored preference gets, so upgrading users move off Cream unless
-    /// they had already chosen a theme.
-    public static let `default`: OWTheme = .champagne
+    /// What a copy with no stored theme gets, so a copy that never chose one moves to it at the
+    /// update (as such copies moved to Champagne in 2.0.1). A stored theme is kept.
+    public static let `default`: OWTheme = .lightGlass
 
     public var label: String {
         switch self {
+        case .lightGlass: return "Light Glass"
+        case .darkGlass: return "Dark Glass"
+        case .autoGlass: return "Auto Glass"
         case .cream: return "Cream"
         case .light: return "Light"
         case .dark: return "Dark"
@@ -77,16 +89,46 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         }
     }
 
+    /// Whether a theme is light, dark, or the one the Mac is set to.
+    public enum Appearance: Sendable, Equatable {
+        case followsSystem, light, dark
+    }
+
+    /// The appearance the theme's windows take: their system controls, titlebars and any label
+    /// without a colour of its own. Exhaustive on purpose, as is `isGlass`: through 2.2.0 a
+    /// `default:` stood here, and a new dark theme would silently have had light controls.
+    public var appearance: Appearance {
+        switch self {
+        case .autoGlass, .cream: return .followsSystem
+        case .darkGlass, .dark: return .dark
+        case .lightGlass, .light, .pastel, .champagne, .sky: return .light
+        }
+    }
+
+    /// What is behind a window shows through it. How much, and when not: `OWSurfaces`.
+    public var isGlass: Bool {
+        switch self {
+        case .lightGlass, .darkGlass, .autoGlass: return true
+        case .cream, .light, .dark, .pastel, .champagne, .sky: return false
+        }
+    }
+
     /// A one-line description of the palette, shown under the picker.
     ///
-    /// Every fixed theme states that it stays put. Saying so only on Cream would leave the rule
-    /// to be inferred from the *absence* of a phrase on the other five, which nobody does — and
-    /// the app's whole pre-2.0 behaviour was "always matches your Mac", so opting out of that
-    /// silently is the one genuinely surprising thing this feature can do.
+    /// Every fixed theme states that it stays put. Saying so only on the two that follow the Mac
+    /// would leave the rule to be inferred from the *absence* of a phrase on the others, which
+    /// nobody does — and the app's whole pre-2.0 behaviour was "always matches your Mac", so opting
+    /// out of that silently is the one genuinely surprising thing this feature can do.
     public var summary: String {
         switch self {
+        case .lightGlass:
+            return "White cards on frosted glass, edged in champagne gold. What is behind a window shows around them. Stays light whatever your Mac is set to."
+        case .darkGlass:
+            return "Near-black cards on smoked glass, edged in champagne gold. What is behind a window shows around them. Stays dark whatever your Mac is set to."
+        case .autoGlass:
+            return "Light Glass or Dark Glass, as your Mac is set."
         case .cream:
-            return "The original warm cream and gold. The only theme that follows your Mac's light and dark appearance."
+            return "The original warm cream and gold. Light or dark, as your Mac is set."
         case .light:
             return "Neutral greys on white. Stays light whatever your Mac is set to."
         case .dark:
@@ -100,6 +142,18 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         }
     }
 
+    /// Under the summary, on the page itself, while the windows are not the glass it describes (the
+    /// overlay's note is `OverlayFace.filledNote`).
+    public func filledNote(reduceTransparency: Bool) -> String? {
+        isGlass && reduceTransparency ? "The windows are filled: Reduce Transparency is on in macOS." : nil
+    }
+
+    /// Under the ⓘ of Settings → General → Themes.
+    public static let explanation = "The colours of Settings, the app's other windows and the overlay. "
+        + "In Light Glass, Dark Glass and Auto Glass, what is behind a window shows through it, and text stays on cards and plates of the theme's colour. "
+        + "Auto Glass and Cream follow your Mac's light and dark setting; every other theme never changes. "
+        + "With Reduce Transparency on in macOS, every window is solid."
+
     /// Parse a persisted value, falling back to the default for anything unrecognised so a
     /// hand-edited or stale pref can never leave the UI unstyled.
     public static func parse(_ raw: String?) -> OWTheme {
@@ -108,10 +162,13 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         return theme
     }
 
-    /// The palettes for this theme. Only `.cream` differs between the two — every other theme
-    /// returns the same palette for both so it holds its look regardless of system appearance.
+    /// The palettes for this theme. They differ only when the theme follows the Mac — every other
+    /// theme returns the same palette for both, so it holds its look regardless of the setting.
     public var palettes: (light: OWPalette, dark: OWPalette) {
         switch self {
+        case .lightGlass: return (Self.lightGlassPalette, Self.lightGlassPalette)
+        case .darkGlass: return (Self.darkGlassPalette, Self.darkGlassPalette)
+        case .autoGlass: return (Self.lightGlassPalette, Self.darkGlassPalette)
         case .cream: return (Self.creamLight, Self.creamDark)
         case .light: return (Self.neutralLight, Self.neutralLight)
         case .dark: return (Self.neutralDark, Self.neutralDark)
@@ -130,6 +187,36 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public static let creamDarkPage: UInt32 = 0x1E1B16
 
     // MARK: - Palettes
+
+    // Light Glass and Dark Glass are one design, with the overlay: frosted or smoked glass, plain
+    // white or near-black cards on it, and one colour, the champagne gold of the logo. It is the
+    // line around every card and under every strip, the marks and the links; `accent` is a fill,
+    // with `onAccent` on it, and `accentDeep` the same gold where it has to be read. Everything
+    // else is neutral, so whatever colour comes through the glass is the desktop's own.
+    //
+    // Text is read on cards that let about a twentieth of the desktop through (`OWSurfaces`), and
+    // `OWThemeChecks` holds each pair at 4.5:1 there, over a black and over a white desktop, with no
+    // help from the glass's blur. A checkbox's edge is held at 3:1; the lines are not.
+    //
+    // `warn` is more orange than in the solid themes, away from `accentDeep`: beside gold links, an
+    // amber warning reads as one more link.
+
+    /// Light Glass: white cards, a page a shade warmer than white, near-black text.
+    static let lightGlassPalette = OWPalette(
+        page: 0xF8F7F5, surface: 0xFFFFFF, line: 0xDCCFB9,
+        ink: 0x15181E, inkSoft: 0x434953, inkFaint: 0x5C626C,
+        accent: 0xC8A672, accentDeep: 0x78581F, onAccent: 0x17130C,
+        pillFill: 0xEFECE6, pickerBg: 0xFBFAF8, pickerBorder: 0xBDB19B, checkboxBorder: 0x8F8776,
+        recording: 0xB02A2A, warn: 0x8E4E00, live: 0x2F7D46)
+
+    /// Dark Glass: a page near black, cards one step up from it, warm white text. This dark because
+    /// a white desktop shows through: a grey one turns to mud.
+    static let darkGlassPalette = OWPalette(
+        page: 0x0B0D11, surface: 0x15181E, line: 0x564B39,
+        ink: 0xF6F4F0, inkSoft: 0xC6C8CD, inkFaint: 0xA2A6AE,
+        accent: 0xD6B47E, accentDeep: 0xE8CB98, onAccent: 0x17130C,
+        pillFill: 0x272B33, pickerBg: 0x1E222A, pickerBorder: 0x5F5748, checkboxBorder: 0x7F7969,
+        recording: 0xFF8B80, warn: 0xF7AE5A, live: 0x6FD08C)
 
     /// Open Whisperer's own identity, unchanged from 1.x.
     static let creamLight = OWPalette(

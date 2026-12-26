@@ -109,10 +109,7 @@ struct GeneralTab: View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 OWCardHeader(title: "Themes", icon: "paintpalette",
-                             help: "The app's colour palette — Settings, the menubar popover and "
-                                 + "the overlay all follow it. Cream is Open Whisperer's own "
-                                 + "identity and the only theme that follows your system's "
-                                 + "light/dark setting; the rest hold their look either way.")
+                             help: OWTheme.explanation)
 
                 OWPickerRow(label: "Theme", labelWidth: 74) {
                     OWMenuPicker(
@@ -127,13 +124,20 @@ struct GeneralTab: View {
                 // Matches the Dictation tab's mode caption (11pt / inkSoft) rather than the
                 // fainter 10pt default — this line carries the follows-system-vs-fixed caveat,
                 // so it is the last place to under-emphasise.
-                Text(themeManager.theme.summary)
-                    .font(OWFont.caption(11))
-                    .foregroundColor(OWColor.inkSoft)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                themeLine(themeManager.theme.summary)
+                if let note = themeManager.theme.filledNote(reduceTransparency: ThemeManager.reducesTransparency) {
+                    themeLine(note)
+                }
             }
         }
+    }
+
+    private func themeLine(_ text: String) -> some View {
+        Text(text)
+            .font(OWFont.caption(11))
+            .foregroundColor(OWColor.inkSoft)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Set-once preference, so it sits last — below Permissions, which is the tab's
@@ -174,6 +178,7 @@ struct GeneralTab: View {
                     if updates.isEnabled {
                         Button("Check now") { updates.checkNow() }
                             .buttonStyle(.link)
+                            .foregroundColor(OWColor.link)   // else the ink colour every window sets
                             .font(OWFont.caption(11))
                     }
                 }
@@ -204,9 +209,7 @@ struct GeneralTab: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
                     if let icon = NSApp.applicationIconImage {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .frame(width: 40, height: 40)
+                        OWAppLogo(icon: icon, side: 40)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Open Whisperer")
@@ -226,6 +229,7 @@ struct GeneralTab: View {
                         if let release = updates.available {
                             Button("\(release.version) available") { updates.openReleasePage() }
                                 .buttonStyle(.link)
+                                .foregroundColor(OWColor.link)   // else the ink colour every window sets
                                 .font(OWFont.caption(11))
                         }
                     }
