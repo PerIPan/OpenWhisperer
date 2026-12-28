@@ -42,14 +42,21 @@ func callerNameFailures() -> [String] {
             "self.callerName = name",
             // Pictures.
             "callerName = SpeakerName.cleaned(scene.from)",
-            // The top row: what shows, the line itself, the pause bar that makes way for it, VoiceOver
-            // and the tooltip.
-            "private var callerName: String? {",
-            "OverlaySpeaker.shown(callerName: overlay.callerName, reading: overlay.isTTSPlaying,",
-            "if let callerName { nameLine(callerName) }",
-            "if overlay.interactionMode == .handsFree, message == nil, callerName == nil {",
-            ".accessibilityValue(message ?? OverlaySpeaker.state(badge, callerName: callerName))",
-            "case .transcribing, .speaking, .listening: return OverlaySpeaker.state(badge, callerName: callerName)",
+            // What shows, and the words for VoiceOver and the tooltip, in every style.
+            "var shownCallerName: String? {",
+            "OverlaySpeaker.shown(callerName: callerName, style: analyzerStyle, reading: isTTSPlaying,",
+            "return OverlaySpeaker.state(badge, callerName: shownCallerName)",
+            // The line itself.
+            "let callerName: String\n",
+            "Text(verbatim: callerName)",
+            // LED Bars: the line, and the pause bar that makes way for it.
+            "if overlay.interactionMode == .handsFree, overlay.shownCallerName == nil {",
+            "if let callerName = overlay.shownCallerName {",
+            "OverlaySpeakerLine(callerName: callerName, ink: colour(\\.ink),",
+            // The same two in Wave.
+            "if overlay.interactionMode == .handsFree, message == nil, overlay.shownCallerName == nil {",
+            "if let callerName = overlay.shownCallerName {",
+            "OverlaySpeakerLine(callerName: callerName, ink: OWColor.ink, plate: textPlateColor)",
         ],
     ]
     var failures: [String] = []
@@ -107,7 +114,7 @@ func callerNameFailures() -> [String] {
     } else {
         failures.append("TranscriptionOverlay.mirrorTTSPlaybackState() must take who speaks as TTSPlaybackState gives it, on DispatchQueue.main")
     }
-    let writes = code(overlay).components(separatedBy: "callerName = ").count - 1
+    let writes = code(overlay).replacingOccurrences(of: "let callerName = ", with: "").components(separatedBy: "callerName = ").count - 1
     if writes != 2 || functionBody(named: "stage", in: code(overlay))?.contains("callerName = SpeakerName.cleaned(scene.from)") != true {
         failures.append("TranscriptionOverlay.callerName is written by the mirror and, for pictures, by stage(), which cleans it (SpeakerName.cleaned), and nowhere else (\(writes) writes)")
     }

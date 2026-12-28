@@ -9,6 +9,12 @@ import Foundation
 /// - **It never takes the keyboard.** A click on it (to copy, to move it) must not make Open
 ///   Whisperer the active app: the next keys would go nowhere.
 /// - **Dictated text is shown in full.** Through 2.1 a row was one line, cut with "…".
+/// - **Only a drag of an edge gives the overlay another size.** The line that says who speaks makes it
+///   higher for as long as it shows, in LED Bars on top of the height the user gave the bars: stored as a
+///   size, each name would leave the bars one line higher. AppKit reports the overlay's own animated
+///   change of height as a live resize too, with the same start and end as a drag.
+/// - **It goes back when the name goes,** whatever happens in between: another style, another face, a drag,
+///   out of sight and back. So every style is fitted, never only Wave.
 /// - **The spectrum gate follows what is on screen,** not what is switched on: with "Show only
 ///   while active" the overlay is on and out of sight at rest.
 func overlayWindowFailures() -> [String] {
@@ -57,6 +63,43 @@ func overlayWindowFailures() -> [String] {
     for needle in [".leftMouseDown", ".leftMouseDragged", ".leftMouseUp", "setFrameOrigin", "isOverGrip", "isGripDragging"]
     where !mover.contains(needle) {
         failures.append("TranscriptionOverlay.leftMouse must handle \(needle)")
+    }
+
+    // What a drag gives, and nothing else, is the overlay's size.
+    let rules: [(String, String, String)] = [
+        ("applyHeight", #"guard let w = window, resizedFrom == nil else \{ return \}\s+let height = analyzerStyle == \.wave \? contentHeight\(in: w\) : CGFloat\(givenSize\.height\) \+ measuredName\n"#,
+         "must fit every style, but for the time of a drag: Wave to its content, the others to the height the user gave them and the line that says who speaks"),
+        ("windowWillStartLiveResize", #"^\{?\s*guard let w = notification\.object as\? NSWindow, w === window, heightInFlight == nil else \{ return \}\s+resizedFrom = w\.frame\.height\s*\}?\s*$"#,
+         "must take only a drag for one: the overlay's own animation, on its way to heightInFlight, starts a live resize too"),
+        ("windowWillResize", #"if resizedFrom == nil, heightInFlight == nil, sender === window, sender\.inLiveResize \{\s+resizedFrom = sender\.frame\.height\s+\}"#,
+         "must note a drag whose start AppKit did not report: the press came while the overlay's own height was moving"),
+        ("windowDidEndLiveResize", #"w === window, let from = resizedFrom else \{ return \}\s+let dragged = analyzerStyle == \.wave \? 0 : w\.frame\.height - from\s+givenSize = givenSize\.dragged\(toWidth: Double\(w\.frame\.width\), heightBy: Double\(dragged\)\)\s+resizedFrom = nil\s+Self\.store\(givenSize\)"#,
+         "must store the size after a drag alone, and of its height only the distance dragged: the window may be higher by the line that says who speaks"),
+        ("storePosition", #"let rest = analyzerStyle == \.wave \? OverlayMetrics\.rowHeight : CGFloat\(givenSize\.height\)\n"#,
+         "must store the place of the resting overlay, without the line that says who speaks"),
+        ("analyzerLayout", #"\.frame\(height: overlay\.barsHeight\.map \{ max\(\$0 - edge \* 2, 0\) \}\)"#,
+         "must keep the bars at the height the user gave them while the window goes to another one"),
+        ("leftMouse", #"case \.leftMouseDown:[^}]*if heightInFlight != nil \{ applyHeight\(animated: false\) \}"#,
+         "must end a change of height that is under way at the press: the drag that may follow is counted from there"),
+    ]
+    for (name, pattern, message) in rules where count(pattern, in: functionBody(named: name, in: overlay) ?? "") != 1 {
+        failures.append("TranscriptionOverlay.\(name) \(message)")
+    }
+    for (pattern, times, message) in [
+        (#"\bSelf\.store\((?!lines:)"#, 1, "the overlay's size is stored in one place, after a drag"),
+        (#"to: Paths\.overlaySize\b"#, 1, "the overlay's size is written by store() alone"),
+        (#"\bgivenSize = "#, 3, "givenSize is set when the window is made and after a drag, and nowhere else"),
+        (#"\bresizedFrom = (?!nil)"#, 2, "only the start of a drag may set resizedFrom"),
+        (#"\.inLiveResize\b"#, 1, "inLiveResize is true during the overlay's own animation too: ask resizedFrom whether the user drags"),
+        (#"analyzerStyle == \.wave[^\n?]*\{[^\n}]*applyHeight\("#, 0, "every style is fitted, never only Wave: a name in LED Bars makes the window higher too"),
+    ] where count(pattern, in: overlay) != times {
+        failures.append("TranscriptionOverlay.swift: \(message) (\(count(pattern, in: overlay)) found, \(times) expected)")
+    }
+    let fits: [(String, String)] = ["buildWindow", "rebuildWindow", "setOnScreen", "windowDidEndLiveResize", "screensChanged"]
+        .map { ($0, functionBody(named: $0, in: overlay) ?? "") }
+        + [("analyzerStyle's didSet", block(after: "var analyzerStyle: OverlayStyle", in: overlay) ?? "")]
+    for (place, code) in fits where !code.contains("applyHeight(animated: false)") {
+        failures.append("TranscriptionOverlay: \(place) must fit the window, or it stays one line too high or too low when a name came or went meanwhile")
     }
 
     // A dictation's row wraps: no line limit, and it takes the height its text needs.

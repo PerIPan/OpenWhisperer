@@ -1,18 +1,29 @@
+import Foundation
 import OpenWhispererKit
 
 /// Checks for `OverlaySpeaker`: when the overlay names who speaks, and the words it does it with.
 func overlaySpeakerFailures() -> [String] {
     var failures: [String] = []
-    // Every pairing. One of them shows the name; without a name none does.
+    // Every pairing, in every style. A recording counts once it has lasted as long as one needs to bring
+    // the overlay on screen: one that Ctrl+C has started and cancelled never does.
+    let patience = OverlayPresence.appearDelayForRecording
+    let recordings: [(lasts: TimeInterval?, counts: Bool)] = [
+        (nil, false), (0, false), (patience - 0.001, false), (patience, true), (patience + 0.001, true), (600, true),
+    ]
     for name in ["atlas", nil] {
-        for reading in [true, false] {
-            for recording in [true, false] {
-                for hasMessage in [true, false] {
-                    let got = OverlaySpeaker.shown(callerName: name, reading: reading, recording: recording, hasMessage: hasMessage)
-                    let expected = (reading, recording, hasMessage) == (true, false, false) ? name : nil
-                    if got != expected {
-                        failures.append("OverlaySpeaker: name \(name ?? "none"), reading \(reading), recording \(recording), message \(hasMessage) "
-                            + "shows \(got ?? "nothing"), expected \(expected ?? "nothing")")
+        for style in OverlayStyle.allCases {
+            for reading in [true, false] {
+                for recording in recordings {
+                    for hasMessage in [true, false] {
+                        let got = OverlaySpeaker.shown(callerName: name, style: style, reading: reading, recordingFor: recording.lasts,
+                                                       hasMessage: hasMessage)
+                        let saysIt = style == .wave || style == .ledBars
+                        let expected = saysIt && reading && !recording.counts && !hasMessage ? name : nil
+                        if got != expected {
+                            failures.append("OverlaySpeaker: name \(name ?? "none"), style \(style.rawValue), reading \(reading), recording for "
+                                + "\(recording.lasts.map { "\($0) s" } ?? "no time"), message \(hasMessage) "
+                                + "shows \(got ?? "nothing"), expected \(expected ?? "nothing")")
+                        }
                     }
                 }
             }
@@ -44,9 +55,14 @@ func overlaySpeakerFailures() -> [String] {
 private func whoSpeaksFailures() -> [String] {
     var failures: [String] = []
     var queue = ReplyQueue()
-    func check(_ want: String?, _ what: String, reading: Bool = true, recording: Bool = false, hasMessage: Bool = false) {
-        let got = OverlaySpeaker.shown(callerName: queue.current?.callerName, reading: reading, recording: recording, hasMessage: hasMessage)
-        if got != want { failures.append("Who speaks, \(what): shows \(got ?? "nothing"), expected \(want ?? "nothing")") }
+    func check(_ want: String?, _ what: String, reading: Bool = true, recordingFor: TimeInterval? = nil, hasMessage: Bool = false) {
+        for style in [OverlayStyle.wave, .ledBars] {
+            let got = OverlaySpeaker.shown(callerName: queue.current?.callerName, style: style, reading: reading, recordingFor: recordingFor,
+                                           hasMessage: hasMessage)
+            if got != want {
+                failures.append("Who speaks, \(what), in \(style.rawValue): shows \(got ?? "nothing"), expected \(want ?? "nothing")")
+            }
+        }
     }
     /// The texts of these speakers, the first one's turn come.
     func say(_ speakers: String?...) -> [String] {
@@ -71,20 +87,29 @@ private func whoSpeaksFailures() -> [String] {
     _ = queue.next()
     check("release", "the third")
 
-    // The trigger key: the recording has the row. After Ctrl+C the reply goes on, and so does the name.
+    // Ctrl+C with Ctrl as the key: a recording for a moment, and the reply goes on. The name stays all
+    // the while, or the overlay would get a line lower and higher again.
     ids = say("atlas", "release")
     queue.pause()
-    check(nil, "with the trigger key down", recording: true)
+    check("atlas", "with the trigger key just pressed", recordingFor: 0)
+    check("atlas", "when C follows it", recordingFor: 0.12)
     queue.goOn()
     check("atlas", "after a shortcut")
-    // A dictation: gone at once. A text that came during the press brings its own name.
+    // A dictation: the key stays down, and the overlay is the recording's. A text that came during the
+    // press brings its own name.
     queue.pause()
+    check("atlas", "a dictation that has just begun", recordingFor: 0)
+    check(nil, "during a dictation", recordingFor: OverlayPresence.appearDelayForRecording)
     _ = queue.add(text: "Later.", voice: "", callerName: "web")
     _ = queue.dropPaused()
     check(nil, "after a dictation")
     _ = queue.next()
-    check(nil, "a text that waits for the recording to end", recording: true)
+    check(nil, "a text that waits for the recording to end", recordingFor: OverlayPresence.appearDelayForRecording)
     check("web", "a text that came during the press")
+    // The other modes stop every text when a recording starts: its name goes at once, not after a wait.
+    ids = say("atlas")
+    queue.removeAll()
+    check(nil, "with a recording that ended the reply", recordingFor: 0)
 
     // Mute, and a dictation in the other modes.
     ids = say("atlas", "release")

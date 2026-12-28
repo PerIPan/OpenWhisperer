@@ -37,5 +37,12 @@ func overlayStyleFailures() -> [String] {
            "spectrumStyleCoverage",
            "allCases has \(OverlayStyle.allCases.count); classify the new style here")
 
+    // Who speaks (`OverlaySpeaker`). The owner, 28 Dec 2026: "only LED, we are using the other only do
+    // the names there as well".
+    for style in OverlayStyle.allCases {
+        let expected = [.wave, .ledBars].contains(style)
+        expect(style.showsCallerName == expected, "showsCallerName.\(style.rawValue)", "expected \(expected), got \(style.showsCallerName)")
+    }
+
     return failures
 }

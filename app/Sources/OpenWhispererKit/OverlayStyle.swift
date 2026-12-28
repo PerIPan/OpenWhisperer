@@ -25,6 +25,17 @@ public enum OverlayStyle: String, CaseIterable {
         }
     }
 
+    /// Whether this style says who speaks (`OverlaySpeaker`): the two that are in use. The owner,
+    /// 28 Dec 2026: "only LED, we are using the other only do the names there as well".
+    ///
+    /// Exhaustive on purpose, as above: a new style has to be decided on.
+    public var showsCallerName: Bool {
+        switch self {
+        case .wave, .ledBars: return true
+        case .graph, .curtain: return false
+        }
+    }
+
     /// Trims and parses a raw pref-file string; anything unrecognized → default.
     public static func parse(_ raw: String?) -> OverlayStyle {
         guard let raw else { return defaultStyle }

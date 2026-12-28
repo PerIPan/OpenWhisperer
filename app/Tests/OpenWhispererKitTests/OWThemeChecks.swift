@@ -117,6 +117,23 @@ func owThemeFailures() -> [String] {
                     }
                 }
             }
+            // The bar that counts the pause of a Hands-Free recording, on its track: under the wave on the
+            // themed face, and on LED Bars, Graph and Curtain. (On glass Wave's track is the casing, above.)
+            let pause = OverlayWaveState.recording.colour
+            if contrastRatio(p[keyPath: pause], p.line) < 3 {
+                failures.append("OWTheme.\(theme.rawValue) [\(name)]: the pause bar on its track is "
+                    + "\(String(format: "%.2f", contrastRatio(p[keyPath: pause], p.line))):1, below 3:1")
+            }
+            // The dot in Settings → Dictation, whatever state it is in.
+            for recorder in [OverlayBadge.Recorder.idle, .recording, .transcribing, .listening] {
+                for reading in [false, true] {
+                    let ratio = contrastRatio(p[keyPath: OverlayBadge.colour(recorder: recorder, reading: reading)], p.surface)
+                    if ratio < 3 {
+                        failures.append("OWTheme.\(theme.rawValue) [\(name)]: the state's sign on a card (\(recorder), reading \(reading)) is "
+                            + "\(String(format: "%.2f", ratio)):1, below 3:1")
+                    }
+                }
+            }
             // The badge's sign on its disc, and the bars on the themed face at full strength: both are
             // on the page colour itself. The fading old end of that face's gradient is not held.
             for (mark, color) in [("recording", p.recording), ("speaking", p.speaking)] where contrastRatio(color, p.page) < 3 {
@@ -131,6 +148,32 @@ func owThemeFailures() -> [String] {
                 failures.append("OWTheme.\(theme.rawValue) [\(name)]: speaking must be live where live reaches 3:1 on the wave's casing "
                     + "(\(String(format: "%.2f", least(p.live)))), and elsewhere live's own green, at most 3.15:1 "
                     + "(\(String(format: "%.2f", least(p.speaking))), \(Int(hue(p.live))) and \(Int(hue(p.speaking))) degrees)")
+            }
+        }
+    }
+
+    // Who speaks, under the bars of LED Bars: a light line on the dark plate the style keeps on glass, in
+    // every theme, and on the filled face the ink of what that face is filled with.
+    for theme in OWTheme.allCases {
+        for face in OverlayFace.allCases {
+            let ground = face.ground(theme: theme)
+            for (name, p) in [("light", ground.light), ("dark", ground.dark)] {
+                let at = "LED Bars in \(theme.rawValue) [\(name)], \(face.rawValue)"
+                let isLight = relativeLuminance(p.page) > 0.55
+                if isLight, face == .glass || theme == .cream {
+                    failures.append("\(at): the ground must be dark, the bars' colours were made for it")
+                }
+                if face == .themed, theme != .cream, p != (name == "light" ? theme.palettes.light : theme.palettes.dark) {
+                    failures.append("\(at): the filled face must have the theme's own page")
+                }
+                let opacity = face == .glass ? OverlayFace.analyzerPlateOpacity : OverlayFace.filledOpacity(lightPage: isLight)
+                // Solid with Increase Contrast or Reduce Transparency.
+                for (behind, backdrop, drawn) in [("black", UInt32(0x000000), opacity), ("white", 0xFFFFFF, opacity), ("nothing", 0, 1)] {
+                    let ratio = contrastRatio(p.ink, mix(p.page, over: backdrop, drawn))
+                    if ratio < 4.5 {
+                        failures.append("\(at): the name's ink over \(behind) is \(String(format: "%.2f", ratio)):1, below the 4.5:1 needed for text")
+                    }
+                }
             }
         }
     }

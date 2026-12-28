@@ -17,6 +17,8 @@ import OpenWhispererKit
 /// - **The bars' colour is the Kit's word** (`OverlayWaveColour`: red, green, or gold for listening), and
 ///   the badge beside them has the same: the view chooses no colour but the casing's. The badge is always
 ///   there, since red and green are too close in lightness to be told apart without their hue.
+/// - **The pause bar of Hands-Free has the colour of the wave it belongs to,** a recording's, from the same
+///   rule in every style: gold would say that the app waits for its start word.
 func overlayWaveFailures() -> [String] {
     var failures: [String] = []
     let files = swiftFiles(in: Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer"))
@@ -83,6 +85,15 @@ func overlayWaveFailures() -> [String] {
     }
     if !matches(#"HStack\(alignment: \.top, spacing: 8\) \{\s*OverlayBadgeView\([^{}]*\{\s*OverlayWave\("#, in: overlay) {
         failures.append("OverlayTopRow must draw the badge in front of the wave, always: its symbol tells recording from speaking without the hue")
+    }
+    let pauses = overlay.components(separatedBy: "SilenceProgressBar(").dropFirst().map { $0.components(separatedBy: "stillPause:")[0] }
+    let red = "OverlayWaveState.recording.colour)"
+    if pauses.count != 2 || !pauses.allSatisfy({ $0.contains("fill: colour(\(red)") || $0.contains("fill: OWColor.token(\(red)") }) {
+        failures.append("SilenceProgressBar must fill in the colour the Kit gives a recording's wave (OverlayWaveState.recording.colour), in Wave and in the other styles")
+    }
+    let pause = block(after: "struct SilenceProgressBar: View", in: overlay) ?? ""
+    if matches(#"OWColor|\bColor\.|\bColor\("#, in: pause) || !pause.contains(".fill(fill)") || matches(#"let (track|fill): Color ?="#, in: pause) {
+        failures.append("SilenceProgressBar must draw with the colours it is given, and choose none itself")
     }
     let limits: [(name: String, least: Double)] = [("frameInterval", 0.05), ("listeningFrameInterval", 0.1)]
     for (name, least) in limits {

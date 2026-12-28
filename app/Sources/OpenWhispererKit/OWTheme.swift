@@ -187,10 +187,6 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     /// that text to 4.5:1 on it, so a stronger tint needs darker text colours.
     public static let tintOpacity = 0.14
 
-    /// Cream's dark page, exposed so the overlay can keep its historic smoked faceplate for
-    /// that theme specifically without reaching into the palette table.
-    public static let creamDarkPage: UInt32 = 0x1E1B16
-
     // MARK: - Palettes
 
     // Light Glass and Dark Glass are one design, with the overlay: frosted or smoked glass, plain

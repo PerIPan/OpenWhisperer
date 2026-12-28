@@ -59,8 +59,12 @@ enum OWGlass {
     /// The page colour of the theme in force, in this appearance.
     static func page(in appearance: NSAppearance) -> UInt32 {
         let palettes = ThemeManager.activePalettes
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return dark ? palettes.dark.page : palettes.light.page
+        return isDark(appearance) ? palettes.dark.page : palettes.light.page
+    }
+
+    /// Whether a window with this appearance is a dark one.
+    static func isDark(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
 
     /// The glass's tint. For looks only: how the system weighs a tint's alpha is not documented,
