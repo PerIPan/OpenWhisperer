@@ -45,6 +45,17 @@ Then:
 - [x] merge both into `next-release` (48a54af; one conflict, in the player's queue: both lines
       kept), build, both test targets, all three picture modes in both glass themes
 - [ ] review on Opus, each finding traced by a second reader; fixes; an independent check
+  - [x] the review (28 Dec): five readers, five second readers. No blocker. 22 findings and 7 more
+        from the second readers: 20 confirmed as they stand, 6 in part, none refuted
+  - [ ] fixes, in the worktrees `fix-server` and `fix-overlay`. In code: a `Host` in brackets is
+        trusted only as `[::1]` (a page opened from `http://[::]:8000` could read the state in
+        Chromium); without Accessibility nothing is posted and `typed` is false (it said true);
+        a name with half an emoji beside a text with a backslash no longer costs the text; a name
+        is at most 96 code points; a caller after the server is gone is closed at once. The rest
+        is words in README and AGENTS.md, and checks that wrong code still passed
+  - [ ] an independent check of every fix
+  - left as designed: tooltip and VoiceOver say "Listening, from atlas" while Hands-Free listens
+    during a reply; ① ² ½ in a name become a space
 - [ ] the owner looks at the two layouts and at the glass; his word on the version
       (page for his laptop: `http://mmini:8200/`, folder `docs/previews/2026-12-28-name-and-glass`,
       local only; its row is in the laptop ports table)
@@ -52,6 +63,9 @@ Then:
       Made and checked, on the local branch `demo-wave-taper` of the website (074b29d). Auto mode
       blocked its push to the live site's `main`: waits for the owner's yes
 - [ ] hcGUI's session is told what it can use (design step 8)
+- [ ] before the release, after the owner's word on glass and layout: draw `docs/screenshots` again
+      with `scripts/screenshots.sh` (they show 2.2.1's wash and Integrations text), copy them to
+      the website (eight copies and the webp), tell the SEO session
 - [ ] PR, CI, and at the owner's word: version, tag, DMG, release page, website
 
 ## Seen by hcGUI's session in 2.2.1, judged here
