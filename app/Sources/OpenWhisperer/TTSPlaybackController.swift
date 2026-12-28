@@ -21,6 +21,9 @@ actor TTSPlaybackController {
         didSet {
             let now = queue
             mirror.withLock { $0 = now }
+            // Who speaks, for the overlay. Here and nowhere else: every change of the text whose turn
+            // it is passes this, so no name is left beside another text, or after its own.
+            TTSPlaybackState.shared.setCallerName(now.current?.callerName)
         }
     }
     /// `queue` for the HTTP server, which must not wait for this actor: it can be busy opening the
@@ -64,12 +67,13 @@ actor TTSPlaybackController {
     private static let maxTextLength = 8_000
 
     /// Speak `text` after the texts already waiting. Returns the id `stop(id:)` takes, or nil when
-    /// the queue is full and it will not be spoken.
+    /// the queue is full and it will not be spoken. `callerName`: who speaks (`SpeechRequest`), shown
+    /// while this text is read, never read out.
     @discardableResult
-    func play(text: String, voice: String) -> String? {
+    func play(text: String, voice: String, callerName: String? = nil) -> String? {
         let clipped = text.count > Self.maxTextLength
             ? String(text.prefix(Self.maxTextLength)) : text
-        guard let id = queue.add(text: clipped, voice: voice) else { return nil }
+        guard let id = queue.add(text: clipped, voice: voice, callerName: callerName) else { return nil }
         if queue.current == nil {
             startNext()
         }

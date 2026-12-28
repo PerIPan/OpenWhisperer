@@ -6,6 +6,9 @@ import Foundation
 /// could read it, and a sysdiagnose carried it along. Hands-Free wrote all it heard to
 /// `paste_debug.log`, which Copy Diagnostics quotes. Log the character count instead. The app
 /// target is not unit-testable here, so its source is checked, comments stripped.
+///
+/// Nor does the name of who speaks (`callerName`), which another program sends beside a text. A
+/// queue's `item` and a `request` hold both, the text and the name.
 func transcriptLogFailures() -> [String] {
     // What the check itself must catch and let through.
     let caught = [
@@ -17,6 +20,10 @@ func transcriptLogFailures() -> [String] {
         #"logger.info("typed \(trimmed.prefix(20))")"#,
         #"kwLog("Heard: \"\(text)\"")"#,
         #"DebugLog.log("typing \(chunks[index])")"#,
+        #"NSLog("from \(callerName ?? "nobody")")"#,
+        #"NSLog("Speaking \(item)")"#,
+        #"NSLog("next: %@", String(describing: item.voice))"#,
+        #"DebugLog.log("play: \(request)")"#,
     ]
     let passed = [
         #"os_log(.default, log: dictLog, "Transcribed %d chars, inserting into PID %d", finalText.count, pid)"#,
@@ -24,6 +31,8 @@ func transcriptLogFailures() -> [String] {
         #"NSLog("the text (text) is not logged")"#,
         #"insertText(text, intoPID: pid)"#,
         #"kwLog("Stopped, \(lastProcessedText.count) characters heard")"#,
+        #"NSLog("Speaking \(item.text.count) chars")"#,
+        #"NSLog("the item of a request is not logged")"#,
     ]
     var failures: [String] = []
     for line in caught where transcriptLogCalls(in: line).isEmpty {
@@ -40,7 +49,7 @@ func transcriptLogFailures() -> [String] {
         guard url.pathExtension == "swift", let source = try? String(contentsOf: url, encoding: .utf8) else { continue }
         read += 1
         for call in transcriptLogCalls(in: swiftCodeOnly(source)) {
-            failures.append("\(url.lastPathComponent) logs dictated or spoken text; log its character count: \(call)")
+            failures.append("\(url.lastPathComponent) logs dictated or spoken text, or who speaks; log the character count: \(call)")
         }
     }
     if read < 50 { failures.append("transcriptLogFailures read only \(read) files under \(sources.path)") }
@@ -50,7 +59,8 @@ func transcriptLogFailures() -> [String] {
 /// The log calls in `code` that are handed a text, not just its length.
 func transcriptLogCalls(in code: String) -> [String] {
     logCalls(in: code, handed: #"\b(text|finalText|cleaned|trimmed|corrected|defillered|transcript|transcription|lastTranscription"#
-        + #"|utterance|sentences?|phrase|prompt|heard|spoken|pieces|samples|chunks?|lastProcessedText)\b"#
+        + #"|utterance|sentences?|phrase|prompt|heard|spoken|pieces|samples|chunks?|lastProcessedText"#
+        + #"|callerName|item|request)\b"#
         + #"(?!\s*\.(text\.)?(utf16\.)?(count|isEmpty|missing)\b)"#)
 }
 

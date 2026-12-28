@@ -192,8 +192,9 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// 0.3 s `tts_playing.lock` poll until 2026-09-06 — the writer is in this process.
     @Published var isTTSPlaying: Bool = false
     private var ttsStateCancellable: AnyCancellable?
-    /// Who speaks: the name that came with the text being read aloud, cleaned (`SpeakerName`). Whether
-    /// it shows is for `OverlaySpeaker` to say. Set by `stage` only, until the player hands it over.
+    private var callerNameCancellable: AnyCancellable?
+    /// Who speaks: the name that came with the text whose turn it is, cleaned (`SpeakerName`). Mirrors
+    /// `TTSPlaybackState.shared.callerName`. Whether it shows is for `OverlaySpeaker` to say.
     @Published private(set) var callerName: String?
 
     /// The current PTT key label shown in the overlay (e.g. "Ctrl", "fn").
@@ -978,6 +979,13 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// main thread 3.3x/second from launch for the life of the process.
     private func mirrorTTSPlaybackState() {
         guard ttsStateCancellable == nil else { return }
+        // The name first: it is there when "Speaking" brings the overlay on screen.
+        callerNameCancellable = TTSPlaybackState.shared.$callerName
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] name in
+                guard let self, self.callerName != name else { return }
+                self.callerName = name
+            }
         ttsStateCancellable = TTSPlaybackState.shared.$isPlaying
             .receive(on: DispatchQueue.main)
             .sink { [weak self] playing in

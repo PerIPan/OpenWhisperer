@@ -209,7 +209,7 @@ final class TTSHTTPServer: @unchecked Sendable {
             }
             // Answered once the text is in the queue, so an id always names a text that is there.
             Task { [playback] in
-                guard let id = await playback.play(text: input, voice: voice) else {
+                guard let id = await playback.play(text: input, voice: voice, callerName: request.callerName) else {
                     self.respondNotSpoken(conn, ReplyQueue.fullMessage)
                     return
                 }
