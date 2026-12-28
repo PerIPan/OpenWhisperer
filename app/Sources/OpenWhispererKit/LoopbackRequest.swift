@@ -13,7 +13,8 @@ import Foundation
 ///   typed by hand included. **It refuses every request but a POST.** A POST with it is let through:
 ///   whether each agent's client leaves it out was not checked, and refusing one would silence it.
 ///
-/// This is what the Fetch and Fetch Metadata standards say. No browser was tried.
+/// This is what the Fetch and Fetch Metadata standards say, and what Chromium 156, Firefox 160 and the
+/// WebKit of macOS 27.2.1 did (28 Dec 2026, without a display; how is in AGENTS.md). Safari was not tried.
 public enum LoopbackCaller {
     /// - Parameters:
     ///   - method: the request's method as it came (`GET`, `POST`).
@@ -27,8 +28,10 @@ public enum LoopbackCaller {
     public static func isTrusted(method: String, origin: String?, host: String?, fetchSite: String?) -> Bool {
         guard origin == nil, method == "POST" || fetchSite == nil else { return false }
         guard let host = host?.lowercased(), !host.isEmpty else { return true }
-        let name = host.hasPrefix("[") ? "[::1]" : String(host.split(separator: ":").first ?? "")
-        return ["localhost", "127.0.0.1", "[::1]"].contains(name)
+        // The whole address: a browser sends no `Sec-Fetch-Site` to `http://[::]:8000`, the address
+        // `python3 -m http.server` prints, and through 2.2.1 any other in brackets passed too.
+        if host.hasPrefix("[") { return host == "[::1]" || host.hasPrefix("[::1]:") }
+        return ["localhost", "127.0.0.1"].contains(String(host.split(separator: ":").first ?? ""))
     }
 }
 
@@ -38,7 +41,7 @@ public struct SpeechRequest: Equatable, Sendable {
     /// Checked like the `speak` tool's; nil means the voice chosen in Settings.
     public let voice: String?
     /// `from`: who speaks, for the overlay (`SpeakerName`); nil without a name that can be shown.
-    /// Whatever it holds, the text is taken.
+    /// A damaged name never costs the text.
     public let callerName: String?
 
     /// Nil when the body is not a JSON object or holds no text. Pocket's program fails on empty
@@ -55,15 +58,36 @@ public struct SpeechRequest: Equatable, Sendable {
 
     /// `body` as JSON, also when `from` holds half a character: a name cut between the two halves of
     /// an emoji ("\ud83d", as JavaScript cuts), or one that is not UTF-8. `JSONSerialization` refuses
-    /// the whole body for it, and the text would be lost for its name. What is broken becomes U+FFFD,
-    /// which no name keeps; a text that is broken itself is refused, as without this.
+    /// the whole body for it, and the text would be lost for its name.
+    ///
+    /// What is broken becomes a mark, and no name keeps one (`SpeakerName`). A text that is broken itself
+    /// is refused, as without this. It is read with two marks, and is whole when both give the same:
+    /// one mark alone could be a character of the text.
     private static func json(_ body: Data) -> [String: Any]? {
         if let json = try? JSONSerialization.jsonObject(with: body) { return json as? [String: Any] }
-        let first = #"\\u[dD][89abAB][0-9a-fA-F]{2}"#, second = #"\\u[dD][c-fC-F][0-9a-fA-F]{2}"#
-        let mended = String(decoding: body, as: UTF8.self)
-            .replacingOccurrences(of: "\(first)(?!\(second))|(?<!\(first))\(second)", with: "\u{FFFD}", options: .regularExpression)
-        let json = (try? JSONSerialization.jsonObject(with: Data(mended.utf8))) as? [String: Any]
-        return (json?["input"] as? String)?.contains("\u{FFFD}") == false ? json : nil
+        func read(mark: Unicode.Scalar) -> [String: Any]? {
+            (try? JSONSerialization.jsonObject(with: Data(mended(body, with: mark).utf8))) as? [String: Any]
+        }
+        let json = read(mark: "\u{E000}")
+        return json?["input"] as? String == read(mark: "\u{E001}")?["input"] as? String ? json : nil
+    }
+
+    /// `body` with `mark` for each byte that is not UTF-8, and for each half of an emoji without its other half.
+    private static func mended(_ body: Data, with mark: Unicode.Scalar) -> String {
+        var text = String.UnicodeScalarView()
+        var bytes = body.makeIterator(), utf8 = UTF8()
+        reading: while true {
+            switch utf8.decode(&bytes) {
+            case .scalarValue(let scalar): text.append(scalar)
+            case .error: text.append(mark)
+            case .emptyInput: break reading
+            }
+        }
+        // From the left, one escape at a time: `\\` is a backslash, so `\\ud83d` is five letters and no emoji,
+        // and two halves that belong together are taken together.
+        let escape = #/\\\\|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|(?<half>\\u[dD][89a-fA-F][0-9a-fA-F]{2})/#
+            .matchingSemantics(.unicodeScalar)
+        return String(text).replacing(escape) { $0.half == nil ? String($0.0) : String(mark) }
     }
 }
 

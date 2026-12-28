@@ -8,7 +8,9 @@ import Foundation
 /// target is not unit-testable here, so its source is checked, comments stripped.
 ///
 /// Nor does the name of who speaks (`callerName`), which another program sends beside a text. A
-/// queue's `item` and a `request` hold both, the text and the name.
+/// queue's `item` and a `request` hold both, the text and the name, and so do the queue itself
+/// (`queue`, its copy `now`, `current`) and the bytes of a request (`buf`). `ReplyQueue` and its texts
+/// are printed without either (`replyQueueFailures`, Kit), which covers a file too; this covers the rest.
 func transcriptLogFailures() -> [String] {
     // What the check itself must catch and let through.
     let caught = [
@@ -24,6 +26,13 @@ func transcriptLogFailures() -> [String] {
         #"NSLog("Speaking \(item)")"#,
         #"NSLog("next: %@", String(describing: item.voice))"#,
         #"DebugLog.log("play: \(request)")"#,
+        #"NSLog("queue: \(now)")"#,
+        #"NSLog("queue: \(queue)")"#,
+        #"NSLog("queue: \(String(describing: queue.current))")"#,
+        #"NSLog("waiting: \(queue.waiting.map(\.text))")"#,
+        #"NSLog("play: \(input)")"#,
+        #"NSLog("%@", String(decoding: buf, as: UTF8.self))"#,
+        #"NSLog("clip \(clipped)")"#,
     ]
     let passed = [
         #"os_log(.default, log: dictLog, "Transcribed %d chars, inserting into PID %d", finalText.count, pid)"#,
@@ -33,6 +42,7 @@ func transcriptLogFailures() -> [String] {
         #"kwLog("Stopped, \(lastProcessedText.count) characters heard")"#,
         #"NSLog("Speaking \(item.text.count) chars")"#,
         #"NSLog("the item of a request is not logged")"#,
+        #"NSLog("dropped (\(queue.waiting.count + 1) texts, \(now.waiting.isEmpty), \(input.count) chars)")"#,
     ]
     var failures: [String] = []
     for line in caught where transcriptLogCalls(in: line).isEmpty {
@@ -60,8 +70,8 @@ func transcriptLogFailures() -> [String] {
 func transcriptLogCalls(in code: String) -> [String] {
     logCalls(in: code, handed: #"\b(text|finalText|cleaned|trimmed|corrected|defillered|transcript|transcription|lastTranscription"#
         + #"|utterance|sentences?|phrase|prompt|heard|spoken|pieces|samples|chunks?|lastProcessedText"#
-        + #"|callerName|item|request)\b"#
-        + #"(?!\s*\.(text\.)?(utf16\.)?(count|isEmpty|missing)\b)"#)
+        + #"|callerName|item|request|queue|now|current|input|clipped|buf)\b"#
+        + #"(?!\s*\.(text\.|waiting\.)?(utf16\.)?(count|isEmpty|missing)\b)"#)
 }
 
 /// The log calls in `code` with something in their arguments that matches `pattern`; the words of

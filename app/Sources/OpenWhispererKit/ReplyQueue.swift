@@ -7,13 +7,19 @@ import Foundation
 /// a program can stop its own words and never another agent's.
 ///
 /// `TTSHTTPServer` keeps a second one, for the WAVs that `POST /v1/audio/speech` makes.
-public struct ReplyQueue: Sendable {
-    public struct Item: Sendable, Equatable {
+public struct ReplyQueue: Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    public struct Item: Sendable, Equatable, CustomStringConvertible, CustomDebugStringConvertible {
         public let id: String
         public let text: String
         public let voice: String
         /// Who speaks, when the program that sent the text said so (`SpeakerName`).
         public let callerName: String?
+
+        /// What a log or a file may hold of it: never the text, nor the name.
+        public var description: String {
+            "text \(id) (\(text.count) characters, \(callerName == nil ? "no name" : "with a name"))"
+        }
+        public var debugDescription: String { description }
     }
 
     /// Where a text was when it was removed.
@@ -35,6 +41,12 @@ public struct ReplyQueue: Sendable {
     private var paused: Set<String>?
 
     public init() {}
+
+    /// As `Item.description`: no text and no name.
+    public var description: String {
+        "now \(current?.description ?? "nothing"), \(waiting.count) waiting"
+    }
+    public var debugDescription: String { description }
 
     /// Nothing is spoken and nothing waits.
     public var isIdle: Bool { current == nil && waiting.isEmpty }

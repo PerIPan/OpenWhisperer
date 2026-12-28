@@ -119,7 +119,7 @@ final class TTSHTTPServer: @unchecked Sendable {
     /// Accumulate bytes until the full request (headers + Content-Length body) is present.
     private func receive(_ conn: NWConnection, buffer: Data, deadline: DispatchWorkItem) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
+            guard let self else { return conn.cancel() }  // stopped: nobody is left to answer
             var buf = buffer
             if let data { buf.append(data) }
             // Loopback hook bodies are tiny; cap accumulation so a malformed/huge Content-Length
@@ -379,7 +379,9 @@ final class TTSHTTPServer: @unchecked Sendable {
         Self.integrationCalls.streamEnded(by: caller)
     }
 
-    /// The server stops. Who asks from now on, on a connection that was already open, is refused.
+    /// The server stops, and is gone after this: who asks from now on, on a connection that was already
+    /// open, gets no answer and the end of the connection (`receive`). While a WAV that is being made
+    /// still holds the server, the stream is refused with 503.
     private func closeStreams() {
         for id in readers.stop() { endStream(id) }
     }

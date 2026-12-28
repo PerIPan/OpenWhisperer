@@ -34,6 +34,7 @@ func speakerNameFailures() -> [String] {
         ("atlas\r\n\u{2028}\u{85}two", "atlas two", "every kind of line break"),
         ("Not typed: x", "Not typed x", "no colon"),
         ("a：b", "a b", "nor its wide form"),
+        ("\u{A4E1}\u{A4F2}\u{A4FD}", "\u{A4E1}\u{A4F2}\u{A4FD}", "a tone letter of Lisu looks like one, and stays"),
         ("⚠️ release 🚀 notes", "release notes", "no warning sign, no emoji"),
         ("👩‍💻 atlas", "atlas", "an emoji made of several is one space"),
         ("1️⃣ atlas", "1 atlas", "a digit made into a picture is a digit"),
@@ -67,6 +68,16 @@ func speakerNameFailures() -> [String] {
         (String(repeating: "e\u{301}", count: 40), String(repeating: "e\u{301}", count: 31) + "…", "a letter with its accent is one character"),
         ("  " + String(repeating: "a", count: 32) + " \n", String(repeating: "a", count: 32), "counted after the spaces are gone"),
 
+        // 96 code points at most, three for each character: some letters join without end into one.
+        (String(repeating: "\u{1100}", count: 256), String(repeating: "\u{1100}", count: 95) + "…", "a Korean consonant that never ends is one character"),
+        (String(repeating: "\u{915}\u{94D}", count: 128), String(repeating: "\u{915}\u{94D}", count: 47) + "\u{915}…", "nor do joined Hindi letters end"),
+        ("atlas " + String(repeating: "\u{1100}", count: 91), "atlas " + String(repeating: "\u{1100}", count: 89) + "…", "97 do not fit"),
+        ("atlas " + String(repeating: "\u{1100}", count: 90), "atlas " + String(repeating: "\u{1100}", count: 90), "96 do"),
+        (String(repeating: "\u{1112}\u{1161}\u{11AB}", count: 32), String(repeating: "\u{1112}\u{1161}\u{11AB}", count: 32),
+         "32 Korean syllables fit, each written as three letters"),
+        (String(repeating: "\u{1112}\u{1161}\u{11AB}", count: 33), String(repeating: "\u{1112}\u{1161}\u{11AB}", count: 31) + "…", "33 do not"),
+        (String(repeating: "e\u{302}\u{301}", count: 32), String(repeating: "e\u{302}\u{301}", count: 32), "nor do two accents on each letter cost one"),
+
         // The first 256 code points only.
         (String(repeating: "\u{200B}", count: 255) + "ab", "a", "nothing after the 256th is read"),
         (String(repeating: "\u{200B}", count: 256) + "ab", nil, "also when nothing before it is left"),
@@ -79,11 +90,11 @@ func speakerNameFailures() -> [String] {
             func shown(_ s: String?) -> String { s.map { $0.prefix(60).debugDescription } ?? "nil" }
             failures.append("SpeakerName: \(why): \(shown(raw)) gave \(shown(got)), expected \(shown(name))")
         }
-        // Whatever comes in, a cleaned name is one line of 32 characters, and is not cleaned further
+        // Whatever comes in, a cleaned name is one line of 32 characters, 96 code points at most, and is not cleaned further
         // but for the dots, which stand for the rest.
         if let got {
-            if got.count > SpeakerName.maxLength || got.contains(where: { $0.isNewline || $0 == ":" }) || got.hasPrefix(" ") || got.hasSuffix(" ") {
-                failures.append("SpeakerName: \(why): \(got.debugDescription) is not one line of 32 characters with no colon")
+            if got.count > SpeakerName.maxLength || got.unicodeScalars.count > 96 || got.contains(where: { $0.isNewline || $0 == ":" }) || got.hasPrefix(" ") || got.hasSuffix(" ") {
+                failures.append("SpeakerName: \(why): \(got.debugDescription) is not one line of 32 characters and 96 code points with no colon")
             }
             if !got.hasSuffix("…"), SpeakerName.cleaned(got) != got {
                 failures.append("SpeakerName: \(why): \(got.debugDescription) changes when it is cleaned again")
