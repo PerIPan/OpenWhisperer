@@ -213,6 +213,6 @@ private struct MenuBarStatusIcon: View {
             attention: AttentionItem.current(dictation: dictation, server: server,
                                              accessibility: accessibility, voice: voice),
             loading: loading, repliesMuted: dictation.repliesMuted, willSpeak: dictation.speakArmed)
-        Image(systemName: icon.symbol)
+        icon.image
     }
 }

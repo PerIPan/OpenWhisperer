@@ -73,6 +73,13 @@ func attentionItemFailures() -> [String] {
     check("a missing Speech Recognition grant opens General and waits for the hourglass",
           AttentionItem.speechRecognition.tab == .general && icon([.speechRecognition], loading: true) == .loading)
 
+    // What VoiceOver reads for the icon: the app and its state, never the symbol's own name.
+    let words = MenuBarIcon.allCases.map(\.words)
+    check("the icon's words name the app and then the state",
+          words.allSatisfy { $0.hasPrefix("Open Whisperer, ") && $0.count > "Open Whisperer, ".count })
+    check("each state of the icon has its own words and its own symbol",
+          Set(words).count == words.count && Set(MenuBarIcon.allCases.map(\.symbol)).count == words.count)
+
     let titles = [AttentionItem.accessibility, .microphone, .speechRecognition, .speechModel, .voiceServer, .voiceModel,
                   .handsFree(.onDeviceModelMissing), .handsFree(.onDeviceRecognitionFailing)].map(\.menuTitle)
     check("menu titles are distinct", Set(titles).count == titles.count)

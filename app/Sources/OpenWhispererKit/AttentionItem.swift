@@ -69,7 +69,7 @@ public enum AttentionItem: Equatable, Sendable {
 }
 
 /// What the menubar icon shows.
-public enum MenuBarIcon: Equatable, Sendable {
+public enum MenuBarIcon: Hashable, CaseIterable, Sendable {
     case loading, attention, muted, willSpeak, idle
 
     /// Something broken shows even while another model still loads; a missing permission waits
@@ -92,6 +92,18 @@ public enum MenuBarIcon: Equatable, Sendable {
         case .muted: return "speaker.slash"
         case .willSpeak: return "speaker.wave.2"
         case .idle: return "waveform"
+        }
+    }
+
+    /// What VoiceOver reads: the app's name and the state. Through 2.2.1 it read the symbol's own
+    /// name, "Duration" for the hourglass and "Warning" for the triangle.
+    public var words: String {
+        switch self {
+        case .loading: return "Open Whisperer, loading"
+        case .attention: return "Open Whisperer, something needs you"
+        case .muted: return "Open Whisperer, spoken replies are muted"
+        case .willSpeak: return "Open Whisperer, the next reply can be spoken"
+        case .idle: return "Open Whisperer, ready"
         }
     }
 }
