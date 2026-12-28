@@ -131,6 +131,24 @@ func pictureModeFailures() -> [String] {
         failures.append("ServerManager.probe must not ask the network while the server is only staged")
     }
 
+    // All three modes draw at two pixels per point, on a Mac with no display too. A window made before
+    // the answer is given has asked already, and its text is blurred.
+    let sharp = "SnapshotDrawing.actAsOnADisplay()"
+    let firstWindow = ["OverlaySnapshotMode.swift": "TranscriptionOverlay.shared", modes[0]: "StagedApp()", modes[1]: "StagedApp()"]
+    for (name, first) in firstWindow where !comes(sharp, before: [first], in: functionBody(named: "run", in: code[name] ?? "") ?? "") {
+        failures.append("\(name): run must call \(sharp) before \(first), or the texts are blurred on a Mac with no display")
+    }
+    for (name, text) in code where firstWindow[name] == nil && text.contains(sharp) {
+        failures.append("\(name) calls \(sharp): only the picture modes may, on a display the answer is the display's")
+    }
+    let drawing = code["SnapshotDrawing.swift"] ?? ""
+    if statements(of: "actAsOnADisplay", in: drawing) != [
+        "let pixels: @convention(block) (NSWindow) -> CGFloat = { _ in scale }",
+        "answer(#selector(getter: NSWindow.backingScaleFactor), pixels)",
+    ] {
+        failures.append("SnapshotDrawing.actAsOnADisplay must answer every window's backingScaleFactor with the pictures' own scale")
+    }
+
     // 3. Every window the app makes is in the pictures.
     let made = code.values.reduce(0) { $0 + $1.components(separatedBy: " NSWindow(").count - 1 }
     let drawn = mode.components(separatedBy: ".make(").count - 1 - (mode.components(separatedBy: "scene.make(").count - 1)

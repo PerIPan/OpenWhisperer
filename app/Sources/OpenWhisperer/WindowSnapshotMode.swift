@@ -31,6 +31,7 @@ enum WindowSnapshotMode {
         let home = SnapshotHome.enter(mode: "render-windows", settings: [
             "stt_vocabulary": "Open Whisperer\nPocket TTS\nWhisperKit\n", "auto_focus_app": "Code", "auto_submit": "on",
         ])
+        SnapshotDrawing.actAsOnADisplay()
         let app = StagedApp()
         let theme = ThemeManager.shared.theme
         let surfaces = ThemeManager.surfaces
@@ -47,12 +48,11 @@ enum WindowSnapshotMode {
                     settle(window)
                     let file = "\(form.name)-\(scene.name).png"
                     let size = window.frame.size
-                    var line = "\(file): window \(measure(size))"
+                    var line = "\(file): window \(SnapshotDrawing.measure(size))"
                     if let scrolls = longestScroll(in: window) { line += ", scrolls \(scrolls)" }
                     let faults = faults(of: window, whole: scene.whole)
                     if let png = picture(of: window), (try? png.write(to: out.appendingPathComponent(file))) != nil {
-                        let pixels = NSBitmapImageRep(data: png)
-                        line += ", picture \(pixels?.pixelsWide ?? 0)x\(pixels?.pixelsHigh ?? 0) px"
+                        line += ", " + SnapshotDrawing.pixels(of: png)
                     } else {
                         line += ", NOT WRITTEN"
                         failed = true
@@ -105,9 +105,9 @@ enum WindowSnapshotMode {
         let bounds = NSRect(origin: .zero, size: window.frame.size)
         let ground = backdrop.convert(backdrop.bounds, to: nil)
         if !bounds.insetBy(dx: -0.5, dy: -0.5).contains(ground) {
-            faults.append("IS CUT OFF: the view needs \(measure(ground.size))")
+            faults.append("IS CUT OFF: the view needs \(SnapshotDrawing.measure(ground.size))")
         } else if !ground.insetBy(dx: -0.5, dy: -0.5).contains(bounds) {
-            faults.append("DOES NOT FILL ITS WINDOW: the view has \(measure(ground.size))")
+            faults.append("DOES NOT FILL ITS WINDOW: the view has \(SnapshotDrawing.measure(ground.size))")
         }
         if let past = SnapshotDrawing.overflow(of: content), past > 2 {   // a soft edge is no fault
             faults.append("IS CUT OFF: something is drawn \(Int(past)) pt or more outside it")
@@ -125,15 +125,13 @@ enum WindowSnapshotMode {
             .compactMap { scroll in scroll.documentView.map { ($0.frame.height, scroll.contentView.bounds.height) } }
             .filter { $0.0 > $0.1 + 0.5 }
             .max { $0.0 < $1.0 }
-            .map { "\(Int($0.0)) pt in \(Int($0.1))" }
+            .map { "\(SnapshotDrawing.points($0.0)) pt in \(SnapshotDrawing.points($0.1))" }
     }
 
     @MainActor
     static func views<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
         (view as? V).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }
     }
-
-    static func measure(_ size: NSSize) -> String { "\(Int(size.width))x\(Int(size.height)) pt" }
 
     // MARK: - Drawing
 

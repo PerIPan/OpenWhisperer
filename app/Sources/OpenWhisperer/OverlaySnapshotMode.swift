@@ -27,6 +27,7 @@ enum OverlaySnapshotMode {
 
         let out = SnapshotDrawing.folder(folder, mode: "render-overlay")
 
+        SnapshotDrawing.actAsOnADisplay()
         let overlay = TranscriptionOverlay.shared
         let theme = ThemeManager.shared.theme.rawValue
         var report = ["theme: \(theme)"]
@@ -40,18 +41,18 @@ enum OverlaySnapshotMode {
                     return
                 }
                 let size = staged.size
-                var line = "\(scene.name): \(Int(size.width))x\(Int(size.height)) face=\(staged.drawnFace.rawValue)"
-                    + (staged.hasSystemGlass ? " systemGlass" : "") + " text=\(Int(staged.textAreaHeight))"
+                var line = "\(scene.name): \(SnapshotDrawing.measure(size)), face=\(staged.drawnFace.rawValue)"
+                    + (staged.hasSystemGlass ? " systemGlass" : "") + " text=\(SnapshotDrawing.points(staged.textAreaHeight)) pt"
                     + (staged.textScrolls ? " scrolls" : "")
                 // The content must fill the face: the system's glass only promises to hold it.
                 let content = staged.content.frame.size
                 if abs(content.width - size.width) > 0.5 || abs(content.height - size.height) > 0.5 {
-                    line += " CONTENT \(Int(content.width))x\(Int(content.height)) DOES NOT FILL THE WINDOW"
+                    line += " CONTENT \(SnapshotDrawing.measure(content)) DOES NOT FILL THE WINDOW"
                     failed = true
                 }
                 let file = out.appendingPathComponent("\(theme)-\(scene.name).png")
                 if let png = picture(of: staged), (try? png.write(to: file)) != nil {
-                    report.append(line)
+                    report.append("\(line), \(SnapshotDrawing.pixels(of: png))")
                 } else {
                     report.append(line + " NOT WRITTEN")
                     failed = true
