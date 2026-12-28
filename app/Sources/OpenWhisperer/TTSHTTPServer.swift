@@ -15,6 +15,8 @@ import OpenWhispererKit
 ///                             | 400 without an id
 ///   POST /mcp              -> MCP (Streamable HTTP) JSON-RPC; exposes the `speak` tool to agents
 ///
+/// A request from a web browser is answered 403, whatever it asks for (`LoopbackCaller`).
+///
 /// One request per connection (`Connection: close`), which is all `curl` (the hook) needs.
 ///
 /// Sendable by hand: what changes is used on `queue` only, and `listener` by who starts and stops it.
@@ -133,9 +135,10 @@ final class TTSHTTPServer: @unchecked Sendable {
         let method: String
         let path: String
         let body: Data
-        /// Both decide whether a web page sent the request (`LoopbackCaller`).
+        /// With the method, these decide whether a web browser sent the request (`LoopbackCaller`).
         let origin: String?
         let host: String?
+        let fetchSite: String?
         /// Who calls, if it says so. Only for `integrationCalls`: never logged, never stored.
         let userAgent: String?
     }
@@ -167,13 +170,14 @@ final class TTSHTTPServer: @unchecked Sendable {
         let body = buf.subdata(in: bodyStart..<buf.index(bodyStart, offsetBy: contentLength))
         return Request(method: request[0], path: request[1], body: body,
                        origin: headerValue("origin:"), host: headerValue("host:"),
+                       fetchSite: headerValue("sec-fetch-site:"),
                        userAgent: headerValue("user-agent:"))
     }
 
     private func route(_ conn: NWConnection, _ req: Request) {
-        guard LoopbackCaller.isTrusted(origin: req.origin, host: req.host) else {
+        guard LoopbackCaller.isTrusted(method: req.method, origin: req.origin, host: req.host, fetchSite: req.fetchSite) else {
             respond(conn, "403 Forbidden",
-                    Data(#"{"error":"requests from web pages are not allowed"}"#.utf8),
+                    Data(#"{"error":"requests from web browsers are not allowed"}"#.utf8),
                     contentType: "application/json")
             return
         }
