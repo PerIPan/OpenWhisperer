@@ -306,7 +306,7 @@ struct GeneralTab: View {
                             .foregroundColor(OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                         Button(action: { TranslateToggle.request(false, on: dictationManager) }) {
-                            Label(TranslationModelText.switchOff, systemImage: "character.bubble").frame(maxWidth: .infinity)
+                            Label(TranslationModelText.switchOff, systemImage: "arrow.uturn.backward").frame(maxWidth: .infinity)
                         }
                         .buttonStyle(OWRowButtonStyle())
                     }
