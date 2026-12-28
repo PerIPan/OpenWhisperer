@@ -98,9 +98,10 @@ func integrationFailures() -> [String] {
     check("hcGUI's limit names the Claude Code it does not speak for, whose voice is heard, and the way out",
           limit.contains("A Claude Code on this Mac that is connected above") && limit.contains("not by hcGUI")
           && limit.contains("in the voice of Settings → Voice") && limit.contains("Disconnect leaves it to hcGUI"))
-    // The hook claims a prompt only when it is exactly the dictated words; hcGUI can take the rest.
-    check("hcGUI's limit names the exception: a dictated prompt that was changed, with hcGUI's hooks there too",
-          limit.contains("Those hooks also let hcGUI read a connected Claude Code aloud") && limit.contains("not sent exactly as dictated"))
+    // Its key p reads the last answer to any prompt. And the hook claims a prompt only when it is exactly
+    // the dictated words: hcGUI can take the rest.
+    check("hcGUI's limit names both exceptions, with hcGUI's hooks there too: on request, and a dictated prompt that was changed",
+          limit.contains("Those hooks also let hcGUI read a connected Claude Code aloud: on request, and when a dictated prompt was not sent exactly as dictated."))
     let when = Integration.hcGUI.whenItCalls
     check("hcGUI calls while its voice is on, and not only then",
           when.contains("once a second while its voice is on") && !when.contains("only"))
