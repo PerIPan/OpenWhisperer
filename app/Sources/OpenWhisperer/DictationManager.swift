@@ -659,6 +659,18 @@ class DictationManager: ObservableObject {
         return "Speech model failed to load."
     }
 
+    // MARK: - Permissions
+
+    /// Read again what is missing: it may have been allowed in System Settings meanwhile. Asks the
+    /// user nothing. A permission that is there is not read: each look asks macOS, about 2 ms, and
+    /// this is called every 2 seconds (`AccessibilityManager`). Speech Recognition is needed in
+    /// Hands-Free only.
+    func lookForMissingPermissions() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        if !recorder.micPermission { recorder.refreshPermission() }
+        if interactionMode == .handsFree, !keywordDetector.permissionGranted { keywordDetector.checkPermission() }
+    }
+
     // MARK: - Capture Target App (call on main thread at hotkey PRESS, not release)
 
     /// Called when the user presses the hotkey. Captures the PID of the current
@@ -779,11 +791,11 @@ class DictationManager: ObservableObject {
 
     /// This hold started no recording, and none starts later in it: say so, unless the hold is over
     /// before `delay` (a tap, a shortcut). No sound: a shortcut would make it too.
-    private func tellNotRecording(after delay: TimeInterval) {
+    private func tellNotRecording(after delay: TimeInterval, _ message: String = DeliveryRefusal.lastNotFinished.message) {
         notRecording?.cancel()
         let tell = DispatchWorkItem { [weak self] in
             guard let self, self.interactionMode == .holdToTalk else { return }
-            self.refuse(.lastNotFinished)
+            self.showProblem(message)
         }
         notRecording = tell
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: tell)
@@ -1643,7 +1655,13 @@ class DictationManager: ObservableObject {
         if let problem {
             // In hands-free, what happened to the last dictation is read first.
             let showsOther = deliveryRefusal != nil && deliveryRefusal != before
-            if interactionMode != .handsFree || !showsOther { showProblem(problem) }
+            if problem == MicrophoneInput.notAllowed, interactionMode == .holdToTalk {
+                // Each shortcut with the trigger key would say it too, to somebody who may only
+                // want replies read aloud.
+                tellNotRecording(after: HoldTiming.dictationFrom, problem)
+            } else if interactionMode != .handsFree || !showsOther {
+                showProblem(problem)
+            }
         } else if let before {
             if error == before { error = nil }
             if deliveryRefusal == before { clearDeliveryRefusal() }

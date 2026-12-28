@@ -3,6 +3,8 @@ import Foundation
 /// Whether there is a microphone to record from.
 public enum MicrophoneInput {
     public static let notConnected = "No microphone is connected."
+    /// macOS does not let the app use it: never asked, refused, or taken back with an update.
+    public static let notAllowed = "Not recording: Open Whisperer is not allowed under Microphone in System Settings."
 
     /// `channels` and `sampleRate` are those of the hardware: the input node's *input* format.
     /// Its output format looks usable even on a Mac without any input device.

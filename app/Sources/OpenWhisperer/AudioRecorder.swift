@@ -27,7 +27,9 @@ class AudioRecorder: ObservableObject {
     /// Normalized (0…1) per-band energy of the latest input buffer's channel-0 samples,
     /// for the overlay's segmented spectrum display — see `SpectrumBands`.
     @Published private(set) var spectrumBands: [Float] = []
-    @Published var micPermission = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    @Published var micPermission = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
+        didSet { if micPermission, engineError == MicrophoneInput.notAllowed { engineError = nil } }
+    }
     /// Why the microphone could not be opened, so the UI can surface it (T2.3). Nil once it opens.
     @Published var engineError: String?
     /// True when audio level is below silence threshold (hands-free mode)
@@ -244,15 +246,21 @@ class AudioRecorder: ObservableObject {
     /// Opens the microphone unless it is open or about to be opened again (`recoveryTry`). On
     /// failure `engineError` says why, and the recorder is idle.
     private func openMicrophone() -> Bool {
-        guard micPermission else { return false }
+        // The user may have allowed it a moment ago, in System Settings, and be back in a terminal.
+        // Through 2.2.1 the recording was refused, without a word, until a window of the app came to
+        // the front. Reading costs about 2 ms, much less than opening the microphone.
+        if engine == nil { refreshPermission() }
+        guard micPermission else { return notOpened(MicrophoneInput.notAllowed) }
         guard engine == nil, recoveryTry == nil else { return true }
-        if let problem = openEngine() {
-            cleanup()
-            engineError = problem
-            return false
-        }
+        if let problem = openEngine() { return notOpened(problem) }
         if engineError != nil { engineError = nil }  // clear any stale failure from a previous attempt (review)
         return true
+    }
+
+    private func notOpened(_ problem: String) -> Bool {
+        cleanup()
+        engineError = problem
+        return false
     }
 
     /// Opens an engine with a tap on the current input. Returns what is wrong, or nil. Leaves

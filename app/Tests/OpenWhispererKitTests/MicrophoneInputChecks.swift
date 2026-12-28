@@ -10,6 +10,12 @@ func microphoneInputFailures() -> [String] {
         failures.append("MicrophoneInput.isConnected(\(channels) channels, \(rate) Hz) is \(!expected)")
     }
 
+    // The overlay shows it in place of a recording, so it says that nothing is recorded, and where
+    // to allow it, by the name macOS gives the list.
+    for word in ["Not recording", "Microphone", "System Settings"] where !MicrophoneInput.notAllowed.contains(word) {
+        failures.append("MicrophoneInput.notAllowed must say \"\(word)\"")
+    }
+
     // A microphone that never comes back: tried again a few times, then given up.
     var recovery = MicrophoneRecovery()
     var now = 100.0, tries = 0

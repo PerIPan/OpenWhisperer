@@ -9,6 +9,8 @@ class AccessibilityManager: ObservableObject {
     @Published var isGranted: Bool = false
     private var pollTimer: Timer?
     private var hasPrompted = false
+    /// Called at each look of the poll, for the other permissions: one clock for all of them.
+    var onLook: (() -> Void)?
 
     /// `watches` is false for the pictures of `--render-windows`, which say themselves what is granted.
     init(watches: Bool = true) {
@@ -45,6 +47,7 @@ class AccessibilityManager: ObservableObject {
             if self.isGranted != trusted {
                 self.isGranted = trusted
             }
+            self.onLook?()
         }
         // AX has no change notification, so this poll has to stay — but it runs for the
         // app's whole lifetime, so let the scheduler coalesce its wakeups.

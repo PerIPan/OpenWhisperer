@@ -147,6 +147,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         TranscriptionOverlay.shared.dictationManager = dictationManager
         transcriptionHistory.wire(to: dictationManager)
 
+        // The microphone and Speech Recognition, allowed in System Settings while no window of the
+        // app is in front.
+        accessibilityManager.onLook = { [weak self] in self?.dictationManager.lookForMissingPermissions() }
+
         // Both grants live in objects inside the manager, which SwiftUI does not observe: without
         // this, the menubar icon and the Grant rows stay as they were until something else changes.
         grantSink = dictationManager.recorder.$micPermission.removeDuplicates()
