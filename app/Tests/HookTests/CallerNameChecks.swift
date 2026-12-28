@@ -32,6 +32,26 @@ func callerNameFailures() -> [String] {
             "func setCallerName(_ name: String?)",
             "if self.callerName != name { self.callerName = name }",
         ],
+        // It keeps the name for as long as the text is read, and writes other things to files.
+        overlay: [
+            // The property, and the mirror's sink (the order of its lines: below).
+            "@Published private(set) var callerName: String?",
+            "private var callerNameCancellable: AnyCancellable?",
+            "callerNameCancellable = TTSPlaybackState.shared.$callerName",
+            "guard let self, self.callerName != name else { return }",
+            "self.callerName = name",
+            // Pictures.
+            "callerName = SpeakerName.cleaned(scene.from)",
+            // The top row: what shows, the lower wave, the line itself, the pause bar that makes way for
+            // it, VoiceOver and the tooltip.
+            "private var callerName: String? {",
+            "OverlaySpeaker.shown(callerName: overlay.callerName, reading: overlay.isTTSPlaying,",
+            "let isLow = callerName != nil",
+            "if let callerName { nameLine(callerName) }",
+            "if overlay.interactionMode == .handsFree, message == nil, callerName == nil {",
+            #".accessibilityValue(message ?? OverlaySpeaker.state(badge.word.isEmpty ? "Ready" : badge.word, callerName: callerName))"#,
+            "case .transcribing, .speaking, .listening: return OverlaySpeaker.state(badge.word, callerName: callerName)",
+        ],
     ]
     var failures: [String] = []
     func code(_ file: String) -> String {
@@ -42,13 +62,13 @@ func callerNameFailures() -> [String] {
         return found
     }
 
-    // Each of these once, and nothing else. The overlay shows the name: see below.
+    // Each of these once, and nothing else.
     for file in way.keys where !sources.contains(where: { $0.name == file }) { failures.append("\(file) not found") }
-    for source in sources where source.name != overlay {
+    for source in sources {
         var rest = source.code
         for use in way[source.name] ?? [] {
             guard let found = rest.range(of: use) else {
-                failures.append("\(source.name) must hand on who speaks with: \(use)")
+                failures.append("\(source.name) must \(source.name == overlay ? "take and show" : "hand on") who speaks with: \(use)")
                 continue
             }
             rest.removeSubrange(found)
