@@ -55,6 +55,12 @@ enum OverlayMetrics {
     static let wideFrom: CGFloat = 280
     static let badgeSlotWide: CGFloat = 92
     static let edge: CGFloat = 8
+    /// While the row says who speaks it keeps its height: 4 + wave 21 + 1 + line 14 + 4. The wave gives
+    /// up a quarter of its own, the rest is the row's empty margin.
+    static let namedEdge: CGFloat = 4
+    static let nameGap: CGFloat = 1
+    static let nameHeight: CGFloat = 14
+    static let namedWaveHeight = rowHeight - namedEdge * 2 - nameGap - nameHeight
     /// The resize grip's hit area, at the top centre.
     static let gripWidth: CGFloat = 60
     static let gripHeight: CGFloat = 12
@@ -186,6 +192,9 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// 0.3 s `tts_playing.lock` poll until 2026-09-06 — the writer is in this process.
     @Published var isTTSPlaying: Bool = false
     private var ttsStateCancellable: AnyCancellable?
+    /// Who speaks: the name that came with the text being read aloud, cleaned (`SpeakerName`). Whether
+    /// it shows is for `OverlaySpeaker` to say. Set by `stage` only, until the player hands it over.
+    @Published private(set) var callerName: String?
 
     /// The current PTT key label shown in the overlay (e.g. "Ctrl", "fn").
     @Published var pttKeyLabel: String = "Ctrl"
@@ -1048,6 +1057,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 // MARK: - Pictures without a screen (`--render-overlay`)
 
 extension TranscriptionOverlay {
+    /// The moment the speaking wave is drawn at in a picture, so that two pictures of it show the same
+    /// wave; nil in the running app, where it moves. A moment with an average wave whose crest, at the
+    /// smallest width, is as high as it gets: that is where a lower wave shows.
+    var stillMoment: Double? { staging == nil ? nil : 11.25 }
+
     /// One state of the overlay to draw, see `OverlaySnapshotMode`.
     struct Scene {
         var name: String
@@ -1058,6 +1072,8 @@ extension TranscriptionOverlay {
         var height: Double = OverlaySize.minHeight
         var recorder: AudioRecorder.State = .idle
         var speaking = false
+        /// Who speaks, as a program sends it.
+        var from: String?
         var mode: InteractionMode = .holdToTalk
         var message: String?
         var messageIsError = false
@@ -1123,6 +1139,7 @@ extension TranscriptionOverlay {
         nextLineId = lines.count
         freshLineId = scene.newestIsFresh ? lines.last?.id : nil
         isTTSPlaying = scene.speaking
+        callerName = SpeakerName.cleaned(scene.from)
         statusText = scene.message
         statusIsError = scene.messageIsError
         recorderState = scene.recorder
@@ -1406,7 +1423,15 @@ struct OverlayTopRow: View {
 
     private var casing: Double { overlay.plate(OverlayMetrics.casing) }
 
+    /// Who speaks, while the row says so.
+    private var callerName: String? {
+        OverlaySpeaker.shown(callerName: overlay.callerName, reading: overlay.isTTSPlaying,
+                             recording: overlay.recorderState == .recording, hasMessage: message != nil)
+    }
+
     var body: some View {
+        // The row makes room for the name inside its own height.
+        let isLow = callerName != nil
         Group {
             if let message {
                 HStack(alignment: .top, spacing: 8) {
@@ -1422,28 +1447,31 @@ struct OverlayTopRow: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: OverlayMetrics.plateRadius, style: .continuous)
-                            .fill(overlay.onGlass ? OWColor.page.opacity(overlay.plate(OverlayMetrics.textPlate)) : Color.clear))
+                        .background(textPlate)
                 }
             } else {
                 HStack(alignment: .center, spacing: 8) {
                     OverlayBadgeView(badge: badge, showsWord: overlay.isWide, theme: ThemeManager.shared.theme)
-                    OverlayWave(recorder: overlay.currentRecorder,
-                                speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,
-                                onScreen: overlay.isOnScreen, onGlass: overlay.onGlass, casing: casing,
-                                theme: ThemeManager.shared.theme)
-                        .frame(height: OverlayMetrics.waveHeight)
-                        .frame(maxWidth: .infinity)
+                    VStack(alignment: .leading, spacing: OverlayMetrics.nameGap) {
+                        OverlayWave(recorder: overlay.currentRecorder,
+                                    speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,
+                                    onScreen: overlay.isOnScreen, onGlass: overlay.onGlass, casing: casing,
+                                    theme: ThemeManager.shared.theme, stillMoment: overlay.stillMoment)
+                            .frame(height: isLow ? OverlayMetrics.namedWaveHeight : OverlayMetrics.waveHeight)
+                            .frame(maxWidth: .infinity)
+                        if let callerName { nameLine(callerName) }
+                    }
                 }
             }
         }
         .padding(.leading, 8)
         .padding(.trailing, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, isLow ? OverlayMetrics.namedEdge : 8)
         .frame(maxWidth: .infinity, minHeight: OverlayMetrics.rowHeight, alignment: .leading)
         .overlay(alignment: .bottom) {
-            // Hands-free: the pause that ends a recording, counted under the wave.
-            if overlay.interactionMode == .handsFree, message == nil {
+            // Hands-free: the pause that ends a recording, counted under the wave. Empty while a
+            // reply is read, and in the way of the name.
+            if overlay.interactionMode == .handsFree, message == nil, callerName == nil {
                 SilenceProgressBar(recorder: overlay.currentRecorder,
                                    track: overlay.onGlass ? OWColor.page.opacity(casing) : OWColor.line,
                                    fill: overlay.onGlass ? OWColor.accentDeep : OWColor.accent)
@@ -1457,7 +1485,28 @@ struct OverlayTopRow: View {
         .help(tooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Open Whisperer")
-        .accessibilityValue(message ?? (badge.word.isEmpty ? "Ready" : badge.word))
+        .accessibilityValue(message ?? OverlaySpeaker.state(badge.word.isEmpty ? "Ready" : badge.word, callerName: callerName))
+    }
+
+    /// The plate under text: on glass only, the themed face is that colour already.
+    private var textPlate: some View {
+        RoundedRectangle(cornerRadius: OverlayMetrics.plateRadius, style: .continuous)
+            .fill(overlay.onGlass ? OWColor.page.opacity(overlay.plate(OverlayMetrics.textPlate)) : Color.clear)
+    }
+
+    /// "From atlas", on a plate that starts where the wave does. A name too long for the row ends in
+    /// "…"; the tooltip has all of it. Another program wrote it: drawn as it is (`verbatim`), so no part
+    /// of it becomes a link, at a height of its own and cut there, so no script and no accent moves
+    /// the window or reaches the wave.
+    private func nameLine(_ name: String) -> some View {
+        Text(verbatim: OverlaySpeaker.line(name))
+            .font(.custom("Outfit", size: 11))
+            .foregroundColor(OWColor.ink)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .frame(height: OverlayMetrics.nameHeight)
+            .background(textPlate)
+            .clipped()
     }
 
     /// The words the narrow overlay has no room for.
@@ -1472,7 +1521,7 @@ struct OverlayTopRow: View {
             }
         case .idle: return "Open Whisperer. Drag to move it."
         case .loading, .problem: return overlay.statusText ?? ""
-        case .transcribing, .speaking, .listening: return badge.word
+        case .transcribing, .speaking, .listening: return OverlaySpeaker.state(badge.word, callerName: callerName)
         }
     }
 }
@@ -1704,6 +1753,8 @@ struct OverlayWave: View {
     var casing: Double
     /// Not read: a new theme must compare unequal, so the bars are drawn again in its colours.
     var theme: OWTheme
+    /// For a picture: draw the speaking wave as it is at this moment, not now.
+    var stillMoment: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// How the bars are coloured.
@@ -1752,7 +1803,7 @@ struct OverlayWave: View {
         } else if speaking {
             TimelineView(.animation(minimumInterval: Self.frameInterval)) { timeline in
                 Canvas { context, size in
-                    let time = timeline.date.timeIntervalSinceReferenceDate
+                    let time = stillMoment ?? timeline.date.timeIntervalSinceReferenceDate
                     Self.draw(Self.ttsLevels(count: Self.levelCount, time: time), look: .active,
                               in: &context, size: size, onGlass: onGlass, casing: casing)
                 }

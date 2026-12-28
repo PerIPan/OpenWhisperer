@@ -35,6 +35,9 @@ enum OverlaySnapshotMode {
         for scene in scenes {
             // Each scene's window and views are freed before the next is made.
             autoreleasepool {
+                var bare = scene
+                bare.from = nil
+                let sizeWithoutName = scene.from == nil ? nil : overlay.stage(bare, screen: screen)?.size
                 guard let staged = overlay.stage(scene, screen: screen) else {
                     report.append("\(scene.name): no window")
                     failed = true
@@ -48,6 +51,11 @@ enum OverlaySnapshotMode {
                 let content = staged.content.frame.size
                 if abs(content.width - size.width) > 0.5 || abs(content.height - size.height) > 0.5 {
                     line += " CONTENT \(SnapshotDrawing.measure(content)) DOES NOT FILL THE WINDOW"
+                    failed = true
+                }
+                // A name must not make the overlay jump: the size is that of the same scene without.
+                if let bare = sizeWithoutName, bare != size {
+                    line += " THE NAME CHANGES THE SIZE, \(SnapshotDrawing.measure(bare)) WITHOUT"
                     failed = true
                 }
                 let file = out.appendingPathComponent("\(theme)-\(scene.name).png")
@@ -73,6 +81,9 @@ enum OverlaySnapshotMode {
     private static let long = "The overlay now shows the whole dictation: it wraps at the window's width, and the "
         + "window grows upward for it, with its bottom edge where it was. A sentence this long used to be cut "
         + "after one line, with three dots where the rest should have been."
+
+    /// As long as a name can be (`SpeakerName`): more than the smallest overlay has room for.
+    static let longName = "release-notes-for-open-whisperer"
 
     /// A level history shaped like a spoken phrase.
     static let speech: [Float] = (0..<50).map { i in
@@ -119,6 +130,12 @@ enum OverlaySnapshotMode {
                   levels: speech, beforeSystemGlass: true),
             Scene(name: "25-led-bars-before-macos-26", style: .ledBars, width: 220, height: 84,
                   recorder: .recording, beforeSystemGlass: true),
+            Scene(name: "26-from-atlas", speaking: true, from: "atlas"),
+            Scene(name: "27-from-32-letters", speaking: true, from: longName),
+            Scene(name: "28-wide-from-and-text", width: 320, speaking: true, from: "Product owner", texts: [medium], pinned: 1),
+            Scene(name: "29-hands-free-from", recorder: .listening, speaking: true, from: "atlas", mode: .handsFree,
+                  levels: speech.map { $0 * 0.2 }),
+            Scene(name: "30-themed-from", face: .themed, speaking: true, from: "atlas"),
         ]
     }
 

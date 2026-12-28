@@ -113,8 +113,7 @@ enum ScreenshotMode {
 
     /// The next dictation is being recorded while the text of the last one is still in view, as it is
     /// for some seconds in the app's own settings. Wider than the overlay starts out (180), as if
-    /// dragged: the sentence stands on one line. Not "Speaking": that wave is drawn by the clock,
-    /// so every picture of it would be another one.
+    /// dragged: the sentence stands on one line.
     private static let overlay = TranscriptionOverlay.Scene(
         name: "overlay", width: 240, recorder: .recording, texts: ["Get me the project summary."],
         newestIsFresh: true, levels: OverlaySnapshotMode.speech)
