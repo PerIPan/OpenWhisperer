@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 /// The menubar item: its icon, its menu, and the shortcuts of the app's windows. None of it can be
 /// seen on the build Mac, and a scratch program is needed to try it, so the source is checked. The
@@ -61,6 +62,28 @@ func menuBarFailures() -> [String] {
         .components(separatedBy: "\n\n")[0].components(separatedBy: "\n") ?? []
     if shown.count < 11 || shown.count != listed.count || !zip(shown, listed).allSatisfy({ $1.hasPrefix("- " + $0) }) {
         failures.append("README.md must list the menu's items in the menu's order, by the names it shows: \(shown), found \(listed)")
+    }
+    // And what each picture of the icon means, in the order in which one hides the other.
+    let pictures = readme.components(separatedBy: "The icon shows one state at a time. The first of these that is true:\n").dropFirst().first?
+        .components(separatedBy: "\n\n")[0].components(separatedBy: "\n") ?? []
+    let names = ["Warning triangle", "Hourglass", "Slashed speaker", "Speaker", "Waveform"]
+    if names.count != MenuBarIcon.allCases.count || pictures.count != names.count
+        || !zip(names, pictures).allSatisfy({ $1.hasPrefix("- **\($0)**: ") }) {
+        failures.append("README.md must say what each state of the icon means, in MenuBarIcon's order: \(names), found \(pictures)")
+    }
+
+    // MARK: Settings → Dictation says the same
+
+    // Through 2.2.1 it read "Ready" under an hourglass, and named no missing microphone.
+    let dictationTab = code("Settings/DictationTab.swift")
+    for flag in ["speechFailed: dictationManager.sttFailed,", "speechReady: dictationManager.sttModelReady,",
+                 "handsFreeOff: dictationManager.handsFreeBlock != nil || dictationManager.handsFreeNeedsMicrophone,"]
+    where !dictationTab.contains(flag) {
+        failures.append("the state line of Settings → Dictation must follow the app (\(flag))")
+    }
+    if dictationTab.range(of: #"if dictationManager\.handsFreeNeedsMicrophone \{\s*Text\(MicrophoneInput\.handsFreeWaits\)"#,
+                          options: .regularExpression) == nil {
+        failures.append("Settings → Dictation must say that Hands-Free waits for a microphone: the menu's item leads there")
     }
 
     // MARK: The speaker
