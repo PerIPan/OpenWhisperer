@@ -6,9 +6,16 @@ import Foundation
 /// The app cannot check a name. So it keeps what a name is written with, and drops what could make
 /// it look like something else: a line break, a colon ("Not typed: …" is the app's), a picture such
 /// as a warning sign, letters nobody sees, accents piled over the lines around it.
+///
+/// Letters and accents that look like a colon stay (U+A4FD, a tone letter: names in Lisu need it). What
+/// keeps a name from passing for the app's own words is not this: "From " always stands in front of it,
+/// and it is never shown beside a message (`OverlaySpeaker.line`, `.shown`).
 public enum SpeakerName {
     /// The most characters of a name; of a longer one the last is "…".
     public static let maxLength = 32
+    /// The most code points of a name, three for each character. Some letters join without end into what
+    /// Swift counts as one character (U+1100, a Korean consonant), and a tooltip would hold all of them.
+    private static let maxCodePoints = 3 * maxLength
     /// The most accents on one letter.
     private static let maxAccents = 2
     /// How many code points of a name are looked at. The rest is never read.
@@ -40,8 +47,9 @@ public enum SpeakerName {
         }
         guard isName else { return nil }
         let name = String(kept).trimmingCharacters(in: .whitespaces)
-        guard name.count > maxLength else { return name }
-        return name.prefix(maxLength - 1).trimmingCharacters(in: .whitespaces) + "…"
+        guard name.count > maxLength || name.unicodeScalars.count > maxCodePoints else { return name }
+        let start = name.prefix(maxLength - 1).unicodeScalars.prefix(maxCodePoints - 1)
+        return String(start).trimmingCharacters(in: .whitespaces) + "…"
     }
 
     private enum Kind { case letterOrDigit, sign, accent, invisible, other }
