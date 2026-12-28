@@ -83,7 +83,8 @@ enum ScreenshotMode {
             for scene in nameLayoutsOnly ? nameLayouts : [overlay] {
                 autoreleasepool {
                     let staged = TranscriptionOverlay.shared.stage(scene, screen: OverlaySnapshotMode.screen)
-                    save(staged.flatMap(picture), as: scene.name + suffix, staged?.size ?? .zero)
+                    save(staged.flatMap(picture), as: scene.name + suffix, staged?.size ?? .zero,
+                         faults: SnapshotDrawing.blur(of: staged?.content).map { [$0] } ?? [])
                 }
             }
         }
@@ -123,13 +124,16 @@ enum ScreenshotMode {
         newestIsFresh: true, levels: OverlaySnapshotMode.speech)
 
     /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026), REMOVE WITH THE LAYOUT NOT CHOSEN: who speaks, in both
-    /// layouts (`TranscriptionOverlay.nameUnderWave`), a short name and one that is too long.
-    private static let nameLayouts: [TranscriptionOverlay.Scene] = [("atlas", "atlas"), ("long", OverlaySnapshotMode.longName)]
-        .flatMap { file, name in
-            [(false, "in-the-row"), (true, "under-the-wave")].map { under, layout in
-                .init(name: "\(file)-\(layout)", speaking: true, from: name, nameUnderWave: under)
-            }
+    /// layouts (`TranscriptionOverlay.nameUnderWave`): a short name, one that is too long, and the short
+    /// one right above the reader's own last dictation, as when its answer is read aloud.
+    private static let nameLayouts: [TranscriptionOverlay.Scene] = [
+        ("atlas", "atlas", []), ("long", OverlaySnapshotMode.longName, []),
+        ("atlas-text", "atlas", ["Run the tests again and tell me what fails."]),
+    ].flatMap { (file: String, name: String, texts: [String]) in
+        [(false, "in-the-row"), (true, "under-the-wave")].map { under, layout in
+            .init(name: "\(file)-\(layout)", speaking: true, from: name, nameUnderWave: under, texts: texts, pinned: texts.count)
         }
+    }
 
     /// Show the tab's last card, whole. False when all of the tab is in view already.
     @MainActor

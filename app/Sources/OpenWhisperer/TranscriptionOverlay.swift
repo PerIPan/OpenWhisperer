@@ -1072,9 +1072,8 @@ extension TranscriptionOverlay {
     var nameUnderWave: Bool { staging?.nameUnderWave ?? false }
 
     /// The moment the speaking wave is drawn at in a picture, so that two pictures of it show the same
-    /// wave; nil in the running app, where it moves. A moment with an average wave whose crest, at the
-    /// smallest width, is as high as it gets: that is where a lower wave shows.
-    var stillMoment: Double? { staging == nil ? nil : 11.25 }
+    /// wave; nil in the running app, where nothing is staged and it moves.
+    var stillMoment: Double? { staging?.moment }
 
     /// One state of the overlay to draw, see `OverlaySnapshotMode`.
     struct Scene {
@@ -1102,12 +1101,16 @@ extension TranscriptionOverlay {
         var reducesTransparency = false
         var increasesContrast = false
         var hovered = false
+        /// Where the speaking wave stands (`stillMoment`). An average wave whose crest, at the smallest
+        /// width, is as high as it gets: that is where a lower wave shows.
+        var moment = 11.25
         /// The glass face as macOS 14 and 15 get it: a blur and an edge, no system glass.
         var beforeSystemGlass = false
     }
 
     fileprivate struct Staging {
         let size: OverlaySize
+        let moment: Double
         let reducesTransparency: Bool
         let increasesContrast: Bool
         let screen: NSRect
@@ -1143,7 +1146,7 @@ extension TranscriptionOverlay {
         viewGeneration += 1   // nothing of the last scene's views is taken
         freshWork?.cancel()
         freshWork = nil
-        staging = Staging(size: OverlaySize(width: scene.width, height: scene.height),
+        staging = Staging(size: OverlaySize(width: scene.width, height: scene.height), moment: scene.moment,
                           reducesTransparency: scene.reducesTransparency,
                           increasesContrast: scene.increasesContrast,
                           screen: NSRect(origin: .zero, size: screen),

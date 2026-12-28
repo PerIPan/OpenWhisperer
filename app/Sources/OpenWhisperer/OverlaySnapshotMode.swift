@@ -47,6 +47,10 @@ enum OverlaySnapshotMode {
                 var line = "\(scene.name): \(SnapshotDrawing.measure(size)), face=\(staged.drawnFace.rawValue)"
                     + (staged.hasSystemGlass ? " systemGlass" : "") + " text=\(SnapshotDrawing.points(staged.textAreaHeight)) pt"
                     + (staged.textScrolls ? " scrolls" : "")
+                if let blur = SnapshotDrawing.blur(of: staged.content) {
+                    line += " " + blur
+                    failed = true
+                }
                 // The content must fill the face: the system's glass only promises to hold it.
                 let content = staged.content.frame.size
                 if abs(content.width - size.width) > 0.5 || abs(content.height - size.height) > 0.5 {
@@ -136,6 +140,9 @@ enum OverlaySnapshotMode {
             Scene(name: "29-hands-free-from", recorder: .listening, speaking: true, from: "atlas", mode: .handsFree,
                   levels: speech.map { $0 * 0.2 }),
             Scene(name: "30-themed-from", face: .themed, speaking: true, from: "atlas"),
+            // The wave stands higher with a name under it, and the grip lies over its top: at the moment
+            // when the crest passes there.
+            Scene(name: "31-hovered-from", speaking: true, from: "atlas", hovered: true, moment: 11.83),
         ]
     }
 

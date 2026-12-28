@@ -101,7 +101,7 @@ enum WindowSnapshotMode {
         guard let content = window.contentView, let backdrop = views(OWBackdropView.self, in: content).first else {
             return ["HAS NO BACKDROP"]
         }
-        var faults: [String] = []
+        var faults = SnapshotDrawing.blur(of: content).map { [$0] } ?? []
         let bounds = NSRect(origin: .zero, size: window.frame.size)
         let ground = backdrop.convert(backdrop.bounds, to: nil)
         if !bounds.insetBy(dx: -0.5, dy: -0.5).contains(ground) {
