@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 /// `--render-windows` and `--render-screenshots` draw the real views, and a view that opens is not
 /// passive: it asks for the microphone, stores what it has read, fetches a voice's model. What keeps
@@ -163,8 +164,9 @@ private func comes(_ first: String, before others: [String], in code: String) ->
 }
 
 /// `scripts/screenshots.sh` writes into the folder it is given, and never into the app's settings,
-/// however that folder is named. Run in a home folder of the test's own, with a `swift` that only
-/// says it was called: a refused folder must be refused before anything is built or made.
+/// however that folder is named. It takes every theme of the app and no other name. Run in a home
+/// folder of the test's own, with a `swift` that only says it was called: a refused folder or theme
+/// must be refused before anything is built or made.
 private func screenshotScriptFailures() -> [String] {
     let fm = FileManager.default
     let base = fm.temporaryDirectory.appendingPathComponent("owshots-\(UUID().uuidString)")
@@ -182,10 +184,10 @@ private func screenshotScriptFailures() -> [String] {
         return ["screenshots.sh could not be tried: \(error)"]
     }
 
-    func run(_ folder: String) -> (exit: Int32, said: String) {
+    func run(_ folder: String, theme: String? = nil) -> (exit: Int32, said: String) {
         let process = Process(), said = Pipe()
         process.executableURL = URL(fileURLWithPath: "/bin/bash")
-        process.arguments = [Hook.repoRoot.appendingPathComponent("scripts/screenshots.sh").path, folder]
+        process.arguments = [Hook.repoRoot.appendingPathComponent("scripts/screenshots.sh").path, folder] + (theme.map { [$0] } ?? [])
         process.currentDirectoryURL = base
         process.environment = ["HOME": base.path, "PATH": "\(tools.path):/usr/bin:/bin", "SDKROOT": "/none", "TMPDIR": base.path]
         process.standardOutput = said
@@ -207,9 +209,29 @@ private func screenshotScriptFailures() -> [String] {
     if let left = try? fm.contentsOfDirectory(atPath: settings.path), !left.isEmpty {
         failures.append("screenshots.sh left \(left) in the settings folder")
     }
-    let answer = run(base.appendingPathComponent("pictures").path)
+    let pictures = base.appendingPathComponent("pictures")
+    let answer = run(pictures.path)
     if answer.exit != 99 || !answer.said.contains("swift was called") {
         failures.append("screenshots.sh must take a folder outside the settings; exit \(answer.exit): \(answer.said)")
+    }
+
+    // The app takes its default for a name it does not know: the pictures would be of another theme.
+    for theme in OWTheme.allCases {
+        let answer = run(pictures.path, theme: theme.rawValue)
+        if answer.exit != 99 || !answer.said.contains("swift was called") {
+            failures.append("screenshots.sh must take the app's theme \(theme.rawValue); exit \(answer.exit): \(answer.said)")
+        }
+    }
+    for name in ["nosuch", "LightGlass", "light.lass", "glass", "lightglass darkglass", "case", "-x"] {
+        let answer = run(pictures.path, theme: name)
+        let said = "screenshots.sh: there is no theme \"\(name)\"; choose one of: "
+            + OWTheme.allCases.map(\.rawValue).joined(separator: " ") + "\n"
+        if answer.exit != 1 || answer.said != said {
+            failures.append("screenshots.sh must refuse the theme \"\(name)\" with one line that names the app's own, before it builds; exit \(answer.exit): \(answer.said)")
+        }
+    }
+    if fm.fileExists(atPath: pictures.path) {
+        failures.append("screenshots.sh must make no folder for the pictures before the app draws them")
     }
     return failures
 }
