@@ -47,7 +47,7 @@ class DictationManager: ObservableObject {
     /// in the other modes. Shown by Settings → Dictation, the overlay and the menubar icon.
     @Published private(set) var handsFreeBlock: HandsFreeBlock?
     /// Non-nil while the speech model is downloading/loading, or holding a failure
-    /// message (status string for the UI — menu bar and standby overlay both read it).
+    /// message: the words of the menu's first line, of the overlay and of Settings.
     @Published var sttStatus: String?
     /// True once the STT model is loaded and ready to transcribe.
     @Published var sttModelReady = false
@@ -531,7 +531,7 @@ class DictationManager: ObservableObject {
 
     /// The loading status, with a word about a finished recording that waits for the model.
     private func loadStatus(_ status: String) -> String {
-        let kept = "Your dictation is kept. "
+        let kept = SetupModels.dictationKept
         let waits = recorder.state == .uploading && !sttModelReady && !status.hasPrefix(kept)
         return waits ? kept + status : status
     }

@@ -40,6 +40,7 @@ struct KitTestRunner {
         failures += voiceServerStatusFailures()
         failures += attentionItemFailures()
         failures += setupModelsFailures()
+        failures += dictationStatusFailures()
         failures += transcriptHistoryBufferFailures()
         failures += spectrumBandsFailures()
         failures += dotMatrixFailures()

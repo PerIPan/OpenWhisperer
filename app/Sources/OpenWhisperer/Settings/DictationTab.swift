@@ -74,13 +74,15 @@ struct DictationTab: View {
                         .font(OWFont.caption())
                         .foregroundColor(OWColor.warn)
                 } else {
+                    let now = status
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(stateColor)
+                            .fill(color(of: now.dot))
                             .frame(width: 7, height: 7)
-                            .shadow(color: stateColor.opacity(0.5), radius: stateGlows ? 3 : 0)
+                            .shadow(color: color(of: now.dot).opacity(0.5),
+                                    radius: now.dot == .live || now.dot == .recording ? 3 : 0)
                             .frame(width: 16)
-                        Text(stateLabel)
+                        Text(now.label)
                             .font(OWFont.body(11))
                             .foregroundColor(OWColor.ink)
                         Spacer()
@@ -414,34 +416,30 @@ struct DictationTab: View {
         return nil
     }
 
-    private var stateColor: Color {
-        if dictationManager.handsFreeBlock != nil { return OWColor.warn }
+    private var status: DictationStatus {
+        let recorder: OverlayBadge.Recorder
         switch dictationManager.recorderState {
+        case .idle: recorder = .idle
+        case .recording: recorder = .recording
+        case .uploading: recorder = .transcribing
+        case .listening: recorder = .listening
+        }
+        return DictationStatus.current(
+            recorder: recorder,
+            handsFreeOff: dictationManager.handsFreeBlock != nil,
+            calibrating: dictationManager.isCalibrating,
+            playing: dictationManager.ttsPlaying,
+            speechFailed: dictationManager.sttFailed,
+            speechReady: dictationManager.sttModelReady,
+            replyCanBeSpoken: dictationManager.speakArmed && !dictationManager.repliesMuted)
+    }
+
+    private func color(of dot: DictationStatus.Dot) -> Color {
+        switch dot {
+        case .live: return OWColor.live
         case .recording: return OWColor.recording
-        case .uploading: return OWColor.warn
-        case .listening: return OWColor.live
-        case .idle: return dictationManager.ttsPlaying ? OWColor.accentDeep : OWColor.live
-        }
-    }
-
-    private var stateGlows: Bool {
-        if dictationManager.handsFreeBlock != nil { return false }
-        switch dictationManager.recorderState {
-        case .recording, .listening: return true
-        case .uploading: return false
-        case .idle: return !dictationManager.ttsPlaying
-        }
-    }
-
-    private var stateLabel: String {
-        if dictationManager.handsFreeBlock != nil { return "Hands-Free off" }
-        if dictationManager.isCalibrating { return "Calibrating…" }
-        if dictationManager.ttsPlaying { return "Playing…" }
-        switch dictationManager.recorderState {
-        case .recording: return "Recording…"
-        case .uploading: return "Transcribing…"
-        case .listening: return "Listening…"
-        case .idle: return dictationManager.speakArmed ? "Ready · next reply will be spoken" : "Ready"
+        case .playing: return OWColor.accentDeep
+        case .waiting: return OWColor.warn
         }
     }
 

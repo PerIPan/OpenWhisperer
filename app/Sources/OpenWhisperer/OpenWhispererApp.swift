@@ -98,7 +98,17 @@ private struct MenuBarMenu: View {
     }
 
     var body: some View {
-        // First, because it's the one item that is only sometimes there — and the only place
+        // Read once for both lists below: the only file the menu reads, and at a change of the
+        // app's state, not when the menu opens.
+        let voice = server.selectedVoice.id
+
+        // What the hourglass waits for. Not a button: there is nothing to do but wait.
+        if let loading = SetupModels.current(dictation: dictation, server: server, voice: voice).menuLine {
+            Text(loading)
+            Divider()
+        }
+
+        // Near the top, because it's the one item that is only sometimes there — and the only place
         // most people would ever see it (Settings → General shows it too).
         if let release = updates.available {
             Button("Update Available — \(release.version)…") { updates.openReleasePage() }
@@ -106,7 +116,8 @@ private struct MenuBarMenu: View {
         }
 
         // What the icon's warning triangle stands for, each opening the tab with the way out.
-        let attention = AttentionItem.current(dictation: dictation, server: server, accessibility: accessibility)
+        let attention = AttentionItem.current(dictation: dictation, server: server,
+                                              accessibility: accessibility, voice: voice)
         if !attention.isEmpty {
             ForEach(attention, id: \.menuTitle) { item in
                 Button(item.menuTitle) {
@@ -193,12 +204,14 @@ private struct MenuBarStatusIcon: View {
     @ObservedObject var accessibility: AccessibilityManager
 
     var body: some View {
+        let voice = server.selectedVoice.id   // read once, as in the menu
         // The voice model counts too: until it is ready no reply is spoken (owner, 3 Nov 2026: no
-        // stand-in voice), as Kokoro's load once held the server in .starting.
-        let loading = (!dictation.sttModelReady && !dictation.sttFailed) || server.status == .starting
-            || server.voiceState().isWorking
+        // stand-in voice), as Kokoro's load once held the server in .starting. The menu says what
+        // loads from the same list, so an hourglass always has its line.
+        let loading = !SetupModels.current(dictation: dictation, server: server, voice: voice).working.isEmpty
         let icon = MenuBarIcon.current(
-            attention: AttentionItem.current(dictation: dictation, server: server, accessibility: accessibility),
+            attention: AttentionItem.current(dictation: dictation, server: server,
+                                             accessibility: accessibility, voice: voice),
             loading: loading, repliesMuted: dictation.repliesMuted, willSpeak: dictation.speakArmed)
         Image(systemName: icon.symbol)
     }

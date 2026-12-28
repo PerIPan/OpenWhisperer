@@ -56,5 +56,39 @@ func setupModelsFailures() -> [String] {
     check("a problem does not hide the other model's progress",
           models(speechFailed: true, speechReady: false, voice: .checking).working.count == 1)
 
+    // The menu's first line: there exactly while something loads, the speech model first.
+    check("no line in the menu when nothing loads", models().menuLine == nil
+            && models(speechFailed: true, speechReady: false, voice: .failed(reason: "offline", retryAt: nil)).menuLine == nil)
+    check("the menu names the speech model before the voice",
+          models(speechReady: false, speechLine: "Loading the speech model…", voice: .checking).menuLine == "Loading the speech model…")
+    check("the menu names the voice once the speech model is ready",
+          models(voice: .downloading(received: 120_000_000, total: 219_000_000)).menuLine == "English voice model: downloading, 120 of 219 MB")
+    check("the menu names the server's start", models(server: .starting).menuLine == "Starting the voice server…")
+    check("a speech model without a status has a line too", models(speechReady: false).menuLine == "Preparing the speech model…")
+
+    // Every status `DictationManager` gives while the model loads, as the menu shows it.
+    let kept = SetupModels.dictationKept
+    let lines = [
+        "Preparing the speech model… the first launch takes longer. Dictation will be ready when it finishes.":
+            "Preparing the speech model… the first launch takes longer",
+        "Downloading the speech model… one-time, about 1.5 GB. This can take a few minutes.":
+            "Downloading the speech model… one-time, about 1.5 GB",
+        "Downloading the speech model… 42% of about 1.5 GB (one-time).": "Downloading the speech model… 42% of about 1.5 GB",
+        "Download done. Preparing the speech model…": "Download done. Preparing the speech model…",
+        "Loading the speech model… the first dictation can take a minute or two.": "Loading the speech model…",
+        kept + "Downloading the speech model… 42% of about 1.5 GB (one-time).": "Downloading the speech model… 42% of about 1.5 GB",
+        kept + "Download done. Preparing the speech model…": "Download done. Preparing the speech model…",
+    ]
+    for (status, expected) in lines where SetupModels.menuLine(status) != expected {
+        check("in the menu \"\(status)\" must read \"\(expected)\", is \"\(SetupModels.menuLine(status))\"", false)
+    }
+    let long = String(repeating: "speech ", count: 20)
+    check("a sentence too long for the menu is cut", SetupModels.menuLine(long).count == SetupModels.menuLineLimit
+            && SetupModels.menuLine(long).hasSuffix("…"))
+    for language in PocketTTS.models {
+        let line = PocketReadiness.statusLine(for: language, state: .downloading(received: 120_000_000, total: 219_000_000), now: Date())
+        check("\(line) fits the menu whole", SetupModels.menuLine(line) == line)
+    }
+
     return failures
 }
