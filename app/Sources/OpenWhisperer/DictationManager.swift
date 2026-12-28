@@ -77,11 +77,14 @@ class DictationManager: ObservableObject {
         FileManager.default.fileExists(atPath: Paths.ttsMuted.path)
     /// Last whole percent shown for the first-run model download (dedups UI updates).
     private var lastReportedDownloadPct = -1
-    /// True while the next/current turn's reply is expected to be spoken — i.e. a fresh,
-    /// unclaimed dictation is in `voice_turns`. Drives the will-speak indicator in the
-    /// menu bar icon and the status pill. Pre-submit only: once the hook claims the signal
-    /// nothing tracks the turn, so the icon goes dark when the reply is still coming.
-    @Published var speakArmed = false
+    /// True while the reply to a dictation can be spoken: a fresh, unclaimed one is in
+    /// `voice_turns`, the voice server runs, and the replies are not set to "Only when I'm needed"
+    /// (`VoiceTurns.replyCanBeSpoken`). Drives the speaker in the menu bar and the state line in
+    /// Settings. Pre-submit only: once the hook claims the signal nothing tracks the turn, so the
+    /// icon goes dark when the reply is still coming.
+    @Published private(set) var speakArmed = false
+    /// Whether the voice server runs. Set by `AppDelegate`; false in `--serve-tts` and in pictures.
+    var voiceServerRuns: () -> Bool = { false }
     private var speakArmedTimer: Timer?
     private static let voiceTurns = VoiceTurns(folder: Paths.voiceTurns)
     /// The dictations that landed in a plausible CLI host (terminal/IDE) — an app where a
@@ -1353,14 +1356,17 @@ class DictationManager: ObservableObject {
     }
 
     /// Recompute `speakArmed` from the on-disk signals and keep a 1 s poll running
-    /// while it's on (the hooks consume the files out-of-process, so the app has to
-    /// watch for the transition). Cheap: one small read per waiting dictation, only while armed.
+    /// while a dictation waits (the hooks consume the files out-of-process, so the app has to
+    /// watch for the transition). Cheap: two small reads a second, and only then.
     private func refreshSpeakArmed() {
         dispatchPrecondition(condition: .onQueue(.main))
-        let armed = Self.voiceTurns.isWaiting(anyOf: cliDictations, within: Self.speakArmedTTL)
-        if !armed { cliDictations.removeAll() }
+        let waiting = Self.voiceTurns.isWaiting(anyOf: cliDictations, within: Self.speakArmedTTL)
+        if !waiting { cliDictations.removeAll() }
+        let armed = waiting && VoiceTurns.replyCanBeSpoken(
+            serverRuns: voiceServerRuns(),
+            responseMode: try? String(contentsOf: Paths.ttsResponseMode, encoding: .utf8))
         if speakArmed != armed { speakArmed = armed }
-        if armed, speakArmedTimer == nil {
+        if waiting, speakArmedTimer == nil {
             let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
                 self?.refreshSpeakArmed()
             }
@@ -1368,7 +1374,7 @@ class DictationManager: ObservableObject {
             // this wakeup with others rather than pinning it to the second.
             timer.tolerance = 0.2
             speakArmedTimer = timer
-        } else if !armed {
+        } else if !waiting {
             speakArmedTimer?.invalidate()
             speakArmedTimer = nil
         }

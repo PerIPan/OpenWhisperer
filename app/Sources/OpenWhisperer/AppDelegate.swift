@@ -62,6 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Wire in-process TTS playback so dictation barge-in can stop it instantly (Phase 3).
         dictationManager.ttsController = serverManager.playback
+        dictationManager.voiceServerRuns = { [weak self] in self?.serverManager.status == .running }
 
         // Hide dock icon (menubar-only app)
         NSApp.setActivationPolicy(.accessory)

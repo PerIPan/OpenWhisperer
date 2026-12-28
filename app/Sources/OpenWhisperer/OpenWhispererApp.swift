@@ -194,8 +194,7 @@ private struct MenuBarMenu: View {
 }
 
 /// The menu-bar icon (`MenuBarIcon`): an hourglass while a model is still loading (most visible on
-/// the very first launch), a speaker while a dictated turn is armed to be spoken (the will-speak
-/// indicator), a slashed speaker while spoken replies are muted, a warning triangle for anything in
+/// the very first launch), a speaker while the reply to a dictation can be spoken (`speakArmed`), a slashed speaker while spoken replies are muted, a warning triangle for anything in
 /// `AttentionItem`, and the waveform otherwise. With Settings closed it is the only such signal.
 private struct MenuBarStatusIcon: View {
     @ObservedObject var dictation: DictationManager

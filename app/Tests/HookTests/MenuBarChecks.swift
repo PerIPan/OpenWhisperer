@@ -46,6 +46,20 @@ func menuBarFailures() -> [String] {
         failures.append("the overlay's menu item must take its title from OverlayPresence.menuTitle(activeOnly:)")
     }
 
+    // MARK: The speaker
+
+    let arming = functionBody(named: "refreshSpeakArmed", in: code("DictationManager.swift")) ?? ""
+    if arming.range(of: #"let armed = waiting && VoiceTurns\.replyCanBeSpoken\(\s*serverRuns: voiceServerRuns\(\),\s*responseMode: try\? String\(contentsOf: Paths\.ttsResponseMode"#,
+                    options: .regularExpression) == nil
+        || !code("AppDelegate.swift").contains("dictationManager.voiceServerRuns = { [weak self] in self?.serverManager.status == .running }") {
+        failures.append("refreshSpeakArmed() must light the speaker only while the voice server runs and the replies can be spoken (VoiceTurns.replyCanBeSpoken)")
+    }
+    // The server may start and the setting may change while a dictation waits: it is looked at again
+    // until the dictation is claimed or old, not only while the speaker is lit.
+    if !arming.contains("if waiting, speakArmedTimer == nil {") || !arming.contains("} else if !waiting {") {
+        failures.append("refreshSpeakArmed() must look again for as long as a dictation waits")
+    }
+
     // MARK: The windows' shortcuts
 
     // Without `.commands` the app's main menu has neither, and both keys do nothing in its windows.
