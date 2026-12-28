@@ -1407,6 +1407,18 @@ struct OverlayView: View {
 
 // MARK: - The row with the badge and the wave
 
+private extension AudioRecorder.State {
+    /// The state as the Kit's rules for the badge and the wave take it.
+    var inOverlay: OverlayBadge.Recorder {
+        switch self {
+        case .idle: return .idle
+        case .recording: return .recording
+        case .uploading: return .transcribing
+        case .listening: return .listening
+        }
+    }
+}
+
 /// What the overlay is doing: a badge and the wave, or a message in full in the wave's place.
 /// Reads the overlay only, never the recorder: only the wave itself has to be drawn again for
 /// what the microphone gives.
@@ -1414,15 +1426,8 @@ struct OverlayTopRow: View {
     @ObservedObject var overlay: TranscriptionOverlay
 
     private var badge: OverlayBadge {
-        let recorder: OverlayBadge.Recorder
-        switch overlay.recorderState {
-        case .idle: recorder = .idle
-        case .recording: recorder = .recording
-        case .uploading: recorder = .transcribing
-        case .listening: recorder = .listening
-        }
-        return OverlayBadge.current(recorder: recorder, speaking: overlay.isTTSPlaying,
-                                    hasStatus: overlay.statusText != nil, statusIsError: overlay.statusIsError)
+        OverlayBadge.current(recorder: overlay.recorderState.inOverlay, speaking: overlay.isTTSPlaying,
+                             hasStatus: overlay.statusText != nil, statusIsError: overlay.statusIsError)
     }
 
     /// A message is shown in full, in place of the wave: the end of the sentence is where it
@@ -1443,7 +1448,8 @@ struct OverlayTopRow: View {
         Group {
             if let message {
                 HStack(alignment: .top, spacing: 8) {
-                    OverlayBadgeView(badge: badge, showsWord: false, theme: ThemeManager.shared.theme)
+                    OverlayBadgeView(badge: badge, reading: overlay.isTTSPlaying, showsWord: false,
+                                     theme: ThemeManager.shared.theme)
                         .padding(.top, 4)   // level with the first line of the message
                     Text(message)
                         .font(.custom("Outfit", size: 11))
@@ -1459,11 +1465,12 @@ struct OverlayTopRow: View {
                 }
             } else {
                 HStack(alignment: .top, spacing: 8) {
-                    OverlayBadgeView(badge: badge, showsWord: overlay.isWide, theme: ThemeManager.shared.theme)
+                    OverlayBadgeView(badge: badge, reading: overlay.isTTSPlaying, showsWord: overlay.isWide,
+                                     theme: ThemeManager.shared.theme)
                         .frame(height: OverlayMetrics.waveHeight)   // level with the wave, not with the name too
                     VStack(alignment: .leading, spacing: OverlayMetrics.nameGap) {
                         OverlayWave(recorder: overlay.currentRecorder,
-                                    speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,
+                                    reading: overlay.isTTSPlaying,
                                     onScreen: overlay.isOnScreen, onGlass: overlay.onGlass, casing: casing,
                                     theme: ThemeManager.shared.theme, stillMoment: overlay.stillMoment)
                             .frame(height: OverlayMetrics.waveHeight)
@@ -1543,22 +1550,14 @@ struct OverlayTopRow: View {
 /// The state, as a symbol on a disc of the page colour; with its word where there is room.
 struct OverlayBadgeView: View {
     let badge: OverlayBadge
+    /// A text is read aloud: the sign takes the wave's green then, the ear of Hands-Free too.
+    let reading: Bool
     /// The overlay is wide enough for the word. The slot keeps its width for every state, so the
     /// wave does not jump when the state changes.
     let showsWord: Bool
-    /// Not read: with it, a change of theme makes SwiftUI draw the badge again. Its other two
+    /// Not read: with it, a change of theme makes SwiftUI draw the badge again. Its other
     /// inputs stay the same then, and the body was skipped, old colours and all.
     let theme: OWTheme
-
-    private var color: Color {
-        switch badge {
-        case .idle: return OWColor.live
-        case .recording: return OWColor.recording
-        case .transcribing, .loading: return OWColor.warn
-        case .speaking, .listening: return OWColor.accentDeep
-        case .problem: return OWColor.danger
-        }
-    }
 
     var body: some View {
         let word = showsWord ? badge.word : ""
@@ -1566,7 +1565,7 @@ struct OverlayBadgeView: View {
             Image(systemName: badge.symbol)
                 // The resting dot is small, as the dot it replaces was.
                 .font(.system(size: badge == .idle ? 7 : 10, weight: .semibold))
-                .foregroundColor(color)
+                .foregroundColor(OWColor.token(badge.colour(reading: reading)))
                 .frame(width: OverlayMetrics.badgeSize, height: OverlayMetrics.badgeSize)
             if !word.isEmpty {
                 Text(word)
@@ -1752,13 +1751,14 @@ struct WaveformBar: View {
 /// Vertical bars mirrored around the centre line: the last levels the microphone gave while
 /// recording, a synthesized blend of sines while a reply is read, a row of dots at rest.
 ///
-/// On glass each bar is one solid colour inside a casing of the page colour, so it reads over
-/// any backdrop; on the themed face it keeps the gradients of 1.6.0. The recorder does not publish
-/// its levels: this view reads them on its own clock.
+/// Red while recording, green while a text is read aloud, gold while Hands-Free waits for its start
+/// word (`OverlayWaveColour`, Kit). On glass each bar is one solid colour inside a casing of the page
+/// colour, so it reads over any backdrop; on the themed face the bars have a gradient, as since 1.6.0.
+/// The recorder does not publish its levels: this view reads them on its own clock.
 struct OverlayWave: View {
     @ObservedObject var recorder: AudioRecorder
-    /// A reply is being read and nothing is recorded.
-    var speaking: Bool
+    /// A reply, or a voice preview, is read aloud.
+    var reading: Bool
     /// The overlay's window is on screen. A `TimelineView` runs on in a window that is not, and
     /// Hands-Free listens for hours.
     var onScreen: Bool
@@ -1771,40 +1771,14 @@ struct OverlayWave: View {
     var stillMoment: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// How the bars are coloured.
-    enum Look {
-        /// Recording, or reading a reply.
-        case active
-        /// Hands-free, waiting for the start word.
-        case listening
-        /// Transcribing.
-        case working
-        case rest
-    }
-
-    // Computed, NOT `static let`. A `static let` is evaluated once per process, which would
-    // freeze the palette at whichever theme was active when the overlay first drew: the bars
-    // stayed gold after switching to Dark or Sky, until relaunch.
-    private static var waveColors: [Color] {
-        [OWColor.accent.opacity(0.55), OWColor.accent, OWColor.accentDeep]
-    }
-    private static var idleColors: [Color] {
-        [OWColor.inkFaint, OWColor.inkSoft, OWColor.inkFaint]
-    }
-    private static var listeningColors: [Color] {
-        [OWColor.accent, OWColor.accentDeep, OWColor.accent]
-    }
-
-    private var look: Look {
-        switch recorder.state {
-        case .recording: return .active
-        case .listening: return .listening
-        case .uploading: return .working
-        case .idle: return .rest
-        }
-    }
+    /// Whether the moving wave of a text read aloud is drawn, in place of the microphone's levels: only
+    /// while the microphone is closed.
+    private var speaking: Bool { reading && recorder.state == .idle }
 
     var body: some View {
+        // What the bars' colour says. In Hands-Free they are the microphone's while a text is read,
+        // and green then too.
+        let state = OverlayWaveState.current(recorder: recorder.state.inOverlay, reading: reading)
         // `Canvas`, not `Shape.fill`. Both moving branches redraw constantly — the speaking
         // animation for the whole reply, the recording wave while the microphone is open —
         // and a Shape rebuilds a 50-bar `Path` *and* a fresh view identity to diff on every one
@@ -1812,13 +1786,13 @@ struct OverlayWave: View {
         // core with the overlay visible and 4.1% with it hidden.
         if reduceMotion {
             let active = recorder.state == .recording || speaking
-            StillWave(look: active ? .active : look, levels: active ? Self.stillLevels(count: Self.levelCount) : Self.flat,
+            StillWave(state: state, levels: active ? Self.stillLevels(count: Self.levelCount) : Self.flat,
                       onGlass: onGlass, casing: casing, theme: theme)
         } else if speaking {
             TimelineView(.animation(minimumInterval: Self.frameInterval)) { timeline in
                 Canvas { context, size in
                     let time = stillMoment ?? timeline.date.timeIntervalSinceReferenceDate
-                    Self.draw(Self.ttsLevels(count: Self.levelCount, time: time), look: .active,
+                    Self.draw(Self.ttsLevels(count: Self.levelCount, time: time), state: state,
                               in: &context, size: size, onGlass: onGlass, casing: casing)
                 }
             }
@@ -1830,7 +1804,7 @@ struct OverlayWave: View {
                 let levels = recorder.wave.shown(at: ProcessInfo.processInfo.systemUptime,
                                                  listening: recorder.state == .listening).map { CGFloat($0) }
                 Canvas { context, size in
-                    Self.draw(levels, look: look, taper: .newestLast,
+                    Self.draw(levels, state: state, taper: .newestLast,
                               in: &context, size: size, onGlass: onGlass, casing: casing)
                 }
             }
@@ -1841,7 +1815,7 @@ struct OverlayWave: View {
     /// badge says which. A view of its own, so the recorder's level updates leave it unchanged
     /// and nothing is redrawn.
     private struct StillWave: View, Equatable {
-        let look: Look
+        let state: OverlayWaveState
         let levels: [CGFloat]
         let onGlass: Bool
         let casing: Double
@@ -1849,7 +1823,7 @@ struct OverlayWave: View {
 
         var body: some View {
             Canvas { context, size in
-                OverlayWave.draw(levels, look: look, in: &context, size: size, onGlass: onGlass, casing: casing)
+                OverlayWave.draw(levels, state: state, in: &context, size: size, onGlass: onGlass, casing: casing)
             }
         }
     }
@@ -1857,21 +1831,21 @@ struct OverlayWave: View {
     private static let levelCount = 50
     private static let flat = [CGFloat](repeating: 0, count: levelCount)
 
-    private static func draw(_ levels: [CGFloat], look: Look, taper: WaveTaper = .symmetric,
+    private static func draw(_ levels: [CGFloat], state: OverlayWaveState, taper: WaveTaper = .symmetric,
                              in context: inout GraphicsContext, size: CGSize, onGlass: Bool, casing: Double) {
         if onGlass {
             // The casing first: the same bars, a point larger all round, in the page colour.
             context.fill(bars(levels: levels, size: size, taper: taper, outset: 1),
                          with: .color(OWColor.page.opacity(casing)))
-            let color = look == .active || look == .listening ? OWColor.accentDeep : OWColor.inkSoft
-            context.fill(bars(levels: levels, size: size, taper: taper), with: .color(color))
-        } else {
-            context.opacity = look == .working ? 0.5 : look == .rest ? 0.4 : 1
-            let colors = look == .active ? waveColors : look == .listening ? listeningColors : idleColors
-            context.fill(bars(levels: levels, size: size, taper: taper),
-                         with: .linearGradient(Gradient(colors: colors), startPoint: .zero,
-                                               endPoint: CGPoint(x: size.width, y: 0)))
         }
+        // Resolved at every draw, never kept: a stored colour would hold the theme it was made in.
+        let colour = OverlayWaveColour.of(state, face: onGlass ? .glass : .themed)
+        let colors = colour.stops.map { OWColor.token($0.colour).opacity($0.opacity) }
+        context.opacity = colour.opacity
+        context.fill(bars(levels: levels, size: size, taper: taper),
+                     with: colors.count == 1 ? .color(colors[0])
+                        : .linearGradient(Gradient(colors: colors), startPoint: .zero,
+                                          endPoint: CGPoint(x: size.width, y: 0)))
     }
 
     /// The bars for the last levels that fit: 2 pt wide with 2 pt between them, centred; at a

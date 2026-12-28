@@ -14,6 +14,9 @@ import OpenWhispererKit
 /// - **While Hands-Free only listens the row moves one bar a redraw:** it has bars of its own then,
 ///   each as long as that state's redraw interval.
 /// - **Hands-Free judges silence by the whole buffer,** never by the wave's 20 ms blocks.
+/// - **The bars' colour is the Kit's word** (`OverlayWaveColour`: red, green, or gold for listening), and
+///   the badge beside them has the same: the view chooses no colour but the casing's. The badge is always
+///   there, since red and green are too close in lightness to be told apart without their hue.
 func overlayWaveFailures() -> [String] {
     var failures: [String] = []
     let files = swiftFiles(in: Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer"))
@@ -57,6 +60,29 @@ func overlayWaveFailures() -> [String] {
     }
     if !matches(#"wave\.shown\(at: [^{}]*listening: recorder\.state == \.listening\)"#, in: wave) {
         failures.append("The wave must ask for the listening bars while Hands-Free only listens, or the row jumps five bars a redraw")
+    }
+    // What the colour is for: read in one place, for both the still wave and the moving ones.
+    if !wave.contains("let state = OverlayWaveState.current(recorder: recorder.state.inOverlay, reading: reading)")
+        || wave.components(separatedBy: "state: state").count != 5 {
+        failures.append("OverlayWave must colour every wave it draws, the still one of Reduce Motion too, by OverlayWaveState.current")
+    }
+    let drawing = functionBody(named: "draw", in: wave) ?? ""
+    if !drawing.contains("OverlayWaveColour.of(state, face: onGlass ? .glass : .themed)")
+        || !drawing.contains("colour.stops.map { OWColor.token($0.colour).opacity($0.opacity) }")
+        || !drawing.contains("context.opacity = colour.opacity")
+        || matches(#"OWColor\.(?!page\b|token\()|\bColor\.|static (let|var) \w*[cC]olou?r"#, in: wave) {
+        failures.append("OverlayWave must take the colours of its bars from OverlayWaveColour (Kit), choose none itself but the casing's, and keep none")
+    }
+    if !matches(#"OverlayWave\(recorder: overlay\.currentRecorder,\s*reading: overlay\.isTTSPlaying,"#, in: overlay) {
+        failures.append("OverlayWave must be told whenever a text is read aloud, in Hands-Free too: its bars are green then")
+    }
+    let badges = overlay.components(separatedBy: "OverlayBadgeView(badge: badge, reading: overlay.isTTSPlaying,").count - 1
+    if badges != 2 || overlay.components(separatedBy: "OverlayBadgeView(").count - 1 != badges
+        || !overlay.contains(".foregroundColor(OWColor.token(badge.colour(reading: reading)))") {
+        failures.append("The badge must stand beside the wave and beside a message, under no condition, in the colour the Kit gives it")
+    }
+    if !matches(#"HStack\(alignment: \.top, spacing: 8\) \{\s*OverlayBadgeView\([^{}]*\{\s*OverlayWave\("#, in: overlay) {
+        failures.append("OverlayTopRow must draw the badge in front of the wave, always: its symbol tells recording from speaking without the hue")
     }
     let limits: [(name: String, least: Double)] = [("frameInterval", 0.05), ("listeningFrameInterval", 0.1)]
     for (name, least) in limits {

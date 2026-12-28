@@ -48,7 +48,8 @@ enum OWColor {
     private static var light: OWPalette { ThemeManager.activePalettes.light }
     private static var dark: OWPalette { ThemeManager.activePalettes.dark }
 
-    private static func token(_ keyPath: KeyPath<OWPalette, UInt32>) -> Color {
+    /// Any of the palette's colours, for a view that is told by the Kit which one to take.
+    static func token(_ keyPath: KeyPath<OWPalette, UInt32>) -> Color {
         .ow(light[keyPath: keyPath], dark[keyPath: keyPath])
     }
 

@@ -54,6 +54,7 @@ struct KitTestRunner {
         failures += overlaySizeFailures()
         failures += overlayPresenceFailures()
         failures += overlaySpeakerFailures()
+        failures += overlayWaveColourFailures()
         failures += waveLevelsFailures()
         failures += vocabularyCorrectorFailures()
         failures += vocabularyPromptFailures()

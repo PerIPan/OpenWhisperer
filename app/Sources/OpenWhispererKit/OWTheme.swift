@@ -27,13 +27,17 @@ public struct OWPalette: Sendable, Equatable {
     public let recording: UInt32
     public let warn: UInt32
     public let live: UInt32
+    /// The green of a text read aloud: the overlay's wave, and the badge beside it. `live`, but a shade
+    /// deeper in the themes whose `live` is too light for thin bars: they need 3:1 on their casing with
+    /// a black page behind it (`OWThemeChecks`), and `live` is a sign on a card elsewhere.
+    public let speaking: UInt32
 
     public init(
         page: UInt32, surface: UInt32, line: UInt32,
         ink: UInt32, inkSoft: UInt32, inkFaint: UInt32,
         accent: UInt32, accentDeep: UInt32, onAccent: UInt32,
         pillFill: UInt32, pickerBg: UInt32, pickerBorder: UInt32, checkboxBorder: UInt32,
-        recording: UInt32, warn: UInt32, live: UInt32
+        recording: UInt32, warn: UInt32, live: UInt32, speaking: UInt32? = nil
     ) {
         self.page = page; self.surface = surface; self.line = line
         self.ink = ink; self.inkSoft = inkSoft; self.inkFaint = inkFaint
@@ -41,6 +45,7 @@ public struct OWPalette: Sendable, Equatable {
         self.pillFill = pillFill; self.pickerBg = pickerBg
         self.pickerBorder = pickerBorder; self.checkboxBorder = checkboxBorder
         self.recording = recording; self.warn = warn; self.live = live
+        self.speaking = speaking ?? live
     }
 }
 
@@ -227,7 +232,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         // need WCAG AA's 4.5:1. Same gold, a shade deeper.
         accent: 0xC0A06A, accentDeep: 0x836334, onAccent: 0x2A2520,
         pillFill: 0xEADFC8, pickerBg: 0xF3EBDD, pickerBorder: 0xE0D4BD, checkboxBorder: 0xCBBFA9,
-        recording: 0xCC3D33, warn: 0x8A6122, live: 0x5E8C4E)
+        recording: 0xCC3D33, warn: 0x8A6122, live: 0x5E8C4E, speaking: 0x548244)
 
     static let creamDark = OWPalette(
         page: 0x1E1B16, surface: 0x2A2520, line: 0x3A332B,
@@ -244,7 +249,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         ink: 0x0A0A0A, inkSoft: 0x6B6B6B, inkFaint: 0x737373,
         accent: 0x0A0A0A, accentDeep: 0x262626, onAccent: 0xFAFAFA,
         pillFill: 0xF0F0F0, pickerBg: 0xF5F5F5, pickerBorder: 0xE5E5E5, checkboxBorder: 0xD4D4D4,
-        recording: 0xCB4242, warn: 0x8A611A, live: 0x4F8A3D)
+        recording: 0xCB4242, warn: 0x8A611A, live: 0x4F8A3D, speaking: 0x4C863A)
 
     /// Authé `.dark`, with its chart-palette red/amber/green for status.
     static let neutralDark = OWPalette(
@@ -260,7 +265,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         ink: 0x2B3B55, inkSoft: 0x536480, inkFaint: 0x657082,
         accent: 0x3B5D96, accentDeep: 0x2F4A78, onAccent: 0xFCFCFC,
         pillFill: 0xF3E3EA, pickerBg: 0xE7F0F8, pickerBorder: 0xDFD2E2, checkboxBorder: 0xCBBBD0,
-        recording: 0xC04646, warn: 0x875E19, live: 0x4F8A6B)
+        recording: 0xC04646, warn: 0x875E19, live: 0x4F8A6B, speaking: 0x478163)
 
     /// Authé `.champ` — the brand's champagne gold over cream. Its translucent `rgba` tokens
     /// are flattened here against the cream page, since these surfaces are opaque.
@@ -269,7 +274,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         ink: 0x162330, inkSoft: 0x465865, inkFaint: 0x627182,
         accent: 0xC29E6B, accentDeep: 0x806339, onAccent: 0x0B1017,
         pillFill: 0xEDF3F5, pickerBg: 0xF2F6F8, pickerBorder: 0xCDE6F5, checkboxBorder: 0xB8D9EC,
-        recording: 0xBF4646, warn: 0x8A611A, live: 0x5E8C4E)
+        recording: 0xBF4646, warn: 0x8A611A, live: 0x5E8C4E, speaking: 0x538043)
 
     /// Authé `.sky-champ` — sky blue leads and champagne accents, matching the source's
     /// `--primary` / `--accent` split. `accentDeep` carries the champagne (darkened from
@@ -280,5 +285,5 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         ink: 0x061D2B, inkSoft: 0x4D616B, inkFaint: 0x627078,
         accent: 0x87D1E8, accentDeep: 0x806339, onAccent: 0x061D2B,
         pillFill: 0xDCEEF6, pickerBg: 0xF0F8FB, pickerBorder: 0xC5E2F0, checkboxBorder: 0xAED6E9,
-        recording: 0xBC4545, warn: 0x8A611A, live: 0x4F8A6B)
+        recording: 0xBC4545, warn: 0x8A611A, live: 0x4F8A6B, speaking: 0x457F61)
 }

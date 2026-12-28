@@ -97,11 +97,17 @@ func owThemeFailures() -> [String] {
             for (behind, backdrop) in [("black", UInt32(0x000000)), ("white", UInt32(0xFFFFFF))] {
                 let textPlate = mix(p.page, over: backdrop, OverlayFace.textPlateOpacity)
                 let casing = mix(p.page, over: backdrop, OverlayFace.casingOpacity)
-                let marks: [(String, UInt32, String, UInt32, Double)] = [
+                var marks: [(String, UInt32, String, UInt32, Double)] = [
                     ("ink", p.ink, "the overlay's text plate", textPlate, 4.5),
                     ("accentDeep", p.accentDeep, "the wave's casing", casing, 3),
                     ("inkSoft", p.inkSoft, "the wave's casing", casing, 3),
+                    ("recording", p.recording, "the wave's casing", casing, 3),
+                    ("speaking", p.speaking, "the wave's casing", casing, 3),
                 ]
+                // The same for whatever colour the wave takes, should the rule choose another.
+                marks += OverlayWaveState.allCases.map {
+                    ("the wave in state \($0)", p[keyPath: $0.colour], "its casing", casing, 3)
+                }
                 for (mark, color, place, background, needed) in marks {
                     let ratio = contrastRatio(color, background)
                     if ratio < needed {
@@ -110,6 +116,21 @@ func owThemeFailures() -> [String] {
                                 + "\(String(format: "%.2f", ratio)):1, below \(needed):1")
                     }
                 }
+            }
+            // The badge's sign on its disc, and the bars on the themed face at full strength: both are
+            // on the page colour itself. The fading old end of that face's gradient is not held.
+            for (mark, color) in [("recording", p.recording), ("speaking", p.speaking)] where contrastRatio(color, p.page) < 3 {
+                failures.append("OWTheme.\(theme.rawValue) [\(name)]: \(mark) on the page, as the badge and the themed face's bars have it, is "
+                    + "\(String(format: "%.2f", contrastRatio(color, p.page))):1, below 3:1")
+            }
+            // The green of the wave is the theme's own: `live` wherever that is enough for thin bars, and
+            // elsewhere the same green, no deeper than it has to be.
+            let worst = [UInt32(0x000000), 0xFFFFFF].map { mix(p.page, over: $0, OverlayFace.casingOpacity) }
+            func least(_ color: UInt32) -> Double { worst.map { contrastRatio(color, $0) }.min() ?? 0 }
+            if least(p.live) >= 3 ? p.speaking != p.live : (least(p.speaking) > 3.15 || abs(hue(p.speaking) - hue(p.live)) > 3) {
+                failures.append("OWTheme.\(theme.rawValue) [\(name)]: speaking must be live where live reaches 3:1 on the wave's casing "
+                    + "(\(String(format: "%.2f", least(p.live)))), and elsewhere live's own green, at most 3.15:1 "
+                    + "(\(String(format: "%.2f", least(p.speaking))), \(Int(hue(p.live))) and \(Int(hue(p.speaking))) degrees)")
             }
         }
     }
@@ -252,6 +273,15 @@ private func textPairs(_ p: OWPalette, card: UInt32, page: UInt32) -> [(name: St
         ("recording", p.recording, "page", page),
     ]
     return pairs.map { (name: "\($0.0) on \($0.2)", ratio: contrastRatio($0.1, $0.3)) }
+}
+
+/// The hue of a 0xRRGGBB colour, in degrees.
+private func hue(_ hex: UInt32) -> Double {
+    let r = Double((hex >> 16) & 0xFF), g = Double((hex >> 8) & 0xFF), b = Double(hex & 0xFF)
+    let high = max(r, g, b), spread = high - min(r, g, b)
+    guard spread > 0 else { return 0 }
+    let sixth = high == r ? (g - b) / spread : high == g ? 2 + (b - r) / spread : 4 + (r - g) / spread
+    return (sixth * 60 + 360).truncatingRemainder(dividingBy: 360)
 }
 
 /// `color` drawn at `opacity` over an opaque `background`, as 0xRRGGBB.
