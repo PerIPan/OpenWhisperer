@@ -68,6 +68,12 @@ public enum OverlayPresence {
     /// That time in words, for both explanations that name it: "8 to 20 seconds".
     static let lingerRange = "\(Int(linger(characters: 0))) to \(Int(linger(characters: .max))) seconds"
 
+    /// The menubar item that switches the overlay on and off. With "Show only while active" on, its
+    /// checkmark stands beside an overlay that is mostly not there, so the title says when it is.
+    public static func menuTitle(activeOnly: Bool) -> String {
+        activeOnly ? "Show Overlay While Active" : "Show Overlay"
+    }
+
     /// "Show only while active", in Settings; the explanation is behind the info icon next to it.
     public static let activeOnlyLabel = "Show only while active"
     public static let activeOnlyExplanation = "Hidden at rest. Shown while recording, transcribing and reading aloud, "

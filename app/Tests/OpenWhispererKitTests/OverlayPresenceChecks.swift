@@ -38,6 +38,9 @@ func overlayPresenceFailures() -> [String] {
     expect(shown(speaking: true), "presence.speaking")
     expect(shown(problem: true), "presence.problem", "a message that needs the user is shown")
     expect(shown(fresh: true), "presence.fresh", "the text just typed stays to be read")
+    expect(OverlayPresence.menuTitle(activeOnly: false) == "Show Overlay"
+            && OverlayPresence.menuTitle(activeOnly: true) == "Show Overlay While Active",
+           "presence.menuTitle", "the menu must say when an overlay that hides at rest is shown")
     expect(shown(activeOnly: false), "presence.always", "without the option it is always on screen")
     // Switched off is off, whatever happens.
     for activeOnly in [true, false] {

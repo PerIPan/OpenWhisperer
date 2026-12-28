@@ -132,7 +132,7 @@ private struct MenuBarMenu: View {
         Button("Settings…") { SettingsWindow.show(appDelegate: appDelegate) }
             .keyboardShortcut(",", modifiers: .command)
 
-        Toggle("Show Overlay", isOn: Binding(
+        Toggle(OverlayPresence.menuTitle(activeOnly: overlay.activeOnly), isOn: Binding(
             get: { overlay.isVisible },
             set: { $0 ? overlay.show() : overlay.hide() }
         ))

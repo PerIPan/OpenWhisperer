@@ -41,6 +41,11 @@ func menuBarFailures() -> [String] {
         failures.append("the menu and the icon must each read the selected voice once and pass it on")
     }
 
+    // The item names the overlay as it is set, or its checkmark reads as a fault at rest.
+    if !app.contains("Toggle(OverlayPresence.menuTitle(activeOnly: overlay.activeOnly), isOn:") {
+        failures.append("the overlay's menu item must take its title from OverlayPresence.menuTitle(activeOnly:)")
+    }
+
     // MARK: The windows' shortcuts
 
     // Without `.commands` the app's main menu has neither, and both keys do nothing in its windows.
