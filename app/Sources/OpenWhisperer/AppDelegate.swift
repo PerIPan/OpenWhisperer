@@ -62,6 +62,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Wire in-process TTS playback so dictation barge-in can stop it instantly (Phase 3).
         dictationManager.ttsController = serverManager.playback
+        dictationManager.voiceServerRuns = { [weak self] in self?.serverManager.status == .running }
 
         // Hide dock icon (menubar-only app)
         NSApp.setActivationPolicy(.accessory)
@@ -71,7 +72,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Kick off the one-time Whisper model download + load so the first dictation
         // isn't blocked on it. Independent of the in-process TTS server (`TTSHTTPServer` on :8000).
-        dictationManager.prepareSTT()
+        dictationManager.reloadSTTForChoiceChange()
 
         if setupManager.isSetupComplete {
             serverManager.startAll()
@@ -147,6 +148,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         TranscriptionOverlay.shared.dictationManager = dictationManager
         transcriptionHistory.wire(to: dictationManager)
 
+        // The microphone and Speech Recognition, allowed in System Settings while no window of the
+        // app is in front.
+        accessibilityManager.onLook = { [weak self] in self?.dictationManager.lookForMissingPermissions() }
+
         // Both grants live in objects inside the manager, which SwiftUI does not observe: without
         // this, the menubar icon and the Grant rows stay as they were until something else changes.
         grantSink = dictationManager.recorder.$micPermission.removeDuplicates()
@@ -169,7 +174,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// else is open: the overlay is a window too, so `flag` says nothing here.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         logMenuBarIcon()
-        SettingsWindow.show(tab: SettingsWindow.preferredTab(for: self), appDelegate: self)
+        SettingsWindow.show(appDelegate: self)
         return false
     }
 

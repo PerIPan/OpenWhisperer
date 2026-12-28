@@ -73,6 +73,7 @@ struct OpenWhispererApp: App {
                               server: appDelegate.serverManager,
                               accessibility: appDelegate.accessibilityManager)
         }
+        .commands { AppCommands { SettingsWindow.show(appDelegate: appDelegate) } }
     }
 }
 
@@ -96,15 +97,26 @@ private struct MenuBarMenu: View {
     }
 
     var body: some View {
-        // First, because it's the one item that is only sometimes there — and the only place
+        // Read once for both lists below: the only file the menu reads, and at a change of the
+        // app's state, not when the menu opens.
+        let voice = server.selectedVoice.id
+
+        // What the hourglass waits for. Not a button: there is nothing to do but wait.
+        if let loading = SetupModels.current(dictation: dictation, server: server, voice: voice).menuLine {
+            Text(loading)
+            Divider()
+        }
+
+        // Near the top, because it's the one item that is only sometimes there — and the only place
         // most people would ever see it (Settings → General shows it too).
         if let release = updates.available {
-            Button("Update Available — \(release.version)…") { updates.openReleasePage() }
+            Button(release.menuTitle) { updates.openReleasePage() }
             Divider()
         }
 
         // What the icon's warning triangle stands for, each opening the tab with the way out.
-        let attention = AttentionItem.current(dictation: dictation, server: server, accessibility: accessibility)
+        let attention = AttentionItem.current(dictation: dictation, server: server,
+                                              accessibility: accessibility, voice: voice)
         if !attention.isEmpty {
             ForEach(attention, id: \.menuTitle) { item in
                 Button(item.menuTitle) {
@@ -114,13 +126,11 @@ private struct MenuBarMenu: View {
             Divider()
         }
 
-        Button("Settings…") {
-            SettingsWindow.show(tab: SettingsWindow.preferredTab(for: appDelegate),
-                                appDelegate: appDelegate)
-        }
-        .keyboardShortcut(",", modifiers: .command)
+        // The shortcut works while this menu is open; `AppCommands` has it for the app's windows.
+        Button("Settings…") { SettingsWindow.show(appDelegate: appDelegate) }
+            .keyboardShortcut(",", modifiers: .command)
 
-        Toggle("Show Overlay", isOn: Binding(
+        Toggle(OverlayPresence.menuTitle(activeOnly: overlay.activeOnly), isOn: Binding(
             get: { overlay.isVisible },
             set: { $0 ? overlay.show() : overlay.hide() }
         ))
@@ -182,8 +192,7 @@ private struct MenuBarMenu: View {
 }
 
 /// The menu-bar icon (`MenuBarIcon`): an hourglass while a model is still loading (most visible on
-/// the very first launch), a speaker while a dictated turn is armed to be spoken (the will-speak
-/// indicator), a slashed speaker while spoken replies are muted, a warning triangle for anything in
+/// the very first launch), a speaker while the reply to a dictation can be spoken (`speakArmed`), a slashed speaker while spoken replies are muted, a warning triangle for anything in
 /// `AttentionItem`, and the waveform otherwise. With Settings closed it is the only such signal.
 private struct MenuBarStatusIcon: View {
     @ObservedObject var dictation: DictationManager
@@ -191,13 +200,15 @@ private struct MenuBarStatusIcon: View {
     @ObservedObject var accessibility: AccessibilityManager
 
     var body: some View {
+        let voice = server.selectedVoice.id   // read once, as in the menu
         // The voice model counts too: until it is ready no reply is spoken (owner, 3 Nov 2026: no
-        // stand-in voice), as Kokoro's load once held the server in .starting.
-        let loading = (!dictation.sttModelReady && !dictation.sttFailed) || server.status == .starting
-            || server.voiceState().isWorking
+        // stand-in voice), as Kokoro's load once held the server in .starting. The menu says what
+        // loads from the same list, so an hourglass always has its line.
+        let loading = !SetupModels.current(dictation: dictation, server: server, voice: voice).working.isEmpty
         let icon = MenuBarIcon.current(
-            attention: AttentionItem.current(dictation: dictation, server: server, accessibility: accessibility),
+            attention: AttentionItem.current(dictation: dictation, server: server,
+                                             accessibility: accessibility, voice: voice),
             loading: loading, repliesMuted: dictation.repliesMuted, willSpeak: dictation.speakArmed)
-        Image(systemName: icon.symbol)
+        icon.image
     }
 }

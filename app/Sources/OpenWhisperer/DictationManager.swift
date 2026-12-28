@@ -38,6 +38,13 @@ class DictationManager: ObservableObject {
             }
         }
     }
+    /// The user picked `mode`, in Settings or in first-run setup. The lists read `interactionMode`
+    /// itself: with a copy of its own, each went on showing the old mode after a pick in the other.
+    func choose(_ mode: InteractionMode) {
+        guard mode != interactionMode else { return }
+        mode.save()
+        interactionMode = mode
+    }
     /// Whether TTS is currently playing (tracked via lock file)
     @Published var ttsPlaying = false
     /// Whether hands-free is calibrating ambient noise
@@ -47,7 +54,7 @@ class DictationManager: ObservableObject {
     /// in the other modes. Shown by Settings → Dictation, the overlay and the menubar icon.
     @Published private(set) var handsFreeBlock: HandsFreeBlock?
     /// Non-nil while the speech model is downloading/loading, or holding a failure
-    /// message (status string for the UI — menu bar and standby overlay both read it).
+    /// message: the words of the menu's first line, of the overlay and of Settings.
     @Published var sttStatus: String?
     /// True once the STT model is loaded and ready to transcribe.
     @Published var sttModelReady = false
@@ -63,6 +70,16 @@ class DictationManager: ObservableObject {
     /// a different speech model.
     @Published private(set) var translateToEnglish =
         FileManager.default.fileExists(atPath: Paths.sttTranslate.path)
+    /// The translation model's files, fetched while the normal model goes on working. Meanwhile
+    /// `sttStatus` is about them, and the other flags about the normal model.
+    @Published private(set) var translationDownload: TranslationDownload = .none
+    /// That download. The next one waits for it to end.
+    private var translationFetch: Task<Void, Never>?
+    /// The model dictation works with, or the one being loaded for it. The normal one also while
+    /// "Translate to English" is on and its model is not on this Mac yet.
+    var speechModel: STTModelChoice {
+        translationDownload == .none ? SpeechTranscriber.activeChoice : .fast
+    }
     /// "Mute Spoken Replies" — mirrors the `tts_muted` flag file, for the same reason as
     /// `translateToEnglish`: the menubar toggle and the status icon must agree. Set it through
     /// `setRepliesMuted(_:)`, the flag's only writer.
@@ -70,11 +87,14 @@ class DictationManager: ObservableObject {
         FileManager.default.fileExists(atPath: Paths.ttsMuted.path)
     /// Last whole percent shown for the first-run model download (dedups UI updates).
     private var lastReportedDownloadPct = -1
-    /// True while the next/current turn's reply is expected to be spoken — i.e. a fresh,
-    /// unclaimed dictation is in `voice_turns`. Drives the will-speak indicator in the
-    /// menu bar icon and the status pill. Pre-submit only: once the hook claims the signal
-    /// nothing tracks the turn, so the icon goes dark when the reply is still coming.
-    @Published var speakArmed = false
+    /// True while the reply to a dictation can be spoken: a fresh, unclaimed one is in
+    /// `voice_turns`, the voice server runs, and the replies are not set to "Only when I'm needed"
+    /// (`VoiceTurns.replyCanBeSpoken`). Drives the speaker in the menu bar and the state line in
+    /// Settings. Pre-submit only: once the hook claims the signal nothing tracks the turn, so the
+    /// icon goes dark when the reply is still coming.
+    @Published private(set) var speakArmed = false
+    /// Whether the voice server runs. Set by `AppDelegate`; false in `--serve-tts` and in pictures.
+    var voiceServerRuns: () -> Bool = { false }
     private var speakArmedTimer: Timer?
     private static let voiceTurns = VoiceTurns(folder: Paths.voiceTurns)
     /// The dictations that landed in a plausible CLI host (terminal/IDE) — an app where a
@@ -154,6 +174,8 @@ class DictationManager: ObservableObject {
     private var sttLoadGeneration = 0
     /// Whether the current dictation waited longer than `TranscriptionBudget.longWait` for the model.
     private var modelWasSlow = false
+    /// Translation is on, and the current dictation is typed as spoken: its model is not here yet.
+    private var typedAsSpoken = false
     /// The in-flight transcription. Cancelled on mode switch / timeout; a cancelled
     /// task's result is dropped via the `Task.isCancelled` guard so it can never type
     /// into the wrong app (the T1.2/T1.4 invariant). Note: cancelling does NOT interrupt
@@ -164,7 +186,10 @@ class DictationManager: ObservableObject {
     /// What hands-free waits for while it is the mode but cannot listen yet: a dictation made
     /// before the switch, or a microphone that is allowed and connected.
     private enum HandsFreeWait { case dictation, microphone }
-    private var handsFreeWait: HandsFreeWait? { didSet { publishDictating() } }
+    @Published private var handsFreeWait: HandsFreeWait? { didSet { publishDictating() } }
+    /// Hands-free is the mode and has no microphone to listen with. Over by itself when one is
+    /// connected or allowed (`startHandsFree(waitingFor:)`).
+    var handsFreeNeedsMicrophone: Bool { handsFreeWait == .microphone }
     /// The microphone was replaced: the noise level is still the old one's.
     private var handsFreeNeedsCalibration = false
     /// Mirrors `TTSPlaybackState.shared.isPlaying` for barge-in / mic muting. Was a 0.5 s
@@ -356,21 +381,22 @@ class DictationManager: ObservableObject {
         speakArmedTimer?.invalidate()
     }
 
-    /// Kick off the one-time Whisper model download + load. Call at launch so the
-    /// first dictation isn't blocked on a multi-minute download. Idempotent.
+    /// Kick off the one-time Whisper model download + load of `speechModel`, so the first
+    /// dictation isn't blocked on a multi-minute download. At launch and after a change of
+    /// "Translate to English" by way of `reloadSTTForChoiceChange`. Idempotent.
     func prepareSTT() {
         // Ready *and* already on the right checkpoint — nothing to do. The second clause
         // matters after a swap: `sttModelReady` can still be true for the previous model.
-        guard !sttModelReady || flagsChoice != SpeechTranscriber.activeChoice else { return }
+        let want = speechModel
+        guard !sttModelReady || flagsChoice != want else { return }
         // Set expectations: a first load downloads the checkpoint and then compiles it for
         // the Neural Engine. Without this, a slow load looks "stuck". The size is read from
         // the active checkpoint — the two differ (turbo ~1.5 GB, translating ~948 MB) and a
         // hardcoded figure would be wrong for one of them.
-        let size = SpeechTranscriber.activeChoice.approximateDownloadDescription
-        sttStatus = SpeechTranscriber.isModelCached
+        let size = want.approximateDownloadDescription
+        sttStatus = SpeechTranscriber.isModelCached(want)
             ? "Preparing the speech model… the first launch takes longer. Dictation will be ready when it finishes."
             : "Downloading the speech model… one-time, \(size). This can take a few minutes."
-        let want = SpeechTranscriber.activeChoice
         // Claim the target before the load starts, so a failure or a mid-load reversal is
         // distinguishable from "nothing changed".
         flagsChoice = want
@@ -399,22 +425,120 @@ class DictationManager: ObservableObject {
                 _ = try await self.whisper.prepare(want, supersedable: true)
                 await MainActor.run {
                     guard generation == self.sttLoadGeneration else { return }  // superseded
-                    self.sttModelReady = true
-                    self.sttWarm = true
-                    self.flagsChoice = want
-                    self.sttFailed = false
-                    self.sttStatus = nil
+                    self.modelIsReady(want)
                 }
             } catch {
                 let message = Self.sttFailureMessage(for: error)
                 await MainActor.run {
                     guard generation == self.sttLoadGeneration else { return }  // superseded
+                    guard !self.loadsTranslationModelInstead() else { return }
                     self.sttFailed = true
                     self.sttStatus = self.failureStatus(message)
                     self.error = error.localizedDescription
                 }
             }
         }
+    }
+
+    /// `model` is loaded. The files of the translation model, which waited for it, come next.
+    private func modelIsReady(_ model: STTModelChoice) {
+        sttModelReady = true
+        sttWarm = true
+        flagsChoice = model
+        sttFailed = false
+        sttStatus = nil
+        if translationDownload == .running { fetchTranslationModel() }
+    }
+
+    /// The normal model was to work during the other one's download, and did not load. Then the
+    /// other one is loaded at once, download included, as if there were no normal model.
+    private func loadsTranslationModelInstead() -> Bool {
+        guard translationDownload == .running else { return false }
+        translationDownload = .none
+        lastReportedDownloadPct = -1
+        prepareSTT()
+        return true
+    }
+
+    /// Fetch the translation model's files while the normal model goes on working, and only then
+    /// load it in the normal one's place. Through 2.2.1 the normal model was dropped first, and
+    /// switching translation off during the download gave dictation back only when all of it, the
+    /// preparation included, was over.
+    private func fetchTranslationModel() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        translationDownload = .running
+        sttStatus = TranslationModelText.downloading(percent: nil)
+        lastReportedDownloadPct = -1
+        let earlier = translationFetch
+        earlier?.cancel()
+        translationFetch = Task { @MainActor [weak self] in
+            // Two downloads at once would write into the same unfinished file.
+            await earlier?.value
+            do {
+                try Task.checkCancellation()
+                try await SpeechTranscriber.download(.translating) { fraction in
+                    let percent = min(100, Int(fraction * 100))
+                    Task { @MainActor in
+                        guard let self, self.translationDownload == .running,
+                              percent != self.lastReportedDownloadPct else { return }
+                        self.lastReportedDownloadPct = percent
+                        self.sttStatus = TranslationModelText.downloading(percent: percent)
+                    }
+                }
+            } catch {
+                guard !Task.isCancelled, let self else { return }   // switched off meanwhile
+                DebugLog.log("Translation model not downloaded: \(error)")
+                self.translationDownload = .failed
+                let message = TranslationModelText.notDownloaded(error)
+                self.sttStatus = message
+                self.showProblem(message)
+                return
+            }
+            // A dictation under way ends with the model it began with, and only one is in memory.
+            while let dictation = self?.activeTranscribeTask, !dictation.isCancelled { await dictation.value }
+            guard !Task.isCancelled, let self else { return }
+            // In one step on the main thread, so that no dictation asks for the normal model after it.
+            self.translationDownload = .none
+            self.sttModelReady = false
+            self.prepareSTT()
+            self.sttStatus = self.loadStatus(TranslationModelText.preparing)
+        }
+    }
+
+    /// Decide whether the translation model's files come first (`TranslationDownload`), and begin or
+    /// stop fetching them. Before any flag is reset: they say whether the normal model works.
+    private func planTranslationDownload() {
+        let normalFailed = sttFailed && flagsChoice == .fast
+        let first = TranslationDownload.comesFirst(
+            for: SpeechTranscriber.activeChoice,
+            isOnDisk: SpeechTranscriber.isModelCached(.translating),
+            normalModelWorks: !normalFailed && (flagsChoice == .fast || SpeechTranscriber.isModelCached(.fast)))
+        if translationDownload == .failed, error == sttStatus { error = nil }   // about to be tried again, or not wanted
+        guard first else {
+            translationFetch?.cancel()
+            guard translationDownload != .none else { return }
+            translationDownload = .none
+            if sttModelReady { sttStatus = nil }
+            return
+        }
+        if sttModelReady, flagsChoice == .fast {
+            fetchTranslationModel()
+        } else {
+            translationDownload = .running   // fetched once the normal model is ready
+        }
+    }
+
+    /// Settings → Advanced, after a download that broke off.
+    func retryTranslationDownload() {
+        guard translationDownload == .failed else { return }
+        reloadSTTForChoiceChange()
+    }
+
+    /// For the pictures of `--render-windows`: show "Translate to English" as switched on, and its
+    /// model's download. Nothing is stored, fetched or loaded.
+    func stage(translating: Bool, download: TranslationDownload = .none) {
+        translateToEnglish = translating
+        translationDownload = download
     }
 
     /// Turn "Translate to English" on or off: persists the flag, then swaps the speech model.
@@ -450,13 +574,14 @@ class DictationManager: ObservableObject {
         StateSignal.post()
     }
 
-    /// Call after `stt_translate` changes. "Translate to English" selects a different
-    /// checkpoint (turbo cannot translate — see `STTModelChoice`), so the model is swapped
-    /// and the published status re-driven. Doing it here, on the toggle, is what keeps the
-    /// cold load out of a dictation and away from the watchdog. No-op when the choice is
-    /// unchanged.
+    /// Call at launch and after `stt_translate` changes. "Translate to English" selects a
+    /// different checkpoint (turbo cannot translate — see `STTModelChoice`), so its files are
+    /// fetched, the model is swapped and the published status re-driven. Doing it here, on the
+    /// toggle, is what keeps the cold load out of a dictation and away from the watchdog. No-op
+    /// when the choice is unchanged, and while the normal model works during that download.
     func reloadSTTForChoiceChange() {
-        let want = SpeechTranscriber.activeChoice
+        planTranslationDownload()
+        let want = speechModel
         // Three reasons to act, not one:
         //   - the checkpoint changed (the ordinary case);
         //   - nothing is resident (a swap is still in flight, and the user just reversed it);
@@ -506,7 +631,7 @@ class DictationManager: ObservableObject {
             // Only claim warmth if nothing has changed under us. A transcription still in
             // flight when the user flips Translate would otherwise stamp "warm" for a model
             // the actor has already released.
-            if used == SpeechTranscriber.activeChoice, self.sttModelReady {
+            if used == self.speechModel, self.sttModelReady {
                 self.sttWarm = true
                 self.flagsChoice = used
             }
@@ -531,7 +656,7 @@ class DictationManager: ObservableObject {
 
     /// The loading status, with a word about a finished recording that waits for the model.
     private func loadStatus(_ status: String) -> String {
-        let kept = "Your dictation is kept. "
+        let kept = SetupModels.dictationKept
         let waits = recorder.state == .uploading && !sttModelReady && !status.hasPrefix(kept)
         return waits ? kept + status : status
     }
@@ -554,8 +679,11 @@ class DictationManager: ObservableObject {
     private func startTranscription(_ samples: [Float], timedOut: @escaping () -> Void,
                                     finished: @escaping (Result<Transcript, Error>) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
+        // Not while the translation model's files come: the normal model, which works meanwhile,
+        // can't translate, and asking for the other one would drop it.
+        let translate = speechModel.canTranslate
         let language = readLanguage()
-        let translate = readTranslate()
+        typedAsSpoken = translateToEnglish && !translate
         uploadWatchdog?.cancel()
         uploadWatchdog = nil
         modelWasSlow = false
@@ -610,7 +738,7 @@ class DictationManager: ObservableObject {
     /// Kick the model load as recording starts, so a cold first dictation overlaps
     /// the load with the user speaking instead of paying it all afterwards.
     private func prewarmSTTIfNeeded() {
-        let want = SpeechTranscriber.activeChoice
+        let want = speechModel
         guard !sttWarm || flagsChoice != want else { return }
         // A download already says how far it is; one that failed starts again here.
         if sttStatus == nil || sttFailed {
@@ -630,18 +758,15 @@ class DictationManager: ObservableObject {
                 _ = try await self.whisper.prepare(want, supersedable: true)
                 await MainActor.run {
                     guard generation == self.sttLoadGeneration else { return }  // superseded
-                    self.sttWarm = true
-                    self.flagsChoice = want
-                    // Mirror prepareSTT's success state. Without this, a launch-time
-                    // load failure that later succeeds here left the menubar on the
-                    // hourglass and Advanced on "Loading…" while dictation worked.
-                    self.sttModelReady = true
-                    self.sttFailed = false
-                    self.sttStatus = nil
+                    // As in prepareSTT. With less than that, a launch-time load failure that
+                    // later succeeds here left the menubar on the hourglass and Advanced on
+                    // "Loading…" while dictation worked.
+                    self.modelIsReady(want)
                 }
             } catch {
                 await MainActor.run {
                     guard generation == self.sttLoadGeneration else { return }  // superseded
+                    guard !self.loadsTranslationModelInstead() else { return }
                     self.sttFailed = true
                     self.sttStatus = self.failureStatus(Self.sttFailureMessage(for: error))
                 }
@@ -657,6 +782,18 @@ class DictationManager: ObservableObject {
             return "Couldn't reach the speech model — a firewall may be blocking Hugging Face."
         }
         return "Speech model failed to load."
+    }
+
+    // MARK: - Permissions
+
+    /// Read again what is missing: it may have been allowed in System Settings meanwhile. Asks the
+    /// user nothing. A permission that is there is not read: each look asks macOS, about 2 ms, and
+    /// this is called every 2 seconds (`AccessibilityManager`). Speech Recognition is needed in
+    /// Hands-Free only.
+    func lookForMissingPermissions() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        if !recorder.micPermission { recorder.refreshPermission() }
+        if interactionMode == .handsFree, !keywordDetector.permissionGranted { keywordDetector.checkPermission() }
     }
 
     // MARK: - Capture Target App (call on main thread at hotkey PRESS, not release)
@@ -779,11 +916,11 @@ class DictationManager: ObservableObject {
 
     /// This hold started no recording, and none starts later in it: say so, unless the hold is over
     /// before `delay` (a tap, a shortcut). No sound: a shortcut would make it too.
-    private func tellNotRecording(after delay: TimeInterval) {
+    private func tellNotRecording(after delay: TimeInterval, _ message: String = DeliveryRefusal.lastNotFinished.message) {
         notRecording?.cancel()
         let tell = DispatchWorkItem { [weak self] in
             guard let self, self.interactionMode == .holdToTalk else { return }
-            self.refuse(.lastNotFinished)
+            self.showProblem(message)
         }
         notRecording = tell
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: tell)
@@ -1135,6 +1272,7 @@ class DictationManager: ObservableObject {
                     guard let self else { return }
                     self.isTyping = false
                     if let held, !self.showsDeliveryRefusal { self.refuse(held) }
+                    self.tellTypedAsSpoken(text)
                     self.resumeHandsFreeListening()
                 }
                 return
@@ -1296,6 +1434,7 @@ class DictationManager: ObservableObject {
                 guard let self else { return }
                 self.isTyping = false
                 if let held, !self.showsDeliveryRefusal { self.refuse(held) }
+                self.tellTypedAsSpoken(finalText)
             }
         case .failure(let err):
             transcriptionFailed(err)
@@ -1331,14 +1470,17 @@ class DictationManager: ObservableObject {
     }
 
     /// Recompute `speakArmed` from the on-disk signals and keep a 1 s poll running
-    /// while it's on (the hooks consume the files out-of-process, so the app has to
-    /// watch for the transition). Cheap: one small read per waiting dictation, only while armed.
+    /// while a dictation waits (the hooks consume the files out-of-process, so the app has to
+    /// watch for the transition). Cheap: two small reads a second, and only then.
     private func refreshSpeakArmed() {
         dispatchPrecondition(condition: .onQueue(.main))
-        let armed = Self.voiceTurns.isWaiting(anyOf: cliDictations, within: Self.speakArmedTTL)
-        if !armed { cliDictations.removeAll() }
+        let waiting = Self.voiceTurns.isWaiting(anyOf: cliDictations, within: Self.speakArmedTTL)
+        if !waiting { cliDictations.removeAll() }
+        let armed = waiting && VoiceTurns.replyCanBeSpoken(
+            serverRuns: voiceServerRuns(),
+            responseMode: try? String(contentsOf: Paths.ttsResponseMode, encoding: .utf8))
         if speakArmed != armed { speakArmed = armed }
-        if armed, speakArmedTimer == nil {
+        if waiting, speakArmedTimer == nil {
             let timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
                 self?.refreshSpeakArmed()
             }
@@ -1346,7 +1488,7 @@ class DictationManager: ObservableObject {
             // this wakeup with others rather than pinning it to the second.
             timer.tolerance = 0.2
             speakArmedTimer = timer
-        } else if !armed {
+        } else if !waiting {
             speakArmedTimer?.invalidate()
             speakArmedTimer = nil
         }
@@ -1606,6 +1748,12 @@ class DictationManager: ObservableObject {
         showProblem(refusal.status(kept: kept))
     }
 
+    /// The user asked for English and got what was said, which is typed by now, and perhaps sent.
+    private func tellTypedAsSpoken(_ text: String) {
+        guard typedAsSpoken, translateToEnglish, !text.isEmpty, !showsDeliveryRefusal else { return }
+        showProblem(TranslationModelText.typedAsSpoken)
+    }
+
     private func showProblem(_ message: String) {
         dispatchPrecondition(condition: .onQueue(.main))
         error = message
@@ -1640,7 +1788,13 @@ class DictationManager: ObservableObject {
         if let problem {
             // In hands-free, what happened to the last dictation is read first.
             let showsOther = deliveryRefusal != nil && deliveryRefusal != before
-            if interactionMode != .handsFree || !showsOther { showProblem(problem) }
+            if problem == MicrophoneInput.notAllowed, interactionMode == .holdToTalk {
+                // Each shortcut with the trigger key would say it too, to somebody who may only
+                // want replies read aloud.
+                tellNotRecording(after: HoldTiming.dictationFrom, problem)
+            } else if interactionMode != .handsFree || !showsOther {
+                showProblem(problem)
+            }
         } else if let before {
             if error == before { error = nil }
             if deliveryRefusal == before { clearDeliveryRefusal() }
@@ -1914,6 +2068,8 @@ class DictationManager: ObservableObject {
         // and, decisively, `stt_language` defaults to `en`, which is the exact pairing that
         // produced mangled output. Overriding makes that state unreachable.
         // Costs ~0.2 s versus a pinned language, with identical text (measured 2026-09-29).
+        // Also while the translation model is still on its way: what is typed as spoken then is in
+        // the same languages.
         if readTranslate() { return nil }
         let path = Paths.sttLanguage.path
         guard let content = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }

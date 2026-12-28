@@ -40,6 +40,9 @@ func updateCheckFailures() -> [String] {
     // available — offer only a strictly newer release.
     let latest = UpdateCheck.parseLatest(ok)
     if UpdateCheck.available(current: "2.0.7", latest: latest) == nil { failures.append("available: 2.0.7 vs 2.0.8 should offer") }
+    if UpdateCheck.available(current: "2.0.7", latest: latest)?.menuTitle != "Update Available: 2.0.8…" {
+        failures.append("the menu must offer \"Update Available: 2.0.8…\"")
+    }
     if UpdateCheck.available(current: "2.0.8", latest: latest) != nil { failures.append("available: same version must not offer") }
     if UpdateCheck.available(current: "2.1.0", latest: latest) != nil { failures.append("available: newer local build must not offer a downgrade") }
     if UpdateCheck.available(current: "garbage", latest: latest) != nil { failures.append("available: unparseable current must stay quiet") }

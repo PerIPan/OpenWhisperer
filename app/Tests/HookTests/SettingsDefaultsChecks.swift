@@ -25,6 +25,19 @@ func defaultModeFailures() -> [String] {
     }
 
     var pickers = 0
+    // One value for all of them: a list with a copy of its own goes on showing the old mode after a
+    // pick in another window. The file is read at launch, and by the server, off the main thread.
+    let readers = ["InteractionMode.swift", "AppDelegate.swift", "TTSHTTPServer.swift"]
+    for (name, text) in code where !readers.contains(name) {
+        if text.contains("InteractionMode.load()") || text.range(of: #"@State[^\n]*InteractionMode"#, options: .regularExpression) != nil {
+            failures.append("\(name) must read the mode from dictationManager.interactionMode, not keep a copy")
+        }
+    }
+    let written = code.values.reduce(0) { $0 + captures(#"(dictationManager\.choose\(\$0\))"#, in: $1).count }
+    if written != 2 || code["DictationManager.swift"].flatMap({ functionBody(named: "choose", in: $0) })?
+        .range(of: #"mode\.save\(\)\s*interactionMode = mode"#, options: .regularExpression) == nil {
+        failures.append("both Mode pickers must set the mode with DictationManager.choose(), which stores it and switches to it")
+    }
     for (name, text) in code {
         pickers += captures(#"\boptions:\s*(InteractionMode\.allCases)\.map\b"#, in: text).count
         for value in captures(#":\s*InteractionMode\s*=\s*\.(\w+)"#, in: text) where value != ["holdToTalk"] {
@@ -104,7 +117,7 @@ private func appSourceCode() -> [String: String] {
 }
 
 /// The capture groups of every match of `pattern`.
-private func captures(_ pattern: String, in text: String) -> [[String]] {
+func captures(_ pattern: String, in text: String) -> [[String]] {
     let regex = try! NSRegularExpression(pattern: pattern)
     return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
         (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }

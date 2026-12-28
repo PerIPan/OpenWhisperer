@@ -10,9 +10,11 @@ import WhisperKit
 actor SpeechTranscriber {
     enum TranscriberError: LocalizedError {
         case loadFailed(String)
+        case filesMissing
         var errorDescription: String? {
             switch self {
             case .loadFailed(let why): return "Speech model failed to load: \(why)"
+            case .filesMissing: return "Not all files of the speech model were downloaded."
             }
         }
     }
@@ -192,6 +194,20 @@ actor SpeechTranscriber {
         }
     }
 
+    /// Fetch a checkpoint's files and nothing more: the resident model stays and goes on working.
+    /// Cancelled, it stops within a moment. What has arrived stays on disk, and the next fetch goes
+    /// on from there. One at a time: two would write into the same unfinished file. It returns only
+    /// with the model on disk: offline, the downloader is content with a part of it.
+    static func download(_ choice: STTModelChoice,
+                         progress: @escaping @Sendable (Double) -> Void) async throws {
+        _ = try await WhisperKit.download(
+            variant: choice.modelName,
+            downloadBase: hubBase,
+            progressCallback: { progress($0.fractionCompleted) }
+        )
+        guard isModelCached(choice) else { throw TranscriberError.filesMissing }
+    }
+
     /// Whether this Mac must run the checkpoint's audio encoder on the GPU
     /// (`STTModelChoice.encoderNeedsGPU` says why).
     private static func encoderNeedsGPU(_ choice: STTModelChoice) -> Bool {
@@ -237,11 +253,7 @@ actor SpeechTranscriber {
             // the tokenizer still comes from the normal load, so on failure we just
             // fall through and let the load-time download surface its own error.
             do {
-                _ = try await WhisperKit.download(
-                    variant: modelName,
-                    downloadBase: hubBase,
-                    progressCallback: { progress($0.fractionCompleted) }
-                )
+                try await download(choice, progress: progress)
             } catch {
                 NSLog("SpeechTranscriber: pre-download failed (\(error)); falling back to load-time download")
             }

@@ -52,7 +52,6 @@ struct FirstRunPermissionsPane: View {
 struct FirstRunDictatePane: View {
     @EnvironmentObject var dictationManager: DictationManager
 
-    @State private var selectedMode: InteractionMode = .holdToTalk
     @State private var selectedPTTKey = PTTKey.ctrl
     @State private var selectedLanguage = "en"
 
@@ -60,22 +59,19 @@ struct FirstRunDictatePane: View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 OWPickerRow(label: "Mode", labelWidth: 78) {
-                    OWMenuPicker(selection: $selectedMode,
+                    OWMenuPicker(selection: Binding(get: { dictationManager.interactionMode },
+                                                    set: { dictationManager.choose($0) }),
                                  options: InteractionMode.allCases.map { (id: $0, label: $0.label) })
                         .frame(maxWidth: .infinity)
                 }
-                .onChange(of: selectedMode) { _, newValue in
-                    newValue.save()
-                    dictationManager.interactionMode = newValue
-                }
 
-                Text(selectedMode.description)
+                Text(dictationManager.interactionMode.description)
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                if selectedMode != .handsFree {
+                if dictationManager.interactionMode != .handsFree {
                     OWPickerRow(label: "Trigger key", labelWidth: 78) {
                         OWMenuPicker(selection: Binding(get: { selectedPTTKey },
                                                         set: { selectedPTTKey = $0; TriggerKey.choose($0) }),
@@ -111,7 +107,6 @@ struct FirstRunDictatePane: View {
     }
 
     private func load() {
-        selectedMode = InteractionMode.load()
         selectedPTTKey = TriggerKey.stored
         // Membership-checked like `DictationTab.load()`: an unrecognized code from a stale
         // `stt_language` would otherwise show as a raw string in the picker's label instead

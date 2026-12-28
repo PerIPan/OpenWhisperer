@@ -36,6 +36,15 @@ public struct VoiceTurns {
         }
     }
 
+    /// Whether the reply to a dictation can be spoken, for the speaker in the menu bar. Not with the
+    /// voice server off, and not in "Only when I'm needed" (`tts_response_mode` = `needed`), where the
+    /// model says something at the end of the turn or nothing at all. Never more than "can": a
+    /// project's own OW_TTS_RESPONSE, a prompt edited before Return, and whether the agent is
+    /// connected are not known here.
+    public static func replyCanBeSpoken(serverRuns: Bool, responseMode: String?) -> Bool {
+        serverRuns && responseMode?.trimmingCharacters(in: .whitespacesAndNewlines) != "needed"
+    }
+
     /// Delete what is older than `lifetime`, and any file here that is not a dictation's.
     public func sweep(now: Date = Date()) {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []

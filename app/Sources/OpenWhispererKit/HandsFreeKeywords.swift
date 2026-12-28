@@ -206,8 +206,8 @@ public enum HandsFreeBlock: Equatable, Sendable {
     /// The menubar item; it opens Settings → Dictation, where the explanation and Check Again are.
     public var menuTitle: String {
         switch self {
-        case .onDeviceModelMissing: return "Hands-Free Off — Speech Model Missing…"
-        case .onDeviceRecognitionFailing: return "Hands-Free Off — On-Device Speech Failed…"
+        case .onDeviceModelMissing: return "Hands-Free Off: Speech Model Missing…"
+        case .onDeviceRecognitionFailing: return "Hands-Free Off: On-Device Speech Failed…"
         }
     }
 

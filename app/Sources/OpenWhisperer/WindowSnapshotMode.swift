@@ -152,7 +152,13 @@ enum WindowSnapshotMode {
 /// `--render-screenshots`.
 @MainActor
 final class StagedApp {
-    enum Condition { case ready, starting, problems }
+    enum Condition {
+        case ready, starting, problems
+        /// "Translate to English" is on, and its model gets ready, or failed to load. The rest is ready.
+        case translationStarting, translationFailed
+        /// Its files are on their way, or did not come, and the normal model works. All is ready.
+        case translationDownloading, translationNotDownloaded
+    }
 
     struct Scene {
         let name: String
@@ -171,11 +177,14 @@ final class StagedApp {
     }
 
     func stage(_ condition: Condition) {
-        let ready = condition == .ready
-        accessibility.isGranted = ready
-        dictation.recorder.micPermission = ready
-        dictation.sttModelReady = ready
-        dictation.sttFailed = condition == .problems
+        let translating = [.translationStarting, .translationFailed, .translationDownloading, .translationNotDownloaded].contains(condition)
+        accessibility.isGranted = condition == .ready || translating
+        dictation.recorder.micPermission = condition == .ready || translating
+        let download: TranslationDownload = condition == .translationDownloading ? .running
+            : condition == .translationNotDownloaded ? .failed : .none
+        dictation.stage(translating: translating, download: download)
+        dictation.sttModelReady = condition == .ready || download != .none
+        dictation.sttFailed = condition == .problems || condition == .translationFailed
         dictation.error = condition == .problems ? "The microphone could not be opened." : nil
         switch condition {
         case .ready:
@@ -184,6 +193,19 @@ final class StagedApp {
         case .starting:
             dictation.sttStatus = "Downloading the speech model… 42% of about 1.5 GB (one-time)."
             server.stage(.running, voice: .downloading(received: 120_000_000, total: PocketReadiness.totalBytes(PocketTTS.english)))
+        case .translationStarting:
+            dictation.sttStatus = TranslationModelText.preparing
+            server.stage(.running, voice: .ready)
+        case .translationDownloading:
+            dictation.sttStatus = TranslationModelText.downloading(percent: 42)
+            server.stage(.running, voice: .ready)
+        case .translationNotDownloaded:
+            dictation.sttStatus = TranslationModelText.notDownloaded(URLError(
+                .notConnectedToInternet, userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."]))
+            server.stage(.running, voice: .ready)
+        case .translationFailed:
+            dictation.sttStatus = "Speech model failed to load: the network connection was lost."
+            server.stage(.running, voice: .ready)
         case .problems:
             dictation.sttStatus = "Speech model failed to load: the network connection was lost."
             server.stage(.error, failure: VoiceServerStatus.startFailure(port: TTSPort.defaultPort, inUse: true, reason: ""),
@@ -207,6 +229,22 @@ final class StagedApp {
                 self.settings(tab, scrolls: false)
             })
         }
+        for tab in [SettingsTab.dictation, .advanced] {
+            scenes.append(Scene(name: "settings-\(tab.rawValue)-translation-loading", condition: .translationStarting, whole: true) {
+                self.settings(tab, scrolls: false)
+            })
+        }
+        for tab in [SettingsTab.general, .dictation, .advanced] {
+            scenes.append(Scene(name: "settings-\(tab.rawValue)-translation-downloading", condition: .translationDownloading, whole: true) {
+                self.settings(tab, scrolls: false)
+            })
+        }
+        scenes.append(Scene(name: "settings-advanced-translation-not-downloaded", condition: .translationNotDownloaded, whole: true) {
+            self.settings(.advanced, scrolls: false)
+        })
+        scenes.append(Scene(name: "settings-general-translation-failed", condition: .translationFailed, whole: true) {
+            self.settings(.general, scrolls: false)
+        })
         for pane in FirstRunPane.allCases {
             // The models come in while setup is open: under the last pane they are there.
             let condition: Condition = pane.isLast ? .ready : .starting

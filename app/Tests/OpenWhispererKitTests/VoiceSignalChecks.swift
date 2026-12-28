@@ -20,6 +20,12 @@ func voiceTurnsFailures() -> [String] {
         expect(turns.isWaiting(anyOf: [first], within: 90, now: now.addingTimeInterval(90)), "waitingWhileFresh")
         expect(!turns.isWaiting(anyOf: [first], within: 90, now: now.addingTimeInterval(91)), "notWaitingWhenOld")
         expect(!turns.isWaiting(anyOf: [], within: 90, now: now), "notWaitingForOthers")
+        // The speaker in the menu bar. The modes are those of the hook's reply_is_spoken().
+        for mode in [nil, "", "voice", "always", "text"] {
+            expect(VoiceTurns.replyCanBeSpoken(serverRuns: true, responseMode: mode), "canBeSpoken(\(mode ?? "nil"))")
+            expect(!VoiceTurns.replyCanBeSpoken(serverRuns: false, responseMode: mode), "notSpokenWithoutTheServer(\(mode ?? "nil"))")
+        }
+        expect(!VoiceTurns.replyCanBeSpoken(serverRuns: true, responseMode: "needed\n"), "notPromisedWhenTheModelDecides")
 
         turns.remove("and add a test")
         expect(names() == [first], "removeForgetsOnlyThatOne")

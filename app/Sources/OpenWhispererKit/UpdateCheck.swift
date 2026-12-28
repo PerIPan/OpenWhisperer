@@ -43,6 +43,9 @@ public struct ReleaseInfo: Equatable, Sendable {
     /// The release page. Built from the validated version — never taken from the response's
     /// `html_url` — so whatever the API returns, the app can only ever open this repo's page.
     public let pageURL: URL
+
+    /// The menubar item; it opens `pageURL`.
+    public var menuTitle: String { "Update Available: \(version)…" }
 }
 
 /// Pure decisions behind the once-a-day "is there a newer OpenWhisperer?" check.

@@ -303,9 +303,27 @@ While that one-time download and preparation runs, a four-step setup window open
 
 Opening the app again while it runs (Finder, Spotlight, Launchpad) opens **Settings**: the way in when macOS has hidden the menubar icon (see [Troubleshooting](#troubleshooting)).
 
-The menubar icon is a small dropdown — **Settings…**, a **Show Overlay** toggle, **Record Voice & Text** (not built yet), **Recent Dictations** (the last 10; a click copies one; never saved to disk), a **Translate to English** toggle, a **Mute Spoken Replies** toggle, **Setup…**, and **Quit** — plus an **Update Available** item whenever a newer release is out. The icon itself doubles as a status light: an hourglass while models load, a speaker when your next reply will be spoken, a slashed speaker while replies are muted, and a warning triangle if something needs you: a missing permission, a model that failed, a voice server that could not start, or Hands-Free that can't listen. The menu says which.
+A click on the icon in the menu bar opens a menu. From top to bottom:
+- What still loads, only while something does: "Downloading the speech model… 42% of about 1.5 GB", for example
+- **Update Available**, with the version, only when a newer release is out
+- What needs attention, only when something does. A click opens the Settings tab with the way out
+- **Settings…**
+- **Show Overlay**. With **Show only while active** on, it reads **Show Overlay While Active**
+- **Recent Dictations**: the last 10. A click copies one. Never saved to disk
+- **Record Voice & Text** (not built yet)
+- **Translate to English**
+- **Mute Spoken Replies**
+- **Setup…**: the four-step setup window again
+- **Quit Open Whisperer**, at once and without a question. A dictation that is not typed yet is lost
 
-Everything else lives in the **Settings** window (⌘,), across five tabs:
+The icon shows one state at a time. The first of these that is true:
+- **Warning triangle**: something needs attention: a model that failed, a voice server that could not start or stopped by itself, Hands-Free that can't listen, or a missing permission, which shows only once nothing loads. The menu says which
+- **Hourglass**: a model or the voice server still loads. The menu says which
+- **Slashed speaker**: spoken replies are muted. Hidden by a triangle or an hourglass
+- **Speaker**: the reply to the last dictation can be spoken. Shown only after a dictation into a terminal, an editor or the App Focus app, until the agent has the prompt, and for 90 seconds at most. Not shown while the voice server is stopped, nor with **Speak** set to **Only when I'm needed**
+- **Waveform**: none of these
+
+Everything else lives in the **Settings** window, across five tabs. **⌘,** opens it, only while the menu is open or one of the app's windows is in front. **⌘W** closes that window.
 
 **Dictation**
 - **Mode** — Hold-to-Talk (default), Press-to-Talk, or Hands-Free, with the trigger key (Ctrl, fn, Option, Cmd)
@@ -455,10 +473,12 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 **The menubar icon is gone, and dictation still works:**
 1. Open OpenWhisperer again from Finder, Spotlight or Launchpad: Settings opens. The app keeps running; nothing is lost
 2. macOS hides menubar icons it has no room for, without telling the app: beside a notch, or when the app in front has a long menu. Click the desktop, so that Finder is in front. If the icon comes back, that was the reason
-3. To keep it in view, hold **Command** and drag the icon to the right, next to the clock; quit menubar apps that are not needed, or remove their icons in **System Settings → Menu Bar**
+3. To keep it in view, hold **Command** and drag the icon to the right, next to the clock. Let go of it inside the menu bar: dropped outside, the icon is removed and the app quits. Quit menubar apps that are not needed, or remove their icons in **System Settings → Menu Bar**
 4. The cause is not settled for every case. If the icon stays away with room to spare, open the app again and send the lines starting with "Reopened:" from Console (search for OpenWhisperer)
 
 **The overlay is not where it was:** when the screen it was on is gone, it moves onto a screen that is left, and after the next start of the app it is at the bottom right corner. With **Show only while active** on, it is out of sight until a recording or a reply. To start over, quit the app and delete `overlay_position` in `~/Library/Application Support/OpenWhisperer`.
+
+**The trigger key does nothing in a password field, or in a terminal with Secure Keyboard Entry on:** macOS hides the keys from every other app there, so Open Whisperer does not hear the trigger key, and nothing tells you. Click into another field, or switch **Secure Keyboard Entry** off.
 
 **Push-to-talk not typing text:**
 1. Check Accessibility permission is granted in System Settings
