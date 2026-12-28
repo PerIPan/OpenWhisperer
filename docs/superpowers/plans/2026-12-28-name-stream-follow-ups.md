@@ -31,7 +31,7 @@ Lane 1, branch `speaker-name`:
   - the README says when hcGUI speaks although Claude Code is connected (both programs' hooks
     installed, a dictated prompt changed by hand); the comment in `SpectrumGate.swift`; the Kit's
     type list in AGENTS.md; what the owner has now seen on a display
-- [ ] A2 the name: Kit (`SpeakerName`, `OverlaySpeaker`, the request, the queue) and both layouts
+- [x] A2 the name: Kit (`SpeakerName`, `OverlaySpeaker`, the request, the queue) and both layouts
       drawn at 180 for the owner (design steps 1 and 2)
 - [ ] A3 the name wired: `play`, the player, the overlay, the log rule, README, AGENTS.md (step 3)
 
