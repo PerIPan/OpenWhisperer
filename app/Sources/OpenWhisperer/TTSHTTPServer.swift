@@ -272,8 +272,12 @@ final class TTSHTTPServer: @unchecked Sendable {
         }
     }
 
-    /// Asked once a second for hours, so it only reads: three values behind locks and four small files.
+    /// Asked once a second for hours, so it only reads: four values behind locks and four small files.
     /// It waits for neither the main thread nor the player.
+    ///
+    /// A dictation stores its target, then itself, and turns `recording` false last. They are read the
+    /// other way round, so a dictation is never missing beside the `recording` false that ended it, and
+    /// never comes with the target of the one before.
     private func state() -> StateReport {
         func isPresent(_ file: URL) -> Bool { FileManager.default.fileExists(atPath: file.path) }
         return StateReport(
@@ -284,6 +288,7 @@ final class TTSHTTPServer: @unchecked Sendable {
             autoSubmit: isPresent(Paths.autoSubmitFlag),
             handsFree: InteractionMode.load() == .handsFree,
             storedFocus: try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8),
+            dictation: DictationManager.lastDictation,
             target: DictationManager.lastTarget)
     }
 

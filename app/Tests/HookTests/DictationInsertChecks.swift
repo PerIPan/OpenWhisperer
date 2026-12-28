@@ -16,6 +16,8 @@ import Foundation
 /// 3. **Only to its target, or nowhere** (Hakan's rule, 8 Dec 2026). A refusal ends
 ///    `insertText`, and `postKey` is the only place that posts a key event, each one only
 ///    while the target is in front.
+/// 4. **What `GET /v1/state` says of it:** the target, then the note, then the dictation, in one
+///    step, and what became of the text before Enter (`newestDictationFailures`).
 func dictationInsertFailures() -> [String] {
     var failures: [String] = []
     let sources = Hook.repoRoot.appendingPathComponent("app/Sources")
@@ -99,6 +101,7 @@ func dictationInsertFailures() -> [String] {
         || publish.range(of: #"\basync|\bTask\b"#, options: .regularExpression) != nil {
         failures.append("Only publishTarget() may store the newest target, at once: the app of that pid, or the one in front when none was captured (0)")
     }
+    failures += newestDictationFailures(insert: insert, code: code, sources: sources)
     if insert.components(separatedBy: "autoSubmitFlag").count - 1 > 1 {
         failures.append("insertText() must read Auto-Submit once, for DictationDelivery.plan, not decide the Enter a second way")
     }
@@ -153,6 +156,61 @@ func dictationInsertFailures() -> [String] {
         }
     } else {
         failures.append("DictationManager.swift: func typeViaUnicodeEvents() not found")
+    }
+    return failures
+}
+
+/// `dictation` in `GET /v1/state`: its note first, then the entry, in one step; what became of the text
+/// as soon as that is known; and read by the server in the order in which a dictation can't look dropped.
+private func newestDictationFailures(insert: String, code: String, sources: URL) -> [String] {
+    var failures: [String] = []
+    func matches(_ pattern: String, in text: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+    func count(_ text: String, in code: String) -> Int { code.components(separatedBy: text).count - 1 }
+
+    let publish = functionBody(named: "publishDictation", in: code) ?? ""
+    if swiftFiles(in: sources).reduce(0, { $0 + count("newestDictation.withLock { $0 =", in: $1.code) }) != 1
+        || !publish.contains("newestDictation.withLock { $0 = dictation }")
+        || matches(#"\basync|\bTask\b"#, in: publish) {
+        failures.append("Only publishDictation() may store the newest dictation, at once")
+    }
+    // Right after the note, in the same step: a reader that sees a new `at` finds the note, and `enter` is
+    // this text's own. Not written: nil, or the target just stored would be taken for the dictation before it.
+    let noted = #"voiceTurns\.record\(text, now: writtenAt\)\s+"#
+        + #"noted = StateReport\.Dictation\(writtenAt: writtenAt, enter: delivery\.pressesEnter\)\s+Self\.publishDictation\(noted\)"#
+    if !matches(noted, in: insert) {
+        failures.append("insertText() must publish the dictation right after its note is written, with that note's time and `delivery.pressesEnter`")
+    }
+    if !matches(#"\} catch \{\s*Self\.publishDictation\(nil\)"#, in: insert) {
+        failures.append("insertText() must publish no dictation (nil) when its note could not be written")
+    }
+    // Before Enter, and only for a text with a note: a bare trigger word leaves the dictation before it alone.
+    if !matches(#"wrappedCompletion: \(Bool\) -> Void = \{ \[[^\]]*\] delivered in\s*if var noted \{\s*"#
+                + #"noted\.typed = delivered\s+Self\.publishDictation\(noted\)\s*\}"#, in: insert) {
+        failures.append("insertText()'s wrappedCompletion must begin by publishing what became of the text (typed = delivered), if a note was written")
+    }
+    if count("publishDictation(", in: insert) != 3 || count("publishDictation(", in: code) != 4 {
+        failures.append("publishDictation() must be called three times, all in insertText(): the note is written, it could not be, and the text is in or not")
+    }
+    // `typed` false says that the note is gone.
+    let typing = functionBody(named: "doInsertText", in: code) ?? ""
+    if let remove = typing.range(of: "voiceTurns.remove(text)"), let ends = typing.range(of: "completion(false)") {
+        if remove.lowerBound > ends.lowerBound { failures.append("doInsertText() must remove the note before it says that the text is not in") }
+    } else {
+        failures.append("doInsertText() must remove the note of a text that is not in, or not all of it, and say completion(false)")
+    }
+
+    // `recording` first: read last, a short dictation could end in between and look dropped. `target` last:
+    // it is stored before the dictation, so a new `at` never comes with an old target.
+    let server = (try? String(contentsOf: sources.appendingPathComponent("OpenWhisperer/TTSHTTPServer.swift"), encoding: .utf8)) ?? ""
+    let state = functionBody(named: "state", in: swiftCodeOnly(server)) ?? ""
+    let reads = ["DictationManager.isDictating", "DictationManager.lastDictation", "DictationManager.lastTarget"]
+    let places = reads.compactMap { state.range(of: $0)?.lowerBound }
+    if places.count != 3 || places != places.sorted() || reads.contains(where: { count($0, in: state) != 1 }) {
+        failures.append("TTSHTTPServer.state() must read recording, then dictation, then target, each once")
+    }
+    // Asked once a second for hours: it waits for neither the main thread nor the player.
+    if matches(#"DispatchQueue\.main|MainActor|\bawait\b|\.sync\b"#, in: state) {
+        failures.append("TTSHTTPServer.state() must only read: never the main thread, never the player")
     }
     return failures
 }

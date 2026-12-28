@@ -3,6 +3,25 @@ import Foundation
 /// The answer of `GET /v1/state`: what the app is doing now, for other programs on this Mac
 /// (hcGUI asks once a second). They rely on the keys, so a key is never renamed or left out.
 public struct StateReport {
+    /// A dictation whose note was written in `voice_turns`, for the key `dictation`.
+    public struct Dictation: Sendable, Equatable {
+        /// When its note was written, in milliseconds since 1970. A new one is a new dictation.
+        public let at: Int
+        /// Enter is to be pressed after this text. A plan: the target may not come to the front.
+        public let enter: Bool
+        /// Nil: not known (yet). True: the whole text was handed over (macOS does not always tell
+        /// whether the other app took it). False: not all of it, and its note is removed.
+        public var typed: Bool?
+
+        public init(writtenAt: Date, enter: Bool, typed: Bool? = nil) {
+            at = Int(writtenAt.timeIntervalSince1970 * 1000)
+            self.enter = enter
+            self.typed = typed
+        }
+
+        fileprivate var fields: [String: Any] { ["at": at, "enter": enter, "typed": typed ?? NSNull()] }
+    }
+
     private let fields: [String: Any]
 
     /// - Parameters:
@@ -12,10 +31,11 @@ public struct StateReport {
     ///   - muted: Mute Spoken Replies is on.
     ///   - autoSubmit, handsFree: either way the app presses Enter after a dictation (`submits`).
     ///   - storedFocus: the content of `auto_focus_app`, nil without one.
+    ///   - dictation: the newest one whose note was written; nil until there was one.
     ///   - target: the app the newest dictation is typed into, App Focus or not, in the same form
     ///     (`FocusTarget.naming`); nil until there was one.
     public init(version: String?, recording: Bool, speaking: Bool, muted: Bool,
-                autoSubmit: Bool, handsFree: Bool, storedFocus: String?, target: String?) {
+                autoSubmit: Bool, handsFree: Bool, storedFocus: String?, dictation: Dictation?, target: String?) {
         fields = [
             "app": "OpenWhisperer",
             "version": version.flatMap { $0.isEmpty ? nil : $0 } ?? "dev",
@@ -24,6 +44,7 @@ public struct StateReport {
             "muted": muted,
             "submits": autoSubmit || handsFree,
             "focus": storedFocus.flatMap(FocusTarget.stored) ?? NSNull(),
+            "dictation": dictation?.fields ?? NSNull(),
             "target": target ?? NSNull(),
         ]
     }
