@@ -144,6 +144,17 @@ func pictureModeFailures() -> [String] {
             failures.append("\(name): run must call \(sharp) as a statement of its own, before \(first), or the texts are blurred on a Mac with no display")
         }
     }
+    // Each mode draws a theme that follows the Mac twice, light and dark: the default does (2.3.0), and
+    // drawn once, its pictures would show only the half this Mac is set to. The overlay's views ask the
+    // app for the appearance, the windows are given theirs.
+    for (name, line) in ["OverlaySnapshotMode.swift": "app.appearance = form.appearance",
+                         modes[0]: "if let appearance = form.appearance { window.appearance = appearance }",
+                         modes[1]: "NSApplication.shared.appearance = form.appearance"] {
+        let run = functionBody(named: "run", in: code[name] ?? "") ?? ""
+        if !comes("forms(of: theme) {", before: [line], in: run) {
+            failures.append("\(name): run must go through WindowSnapshotMode.forms and hold \"\(line)\": else Auto Glass, the default, is drawn in one of its two looks only")
+        }
+    }
     // And each mode looks at what its windows were really told, then ends with an error. The windows' own
     // faults are asked for by both modes that draw them.
     let looks = "SnapshotDrawing.blur(of:"

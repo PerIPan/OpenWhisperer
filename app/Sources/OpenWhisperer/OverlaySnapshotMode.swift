@@ -8,7 +8,8 @@ import SwiftUI
 ///
 /// Nothing is shown, no setting is stored, no model is loaded and the microphone is not opened.
 /// The theme is the stored one (`ui_theme`): for another, run with `CFFIXED_USER_HOME` set to a
-/// folder that holds it.
+/// folder that holds it. A theme that follows the Mac, as the default does, is drawn twice, light and
+/// dark, whatever this Mac is set to.
 ///
 /// What a picture cannot show: the glass and the blur. The window server draws those, behind
 /// the views. In their place the picture has the backdrop itself with the glass's tint over
@@ -29,66 +30,71 @@ enum OverlaySnapshotMode {
 
         SnapshotDrawing.actAsOnADisplay()
         let overlay = TranscriptionOverlay.shared
-        let theme = ThemeManager.shared.theme.rawValue
-        var report = ["theme: \(theme)"]
+        let theme = ThemeManager.shared.theme
+        var report = ["theme: \(theme.rawValue)"]
         var failed = false
-        for scene in scenes {
-            // Each scene's window and views are freed before the next is made.
-            autoreleasepool {
-                var bare = scene
-                bare.from = nil
-                let without = scene.from == nil ? nil : overlay.stage(bare, screen: screen)
-                    .map { (size: $0.size, drawing: SnapshotDrawing.bitmap(of: $0.content)) }
-                guard let staged = overlay.stage(scene, screen: screen) else {
-                    report.append("\(scene.name): no window")
-                    failed = true
-                    return
-                }
-                let size = staged.size
-                var line = "\(scene.name): \(SnapshotDrawing.measure(size)), face=\(staged.drawnFace.rawValue)"
-                    + (staged.hasSystemGlass ? " systemGlass" : "") + " text=\(SnapshotDrawing.points(staged.textAreaHeight)) pt"
-                    + (staged.textScrolls ? " scrolls" : "")
-                if let blur = SnapshotDrawing.blur(of: staged.content) {
-                    line += " " + blur
-                    failed = true
-                }
-                // The content must fill the face: the system's glass only promises to hold it.
-                let content = staged.content.frame.size
-                if abs(content.width - size.width) > 0.5 || abs(content.height - size.height) > 0.5 {
-                    line += " CONTENT \(SnapshotDrawing.measure(content)) DOES NOT FILL THE WINDOW"
-                    failed = true
-                }
-                // A name makes the overlay higher by its own line and by nothing else, and never wider. What
-                // stands above the line is as it was. Where no name may show, the picture is the same one.
-                if let without {
-                    let more = scene.hidesName ? 0 : OverlayMetrics.nameLine
-                    if size != NSSize(width: without.size.width, height: without.size.height + more) {
-                        line += " THE NAME ADDS \(SnapshotDrawing.points(size.width - without.size.width)) pt OF WIDTH AND "
-                            + "\(SnapshotDrawing.points(size.height - without.size.height)) pt OF HEIGHT, NOT 0 AND "
-                            + SnapshotDrawing.points(more)
+        for form in WindowSnapshotMode.forms(of: theme) {
+            // The overlay asks the app, as it asks the Mac when it runs. No menubar icon here.
+            app.appearance = form.appearance
+            for scene in scenes {
+                // Each scene's window and views are freed before the next is made.
+                autoreleasepool {
+                    let name = "\(form.name)-\(scene.name)"
+                    var bare = scene
+                    bare.from = nil
+                    let without = scene.from == nil ? nil : overlay.stage(bare, screen: screen)
+                        .map { (size: $0.size, drawing: SnapshotDrawing.bitmap(of: $0.content)) }
+                    guard let staged = overlay.stage(scene, screen: screen) else {
+                        report.append("\(name): no window")
+                        failed = true
+                        return
+                    }
+                    let size = staged.size
+                    var line = "\(name): \(SnapshotDrawing.measure(size)), face=\(staged.drawnFace.rawValue)"
+                        + (staged.hasSystemGlass ? " systemGlass" : "") + " text=\(SnapshotDrawing.points(staged.textAreaHeight)) pt"
+                        + (staged.textScrolls ? " scrolls" : "")
+                    if let blur = SnapshotDrawing.blur(of: staged.content) {
+                        line += " " + blur
                         failed = true
                     }
-                    // The wave, or the bars down to where the rounded corners begin: those go with the height.
-                    let above = scene.style == .wave ? OverlayMetrics.edge + OverlayMetrics.waveHeight
-                        : without.size.height - OverlayMetrics.faceRadius * 2
-                    if !SnapshotDrawing.isSame(without.drawing, SnapshotDrawing.bitmap(of: staged.content),
-                                               fromTheTop: scene.hidesName ? size.height : above) {
-                        line += scene.hidesName ? " A NAME CHANGES THE PICTURE" : " THE NAME CHANGES WHAT STANDS ABOVE IT"
+                    // The content must fill the face: the system's glass only promises to hold it.
+                    let content = staged.content.frame.size
+                    if abs(content.width - size.width) > 0.5 || abs(content.height - size.height) > 0.5 {
+                        line += " CONTENT \(SnapshotDrawing.measure(content)) DOES NOT FILL THE WINDOW"
                         failed = true
                     }
-                }
-                let file = out.appendingPathComponent("\(theme)-\(scene.name).png")
-                if let png = picture(of: staged), (try? png.write(to: file)) != nil {
-                    report.append("\(line), \(SnapshotDrawing.pixels(of: png))")
-                } else {
-                    report.append(line + " NOT WRITTEN")
-                    failed = true
+                    // A name makes the overlay higher by its own line and by nothing else, and never wider. What
+                    // stands above the line is as it was. Where no name may show, the picture is the same one.
+                    if let without {
+                        let more = scene.hidesName ? 0 : OverlayMetrics.nameLine
+                        if size != NSSize(width: without.size.width, height: without.size.height + more) {
+                            line += " THE NAME ADDS \(SnapshotDrawing.points(size.width - without.size.width)) pt OF WIDTH AND "
+                                + "\(SnapshotDrawing.points(size.height - without.size.height)) pt OF HEIGHT, NOT 0 AND "
+                                + SnapshotDrawing.points(more)
+                            failed = true
+                        }
+                        // The wave, or the bars down to where the rounded corners begin: those go with the height.
+                        let above = scene.style == .wave ? OverlayMetrics.edge + OverlayMetrics.waveHeight
+                            : without.size.height - OverlayMetrics.faceRadius * 2
+                        if !SnapshotDrawing.isSame(without.drawing, SnapshotDrawing.bitmap(of: staged.content),
+                                                   fromTheTop: scene.hidesName ? size.height : above) {
+                            line += scene.hidesName ? " A NAME CHANGES THE PICTURE" : " THE NAME CHANGES WHAT STANDS ABOVE IT"
+                            failed = true
+                        }
+                    }
+                    let file = out.appendingPathComponent("\(name).png")
+                    if let png = picture(of: staged), (try? png.write(to: file)) != nil {
+                        report.append("\(line), \(SnapshotDrawing.pixels(of: png))")
+                    } else {
+                        report.append(line + " NOT WRITTEN")
+                        failed = true
+                    }
                 }
             }
         }
         // The scenes' names and sizes, nothing that was said: the texts drawn are fixed samples.
         let listing = report.joined(separator: "\n") + "\n"
-        try? listing.write(to: out.appendingPathComponent("\(theme)-scenes.txt"), atomically: true, encoding: .utf8)
+        try? listing.write(to: out.appendingPathComponent("\(theme.rawValue)-scenes.txt"), atomically: true, encoding: .utf8)
         FileHandle.standardOutput.write(Data(listing.utf8))
         exit(failed ? 1 : 0)
     }

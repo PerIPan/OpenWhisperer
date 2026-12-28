@@ -2,7 +2,11 @@
 # Draws the pictures for the README and the website: builds the app, and has it draw its own Settings
 # window and overlay into PNG files (`--render-screenshots`). Works on a Mac without a display.
 #
-#   scripts/screenshots.sh <folder> [theme]     theme: lightglass (default), darkglass, champagne, …
+#   scripts/screenshots.sh <folder> [theme]     theme: lightglass, darkglass, champagne, …
+#
+# With no theme named the pictures are in Light Glass, as those in the README are. That is this script's
+# own choice, not the app's default: the default, Auto Glass (autoglass), follows the Mac, and such a
+# theme gives every picture twice, light and dark.
 #
 # The app is run from a folder shaped like its bundle, where its fonts, its logo and its hooks are, and
 # with a home folder made for it, so that no setting of this Mac is read or changed.

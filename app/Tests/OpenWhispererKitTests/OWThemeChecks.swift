@@ -22,12 +22,13 @@ func owThemeFailures() -> [String] {
             failures.append("OWTheme.parse(\(raw ?? "nil")) should fall back to the default")
         }
     }
-    // The owner, 26 Dec 2026: "the default should be Light Glass". It leads the picker too.
-    if OWTheme.default != .lightGlass {
-        failures.append("OWTheme.default must be .lightGlass (owner, 26 Dec 2026)")
+    // The owner, 28 Dec 2026, asked "Want me to make Auto Glass the default in 2.3.0?": "yes please".
+    // It leads the picker too, before the two themes it is made of.
+    if OWTheme.default != .autoGlass {
+        failures.append("OWTheme.default must be .autoGlass (owner, 28 Dec 2026: \"yes please\")")
     }
-    if Array(OWTheme.allCases.prefix(3)) != [.lightGlass, .darkGlass, .autoGlass] {
-        failures.append("the three glass themes must lead OWTheme.allCases, the order of the picker")
+    if Array(OWTheme.allCases.prefix(3)) != [.autoGlass, .lightGlass, .darkGlass] {
+        failures.append("Auto Glass, Light Glass and Dark Glass must lead OWTheme.allCases, in this order: it is the picker's, and the default leads it")
     }
     // `parse` lowercases before it looks a value up: one with a capital is stored and never found.
     for theme in OWTheme.allCases where theme.rawValue != theme.rawValue.lowercased() {
@@ -59,8 +60,8 @@ func owThemeFailures() -> [String] {
         || OWTheme.autoGlass.palettes.dark != OWTheme.darkGlass.palettes.dark {
         failures.append("Auto Glass must be Light Glass on a light Mac and Dark Glass on a dark one")
     }
-    if OWTheme.allCases.filter(\.isGlass) != [.lightGlass, .darkGlass, .autoGlass] {
-        failures.append("Light Glass, Dark Glass and Auto Glass, and no other theme, are glass")
+    if OWTheme.allCases.filter(\.isGlass) != [.autoGlass, .lightGlass, .darkGlass] {
+        failures.append("Auto Glass, Light Glass and Dark Glass, and no other theme, are glass")
     }
 
     // Every palette must be legible: page and ink can't collide, and no token may be left at

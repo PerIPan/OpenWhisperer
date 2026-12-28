@@ -51,10 +51,13 @@ public struct OWPalette: Sendable, Equatable {
 
 /// The app's selectable appearances.
 ///
-/// **Light Glass** is the default since 2.2.1 (owner, 26 Dec 2026). It leads the list with **Dark
-/// Glass** and **Auto Glass**, which is the one or the other, as the Mac is set. In these three,
-/// what is behind a window shows through it (`OWSurfaces`); in every other theme the windows are
-/// solid.
+/// **Auto Glass** is the default from 2.3.0 (owner, 28 Dec 2026). It is **Light Glass** or **Dark
+/// Glass**, as the Mac is set, and leads the list with them. In these three, what is behind a window
+/// shows through it (`OWSurfaces`); in every other theme the windows are solid. Light Glass was the
+/// default of 2.2.1, Champagne from 2.0.1 to 2.2.0.
+///
+/// The order of the cases is the order of the picker, and the default leads it, as in the Mode
+/// pickers.
 ///
 /// **Cream** is the original Open Whisperer identity and follows the Mac's light and dark setting
 /// too, because that is how the app behaved before themes existed. The other five are ports of the
@@ -66,9 +69,9 @@ public struct OWPalette: Sendable, Equatable {
 /// lowercases what it reads: the implicit "darkGlass" would never be found again, and picking Dark
 /// Glass would give the default.
 public enum OWTheme: String, CaseIterable, Sendable, Equatable {
+    case autoGlass = "autoglass"
     case lightGlass = "lightglass"
     case darkGlass = "darkglass"
-    case autoGlass = "autoglass"
     case cream
     case light
     case dark
@@ -77,8 +80,9 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     case sky
 
     /// What a copy with no stored theme gets, so a copy that never chose one moves to it at the
-    /// update (as such copies moved to Champagne in 2.0.1). A stored theme is kept.
-    public static let `default`: OWTheme = .lightGlass
+    /// update (as such copies moved to Champagne in 2.0.1 and to Light Glass in 2.2.1). A stored
+    /// theme is kept, Light Glass too.
+    public static let `default`: OWTheme = .autoGlass
 
     public var label: String {
         switch self {

@@ -21,7 +21,7 @@ Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [C
 <p align="center">
   <img src="docs/screenshots/overlay.png" width="312" alt="The overlay in Light Glass during a dictation: the badge, the wave and the dictated text">
 </p>
-<p align="center"><sub>Settings and the overlay in Light Glass, the default theme. Drawn by the app itself with <code>scripts/screenshots.sh</code>, not taken from a display: the backdrop and the blur of the glass are stand-ins drawn by code.</sub></p>
+<p align="center"><sub>Settings and the overlay in Light Glass. The default theme is Auto Glass: Light Glass or Dark Glass, as the Mac is set. Drawn by the app itself with <code>scripts/screenshots.sh</code>, not taken from a display: the backdrop and the blur of the glass are stand-ins drawn by code.</sub></p>
 
 ## What It Does
 
@@ -333,7 +333,7 @@ The light is also green while such a program has an open stream: a connection on
 
 **Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), the events log, and Copy Diagnostics.
 
-**General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Light Glass, the default · Dark Glass · Auto Glass · Cream · Light · Dark · Pastel · Champagne · Sky; Auto Glass and Cream follow the light and dark setting of the Mac, the others never change; on macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26; with Reduce Transparency on in macOS, every window is filled), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
+**General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Auto Glass, the default · Light Glass · Dark Glass · Cream · Light · Dark · Pastel · Champagne · Sky; Auto Glass and Cream follow the light and dark setting of the Mac, the others never change; on macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26; with Reduce Transparency on in macOS, every window is filled), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
 
 Hover the **ⓘ** on any section, or next to one of the overlay's settings, for in-app help.
 
@@ -536,11 +536,11 @@ cd app
 
 ### Pictures of the overlay and the windows
 
-`OpenWhisperer --render-overlay <folder>` draws the overlay in 46 states into PNG files, each over a white, a black and a coloured page, and exits. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
+`OpenWhisperer --render-overlay <folder>` draws the overlay in 46 states into PNG files, each over a white, a black and a coloured page, and exits. A theme that follows the Mac, as the default does, is drawn light and dark. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
 
 `OpenWhisperer --render-windows <folder>` does the same for the windows, in the theme that is set: every Settings tab, every step of first-run setup, Custom Vocabulary, Record Voice & Text and the setup instructions of an agent, with a list of their sizes. A theme that follows the Mac is drawn light and dark. The glass itself is not in these pictures, neither its blur nor its tint: only the theme's colour that lies over it. No window is shown, no setting is changed, no permission is asked for, and no speech model or server is started. It ends with an error that names the picture when a window cuts off its content or is larger than it.
 
-`scripts/screenshots.sh <folder> [theme]` builds the app and draws the pictures for this page and the website: the windows and the overlay are the app's own drawing in a staged state. The backdrop, the shadow and the window's edge are drawn by code, and so is a stand-in for the glass: that backdrop, blurred, under the theme's tint. They are not photographs of a display.
+`scripts/screenshots.sh <folder> [theme]` builds the app and draws the pictures for this page and the website, in Light Glass when no theme is named: the windows and the overlay are the app's own drawing in a staged state. The backdrop, the shadow and the window's edge are drawn by code, and so is a stand-in for the glass: that backdrop, blurred, under the theme's tint. They are not photographs of a display.
 
 ### For other programs on the same Mac
 
