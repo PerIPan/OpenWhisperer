@@ -1057,6 +1057,12 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 // MARK: - Pictures without a screen (`--render-overlay`)
 
 extension TranscriptionOverlay {
+    /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026), REMOVE THE LAYOUT NOT CHOSEN. Who speaks has a line
+    /// of its own under the full wave, and the overlay grows by it while a name shows. Without: the name
+    /// is in the row, the wave a quarter lower, the overlay keeps its size. A picture alone can ask for
+    /// it (`Scene.nameUnderWave`): in the running app nothing is staged.
+    var nameUnderWave: Bool { staging?.nameUnderWave ?? false }
+
     /// The moment the speaking wave is drawn at in a picture, so that two pictures of it show the same
     /// wave; nil in the running app, where it moves. A moment with an average wave whose crest, at the
     /// smallest width, is as high as it gets: that is where a lower wave shows.
@@ -1074,6 +1080,8 @@ extension TranscriptionOverlay {
         var speaking = false
         /// Who speaks, as a program sends it.
         var from: String?
+        /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026), see `TranscriptionOverlay.nameUnderWave`.
+        var nameUnderWave = false
         var mode: InteractionMode = .holdToTalk
         var message: String?
         var messageIsError = false
@@ -1096,6 +1104,7 @@ extension TranscriptionOverlay {
         let increasesContrast: Bool
         let screen: NSRect
         let beforeSystemGlass: Bool
+        let nameUnderWave: Bool
     }
 
     /// A staged window's SwiftUI content, and what stands in a picture for the face behind it,
@@ -1130,7 +1139,8 @@ extension TranscriptionOverlay {
                           reducesTransparency: scene.reducesTransparency,
                           increasesContrast: scene.increasesContrast,
                           screen: NSRect(origin: .zero, size: screen),
-                          beforeSystemGlass: scene.beforeSystemGlass)
+                          beforeSystemGlass: scene.beforeSystemGlass,
+                          nameUnderWave: scene.nameUnderWave)
         analyzerStyle = scene.style
         face = scene.face
         interactionMode = scene.mode
@@ -1430,8 +1440,8 @@ struct OverlayTopRow: View {
     }
 
     var body: some View {
-        // The row makes room for the name inside its own height.
-        let isLow = callerName != nil
+        // The row makes room for the name inside its own height. Not so in the other layout.
+        let isLow = callerName != nil && !overlay.nameUnderWave
         Group {
             if let message {
                 HStack(alignment: .top, spacing: 8) {
@@ -1450,8 +1460,9 @@ struct OverlayTopRow: View {
                         .background(textPlate)
                 }
             } else {
-                HStack(alignment: .center, spacing: 8) {
+                HStack(alignment: overlay.nameUnderWave ? .top : .center, spacing: 8) {
                     OverlayBadgeView(badge: badge, showsWord: overlay.isWide, theme: ThemeManager.shared.theme)
+                        .padding(.top, overlay.nameUnderWave ? 4 : 0)   // level with the wave, not with both
                     VStack(alignment: .leading, spacing: OverlayMetrics.nameGap) {
                         OverlayWave(recorder: overlay.currentRecorder,
                                     speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,

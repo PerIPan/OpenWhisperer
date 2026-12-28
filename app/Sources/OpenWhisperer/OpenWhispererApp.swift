@@ -14,7 +14,9 @@ enum OpenWhispererMain {
         } else if let folder = pictureFolder(after: "--render-windows") {
             MainActor.assumeIsolated { WindowSnapshotMode.run(folder: folder) }
         } else if let folder = pictureFolder(after: "--render-screenshots") {
-            MainActor.assumeIsolated { ScreenshotMode.run(folder: folder) }
+            // FOR THE OWNER'S CHOICE (asked 28 Dec 2026), see `TranscriptionOverlay.nameUnderWave`.
+            let nameLayoutsOnly = CommandLine.arguments.contains("--name-layouts")
+            MainActor.assumeIsolated { ScreenshotMode.run(folder: folder, nameLayoutsOnly: nameLayoutsOnly) }
         } else if CommandLine.arguments.contains("--diag-stt") {
             // Headless STT load probe — spins the main run loop (so MainActor work can
             // proceed, unlike a main-thread semaphore wait) and prints the exact
