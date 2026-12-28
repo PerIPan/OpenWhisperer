@@ -65,11 +65,29 @@ public struct SpeechRequest: Equatable, Sendable {
     /// one mark alone could be a character of the text.
     private static func json(_ body: Data) -> [String: Any]? {
         if let json = try? JSONSerialization.jsonObject(with: body) { return json as? [String: Any] }
+        guard canBeMended(body) else { return nil }
         func read(mark: Unicode.Scalar) -> [String: Any]? {
             (try? JSONSerialization.jsonObject(with: Data(mended(body, with: mark).utf8))) as? [String: Any]
         }
         let json = read(mark: "\u{E000}")
         return json?["input"] as? String == read(mark: "\u{E001}")?["input"] as? String ? json : nil
+    }
+
+    /// Whether `mended` could change anything: a byte that is not UTF-8, or the start of an escaped half
+    /// (`\ud`). Any other body stays as it is, and unreadable. So one that is no JSON at all is refused
+    /// after a look, 4 ms for 1 MB: the repair takes 250 ms, on the queue where the server answers everybody.
+    private static func canBeMended(_ body: Data) -> Bool {
+        var bytes = body.makeIterator(), utf8 = UTF8()
+        var last: (Unicode.Scalar, Unicode.Scalar) = (" ", " ")
+        while true {
+            switch utf8.decode(&bytes) {
+            case .scalarValue(let scalar):
+                if last == ("\\", "u"), scalar == "d" || scalar == "D" { return true }
+                last = (last.1, scalar)
+            case .error: return true
+            case .emptyInput: return false
+            }
+        }
     }
 
     /// `body` with `mark` for each byte that is not UTF-8, and for each half of an emoji without its other half.

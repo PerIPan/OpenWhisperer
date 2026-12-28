@@ -101,6 +101,7 @@ func loopbackRequestFailures() -> [String] {
     if latin1(#"{"input":"Andr"#, #"","from":"atlas"}"#) != nil {
         failures.append("SpeechRequest: must still refuse a text that is not UTF-8")
     }
+    failures += unmendedFailures()
     if full == nil || full?.callerName != nil {
         failures.append("SpeechRequest: without `from` there is no name")
     }
@@ -116,4 +117,61 @@ func loopbackRequestFailures() -> [String] {
         failures.append("StopRequest: the id is not read as it was sent")
     }
     return failures
+}
+
+/// A body that JSON can't read is mended only when it holds something to mend: for 1 MB the repair takes
+/// 250 ms. That look may never change an answer, so what `SpeechRequest` makes of a body is held against
+/// the repair without it, on bodies made of whole and of broken pieces. (Tried once with 2.1 million:
+/// no difference.)
+private func unmendedFailures() -> [String] {
+    /// The same bodies in every run.
+    struct Dice: RandomNumberGenerator {
+        var state: UInt64 = 1
+        mutating func next() -> UInt64 {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return state ^ (state >> 29)
+        }
+    }
+    var dice = Dice()
+    func some(_ pieces: [[UInt8]]) -> [UInt8] { (0..<Int.random(in: 0...4, using: &dice)).flatMap { _ in pieces.randomElement(using: &dice) ?? [] } }
+    let whole = ["Hi ", "é", "😀", "\u{E000}", "\u{FFFD}", #"\\"#, #"\ud83d\ude00"#, #"\uD83D\uDE00"#, #"\ue001"#, #"\\ud83d"#, "ud"].map { Array($0.utf8) }
+    let broken = whole + [#"\ud83d"#, #"\ude00"#, #"\uD83D"#, #"\uDE00"#, #"\ud8"#, #"\u"#, "\n", #"""#, "}"].map { Array($0.utf8) }
+        + [[0xE9], [0xED, 0xA0, 0xBD], [0xF0, 0x9F]]
+    var failures: [String] = [], mended = 0, refused = 0
+    for _ in 0..<3_000 {
+        let text = some(Bool.random(using: &dice) ? whole : broken), name = some(broken)
+        let pairs = [Array(#""input":"Hi"#.utf8) + text + [0x22], Array(#""from":"a"#.utf8) + name + [0x22]].shuffled(using: &dice)
+        let body = Data([0x7B] + pairs[0] + [0x2C] + pairs[1] + (Int.random(in: 0..<8, using: &dice) == 0 ? [] : [0x7D]))
+        let got = SpeechRequest(body: body), want = alwaysMended(body)
+        if (try? JSONSerialization.jsonObject(with: body)) == nil {
+            if want == nil { refused += 1 } else { mended += 1 }
+        }
+        if got?.input != want?.input || got?.callerName != want?.name {
+            failures.append("SpeechRequest: must take \(want.map { "\($0)" } ?? "nothing") from \(String(decoding: body, as: UTF8.self)), as the repair alone does")
+        }
+    }
+    if mended < 300 || refused < 300 { failures.append("SpeechRequest: too few bodies to tell: \(mended) mended, \(refused) refused") }
+    return failures
+}
+
+/// `SpeechRequest` as it was when every body that JSON can't read was mended (up to 28 Dec 2026).
+private func alwaysMended(_ body: Data) -> (input: String, name: String?)? {
+    func read(_ body: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] }
+    func mended(with mark: Unicode.Scalar) -> [String: Any]? {
+        var text = String.UnicodeScalarView(), bytes = body.makeIterator(), utf8 = UTF8()
+        reading: while true {
+            switch utf8.decode(&bytes) {
+            case .scalarValue(let scalar): text.append(scalar)
+            case .error: text.append(mark)
+            case .emptyInput: break reading
+            }
+        }
+        let escape = #/\\\\|\\u[dD][89abAB][0-9a-fA-F]{2}\\u[dD][c-fC-F][0-9a-fA-F]{2}|(?<half>\\u[dD][89a-fA-F][0-9a-fA-F]{2})/#
+            .matchingSemantics(.unicodeScalar)
+        return read(Data(String(text).replacing(escape) { $0.half == nil ? String($0.0) : String(mark) }.utf8))
+    }
+    let first = mended(with: "\u{E000}"), second = mended(with: "\u{E001}")
+    guard let json = read(body) ?? (first?["input"] as? String == second?["input"] as? String ? first : nil),
+          let input = json["input"] as? String, !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+    return (input, SpeakerName.cleaned(json["from"] as? String))
 }
