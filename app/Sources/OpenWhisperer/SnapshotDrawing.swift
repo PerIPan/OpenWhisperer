@@ -90,6 +90,16 @@ enum SnapshotDrawing {
         return CGFloat(farthest) / scale
     }
 
+    /// Whether two drawings have the same width and the same pixels, down to `height` points from the top.
+    /// Two of 255 levels are let through: the same curve can come out a level lighter or darker.
+    static func isSame(_ one: NSBitmapImageRep?, _ other: NSBitmapImageRep?, fromTheTop height: CGFloat) -> Bool {
+        guard let one, let other, one.pixelsWide == other.pixelsWide, one.bytesPerRow == other.bytesPerRow,
+              let first = one.bitmapData, let second = other.bitmapData else { return false }
+        let rows = Int(height * scale)
+        guard rows > 0, rows <= one.pixelsHigh, rows <= other.pixelsHigh else { return false }
+        return (0..<rows * one.bytesPerRow).allSatisfy { abs(Int(first[$0]) - Int(second[$0])) <= 2 }
+    }
+
     static func draw(_ bitmap: NSBitmapImageRep, in rect: NSRect) {
         bitmap.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }

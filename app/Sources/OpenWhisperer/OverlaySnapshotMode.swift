@@ -37,7 +37,8 @@ enum OverlaySnapshotMode {
             autoreleasepool {
                 var bare = scene
                 bare.from = nil
-                let sizeWithoutName = scene.from == nil ? nil : overlay.stage(bare, screen: screen)?.size
+                let without = scene.from == nil ? nil : overlay.stage(bare, screen: screen)
+                    .map { (size: $0.size, drawing: SnapshotDrawing.bitmap(of: $0.content)) }
                 guard let staged = overlay.stage(scene, screen: screen) else {
                     report.append("\(scene.name): no window")
                     failed = true
@@ -57,10 +58,24 @@ enum OverlaySnapshotMode {
                     line += " CONTENT \(SnapshotDrawing.measure(content)) DOES NOT FILL THE WINDOW"
                     failed = true
                 }
-                // A name must not make the overlay jump: the size is that of the same scene without.
-                if let bare = sizeWithoutName, bare != size {
-                    line += " THE NAME CHANGES THE SIZE, \(SnapshotDrawing.measure(bare)) WITHOUT"
-                    failed = true
+                // A name makes the overlay higher by its own line and by nothing else, and never wider. What
+                // stands above the line is as it was. Where no name may show, the picture is the same one.
+                if let without {
+                    let more = scene.hidesName ? 0 : OverlayMetrics.nameLine
+                    if size != NSSize(width: without.size.width, height: without.size.height + more) {
+                        line += " THE NAME ADDS \(SnapshotDrawing.points(size.width - without.size.width)) pt OF WIDTH AND "
+                            + "\(SnapshotDrawing.points(size.height - without.size.height)) pt OF HEIGHT, NOT 0 AND "
+                            + SnapshotDrawing.points(more)
+                        failed = true
+                    }
+                    // The wave, or the bars down to where the rounded corners begin: those go with the height.
+                    let above = scene.style == .wave ? OverlayMetrics.edge + OverlayMetrics.waveHeight
+                        : without.size.height - OverlayMetrics.faceRadius * 2
+                    if !SnapshotDrawing.isSame(without.drawing, SnapshotDrawing.bitmap(of: staged.content),
+                                               fromTheTop: scene.hidesName ? size.height : above) {
+                        line += scene.hidesName ? " A NAME CHANGES THE PICTURE" : " THE NAME CHANGES WHAT STANDS ABOVE IT"
+                        failed = true
+                    }
                 }
                 let file = out.appendingPathComponent("\(theme)-\(scene.name).png")
                 if let png = picture(of: staged), (try? png.write(to: file)) != nil {
@@ -86,8 +101,10 @@ enum OverlaySnapshotMode {
         + "window grows upward for it, with its bottom edge where it was. A sentence this long used to be cut "
         + "after one line, with three dots where the rest should have been."
 
+    private static let question = "Run the tests again and tell me what fails."
+
     /// As long as a name can be (`SpeakerName`): more than the smallest overlay has room for.
-    static let longName = "release-notes-for-open-whisperer"
+    private static let longName = "release-notes-for-open-whisperer"
 
     /// A level history shaped like a spoken phrase.
     static let speech: [Float] = (0..<50).map { i in
@@ -95,6 +112,14 @@ enum OverlaySnapshotMode {
         let envelope = 0.5 + 0.5 * sin(x * 0.21)
         let syllable = abs(sin(x * 0.9)) * 0.7 + abs(sin(x * 2.3)) * 0.3
         return min(1, max(0.02, envelope * syllable))
+    }
+
+    /// The bands of a spoken vowel, for LED Bars, Graph and Curtain: high at the left, with three swells.
+    private static let sound: [Float] = (0..<SpectrumBands.bandCount).map { i in
+        let x = Float(i) / Float(SpectrumBands.bandCount - 1)
+        let swells = [(0.12, 0.09, 0.95), (0.40, 0.10, 0.70), (0.72, 0.12, 0.42)] as [(Float, Float, Float)]
+        let level = swells.reduce(Float(0.08)) { $0 + $1.2 * exp(-pow((x - $1.0) / $1.1, 2)) }
+        return min(1, level * (0.86 + 0.14 * sin(Float(i) * 1.7)))
     }
 
     private static var scenes: [TranscriptionOverlay.Scene] {
@@ -125,24 +150,54 @@ enum OverlaySnapshotMode {
             Scene(name: "18-hovered-grip", texts: [medium], pinned: 1, hovered: true),
             Scene(name: "19-scrolls", width: 220,
                   texts: [Array(repeating: long, count: 9).joined(separator: " ")], newestIsFresh: true),
-            Scene(name: "20-led-bars", style: .ledBars, width: 220, height: 84, recorder: .recording),
-            Scene(name: "21-graph", style: .graph, width: 220, height: 84, speaking: true),
+            Scene(name: "20-led-bars", style: .ledBars, width: 220, height: 84, recorder: .recording, bands: sound),
+            Scene(name: "21-graph", style: .graph, width: 220, height: 84, speaking: true, bands: sound),
             Scene(name: "22-curtain-problem", style: .curtain, width: 220, height: 84,
                   message: "Speech model failed to load.", messageIsError: true),
-            Scene(name: "23-led-bars-themed", face: .themed, style: .ledBars, width: 220, height: 84, recorder: .recording),
+            Scene(name: "23-led-bars-themed", face: .themed, style: .ledBars, width: 220, height: 84, recorder: .recording,
+                  bands: sound),
             Scene(name: "24-glass-before-macos-26", recorder: .recording, texts: [medium], pinned: 1,
                   levels: speech, beforeSystemGlass: true),
             Scene(name: "25-led-bars-before-macos-26", style: .ledBars, width: 220, height: 84,
-                  recorder: .recording, beforeSystemGlass: true),
+                  recorder: .recording, bands: sound, beforeSystemGlass: true),
             Scene(name: "26-from-atlas", speaking: true, from: "atlas"),
             Scene(name: "27-from-32-letters", speaking: true, from: longName),
             Scene(name: "28-wide-from-and-text", width: 320, speaking: true, from: "Product owner", texts: [medium], pinned: 1),
             Scene(name: "29-hands-free-from", recorder: .listening, speaking: true, from: "atlas", mode: .handsFree,
                   levels: speech.map { $0 * 0.2 }),
             Scene(name: "30-themed-from", face: .themed, speaking: true, from: "atlas"),
-            // The wave stands higher with a name under it, and the grip lies over its top: at the moment
-            // when the crest passes there.
+            // The grip lies just above the wave: at the moment when the crest passes under it.
             Scene(name: "31-hovered-from", speaking: true, from: "atlas", hovered: true, moment: 11.83),
+            // The dictation just typed stays while its answer is read aloud, right under the name.
+            Scene(name: "32-from-above-a-dictation", speaking: true, from: "atlas", texts: [question], pinned: 1),
+            // LED Bars says it too, under the bars.
+            Scene(name: "33-led-bars-speaking", style: .ledBars, width: 220, height: 84, speaking: true, bands: sound),
+            Scene(name: "34-led-bars-from", style: .ledBars, width: 220, height: 84, speaking: true, from: "atlas", bands: sound),
+            Scene(name: "35-led-bars-themed-from", face: .themed, style: .ledBars, width: 220, height: 84, speaking: true,
+                  from: "atlas", bands: sound),
+            Scene(name: "36-led-bars-from-before-macos-26", style: .ledBars, width: 220, height: 84, speaking: true,
+                  from: "atlas", bands: sound, beforeSystemGlass: true),
+            Scene(name: "37-led-bars-from-32-letters", style: .ledBars, speaking: true, from: longName, bands: sound),
+            Scene(name: "38-led-bars-from-solid", style: .ledBars, speaking: true, from: "atlas", bands: sound,
+                  reducesTransparency: true),
+            // A name that must not show: in the two other styles, during a recording, beside a problem.
+            Scene(name: "39-graph-hides-from", style: .graph, width: 220, height: 84, speaking: true, from: "atlas",
+                  hidesName: true, bands: sound),
+            Scene(name: "40-curtain-hides-from", style: .curtain, width: 220, height: 84, speaking: true, from: "atlas",
+                  hidesName: true, bands: sound),
+            Scene(name: "41-led-bars-recording-hides-from", style: .ledBars, width: 220, height: 84, recorder: .recording,
+                  speaking: true, from: "atlas", hidesName: true, bands: sound),
+            Scene(name: "42-led-bars-problem-hides-from", style: .ledBars, width: 220, height: 84, speaking: true,
+                  from: "atlas", hidesName: true, message: "Speech model failed to load.", messageIsError: true),
+            // Ctrl+C with Ctrl as the key, while a text is read: a recording for a moment. The name stays.
+            Scene(name: "43-shortcut-keeps-from", recorder: .recording, recordingFor: 0.1, speaking: true, from: "atlas",
+                  levels: speech),
+            // The pause that ends a Hands-Free recording, two thirds over.
+            Scene(name: "44-hands-free-pause", recorder: .recording, mode: .handsFree, levels: speech, pause: 0.66),
+            Scene(name: "45-themed-hands-free-pause", face: .themed, recorder: .recording, mode: .handsFree, levels: speech,
+                  pause: 0.66),
+            Scene(name: "46-led-bars-hands-free-pause", style: .ledBars, width: 220, height: 84, recorder: .recording,
+                  mode: .handsFree, bands: sound, pause: 0.66),
         ]
     }
 

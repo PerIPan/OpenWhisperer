@@ -55,12 +55,12 @@ enum OverlayMetrics {
     static let wideFrom: CGFloat = 280
     static let badgeSlotWide: CGFloat = 92
     static let edge: CGFloat = 8
-    /// While the row says who speaks it keeps its height: 4 + wave 21 + 1 + line 14 + 4. The wave gives
-    /// up a quarter of its own, the rest is the row's empty margin.
-    static let namedEdge: CGFloat = 4
+    /// Who speaks has a line of its own under the wave, or under the bars of LED Bars, which stay as
+    /// they are. While a name shows the overlay is higher by `nameLine`, whatever is written in it, and
+    /// never wider.
     static let nameGap: CGFloat = 1
     static let nameHeight: CGFloat = 14
-    static let namedWaveHeight = rowHeight - namedEdge * 2 - nameGap - nameHeight
+    static let nameLine = nameGap + nameHeight
     /// The resize grip's hit area, at the top centre.
     static let gripWidth: CGFloat = 60
     static let gripHeight: CGFloat = 12
@@ -73,9 +73,8 @@ enum OverlayMetrics {
     /// over a white backdrop in every theme.
     static let textPlate = OverlayFace.textPlateOpacity
     static let casing = OverlayFace.casingOpacity
-    /// By eye: the dark plate LED Bars, Graph and Curtain keep on glass (their colours were made
-    /// for a dark face; on plain glass they failed on 17 Jul 2026).
-    static let analyzerPlate: Double = 0.90
+    /// The dark plate of LED Bars, Graph and Curtain on glass.
+    static let analyzerPlate = OverlayFace.analyzerPlateOpacity
 }
 
 class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
@@ -113,21 +112,18 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     // MARK: - Face
 
-    /// The page colour the themed face takes, in the window's own appearance: Auto Glass has a
-    /// light and a dark one. Cream keeps its historic smoked-dark instrument face in both.
+    /// The page colour the themed face takes (`OverlayFace.ground`), in the window's own appearance:
+    /// Auto Glass has a light and a dark one.
     private static func faceplatePage(in appearance: NSAppearance) -> (color: NSColor, isLight: Bool) {
-        let page = ThemeManager.shared.theme == .cream ? OWTheme.creamDarkPage : OWGlass.page(in: appearance)
+        let ground = OverlayFace.themed.ground(theme: ThemeManager.shared.theme)
+        let page = OWGlass.isDark(appearance) ? ground.dark.page : ground.light.page
         return (NSColor.ow(page, page), OWGlass.isLight(page))
     }
 
-    /// The themed face's colour for the active theme.
-    ///
-    /// A light page needs to sit almost opaquely: `.hudWindow` is a dark material in both
-    /// appearances, so at the original 0.75 the blur dominated and every light theme came out
-    /// the same muddy grey rather than its own colour. With "Reduce transparency" it is solid.
+    /// The themed face's colour for the active theme. With "Reduce transparency" it is solid.
     private static func faceplateColor(opaque: Bool, in appearance: NSAppearance) -> NSColor {
         let page = faceplatePage(in: appearance)
-        return page.color.withAlphaComponent(opaque ? 1 : page.isLight ? 0.94 : 0.75)
+        return page.color.withAlphaComponent(opaque ? 1 : OverlayFace.filledOpacity(lightPage: page.isLight))
     }
 
     /// Dark themes keep the HUD material; light ones would be dragged grey by it.
@@ -194,7 +190,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     private var ttsStateCancellable: AnyCancellable?
     private var callerNameCancellable: AnyCancellable?
     /// Who speaks: the name that came with the text whose turn it is, cleaned (`SpeakerName`). Mirrors
-    /// `TTSPlaybackState.shared.callerName`. Whether it shows is for `OverlaySpeaker` to say.
+    /// `TTSPlaybackState.shared.callerName`. Whether it shows is for `OverlaySpeaker` to say:
+    /// `shownCallerName` is the only reader.
     @Published private(set) var callerName: String?
 
     /// The current PTT key label shown in the overlay (e.g. "Ctrl", "fn").
@@ -206,9 +203,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         didSet {
             SpectrumGate.update(visible: isOnScreen, style: analyzerStyle)
             guard oldValue != analyzerStyle, window != nil else { return }
-            setHeightLimits(nil)
             forgetMeasures()   // another layout: its views report their own
-            if analyzerStyle == .wave { applyHeight(animated: false) } else { restoreSavedHeight() }
+            applyHeight(animated: false)
         }
     }
 
@@ -242,7 +238,27 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     @Published var currentRecorder: AudioRecorder = AudioRecorder(skipPermissionCheck: true)
     /// The recorder's state, mirrored: the badge and the rows read it here, so only the wave
     /// itself is redrawn with every level the recorder publishes.
-    @Published private(set) var recorderState: AudioRecorder.State = .idle
+    @Published private(set) var recorderState: AudioRecorder.State = .idle {
+        didSet { if oldValue != recorderState { timeRecording() } }
+    }
+    /// How long the recording has lasted, as far as it matters for the name of who speaks
+    /// (`OverlaySpeaker.shown`): nil without one, 0 from its start, and once it has lasted
+    /// `appearDelayForRecording` that.
+    @Published private(set) var recordingFor: TimeInterval?
+    private var recordingWork: DispatchWorkItem?
+
+    private func timeRecording() {
+        recordingWork?.cancel()
+        recordingWork = nil
+        guard recorderState == .recording else {
+            if recordingFor != nil { recordingFor = nil }
+            return
+        }
+        recordingFor = 0
+        let lasts = DispatchWorkItem { [weak self] in self?.recordingFor = OverlayPresence.appearDelayForRecording }
+        recordingWork = lasts
+        DispatchQueue.main.asyncAfter(deadline: .now() + OverlayPresence.appearDelayForRecording, execute: lasts)
+    }
 
     // MARK: - Dictated text (Wave style)
 
@@ -362,13 +378,27 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     // MARK: - Size and place
 
-    /// Heights the views report: the row with the badge and the wave (or a message in full),
-    /// and the dictated text at the window's width.
+    /// Heights the views report. Wave: the row with the badge and the wave, one line higher while it
+    /// says who speaks (or a message in full), and the dictated text at the window's width. LED Bars:
+    /// the line that says who speaks, which comes on top of the height the user gave the bars.
     private var measuredTop: CGFloat = OverlayMetrics.rowHeight
     private var measuredText: CGFloat = 0
+    private var measuredName: CGFloat = 0
+    /// The size the user gave the overlay (`overlay_size`), read when the window is made. Its height is
+    /// that of LED Bars, Graph and Curtain without the line that says who speaks.
+    @Published private var givenSize = OverlaySize.defaultSize
+    /// The window's height when the drag of an edge began that is under way. Nil without one. This, and
+    /// never `inLiveResize`, says that the user drags: AppKit calls the overlay's own animated change of
+    /// height a live resize too, and reports its start and its end like those of a drag.
+    @Published private var resizedFrom: CGFloat?
+    /// The height the bars of LED Bars, Graph and Curtain keep while the window goes to another one for
+    /// a name. Nil while the user drags an edge: they take what the drag gives.
+    var barsHeight: CGFloat? { resizedFrom == nil ? CGFloat(givenSize.height) : nil }
     /// The height an animation of the window is on its way to. The window's own frame is
     /// somewhere in between until it ends, so the next fit compares against this.
     private var heightInFlight: CGFloat?
+    /// Counts the fits, so that one that was overtaken does not end the newest one's `heightInFlight`.
+    private var fits = 0
     /// The room the text gets: all of it, until the overlay would pass half the screen.
     @Published private(set) var textAreaHeight: CGFloat = 0
     @Published private(set) var textScrolls = false
@@ -387,11 +417,12 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     private(set) var pressMoved = false
 
     /// Before a new set of views reports: a height nothing shows any more is never kept (a view
-    /// that measures zero from the start reports nothing).
+    /// that measures zero from the start reports nothing). `heightInFlight` is not touched: a fit that
+    /// is under way must still be ended, or it would carry the window to the old layout's height.
     private func forgetMeasures() {
         measuredTop = OverlayMetrics.rowHeight
         measuredText = 0
-        heightInFlight = nil
+        measuredName = 0
         if textAreaHeight != 0 { textAreaHeight = 0 }
         if textScrolls { textScrolls = false }
     }
@@ -408,13 +439,14 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         applyHeight()
     }
 
-    /// Fit the Wave window to its content: one edge stays, the other moves (`growsDown`). Never
-    /// while the user drags an edge (that would fight the drag); it is applied when the drag
-    /// ends. The frame is animated through the animator, which does not hold the main thread:
-    /// the text arrives while the app is typing it. No-op for the other styles, which keep a
-    /// free height.
-    func applyHeight(animated: Bool = true) {
-        guard let w = window, analyzerStyle == .wave, !w.inLiveResize else { return }
+    func noteMeasured(name: CGFloat, from generation: Int) {
+        guard generation == viewGeneration, abs(name - measuredName) > 0.5 else { return }
+        measuredName = name
+        applyHeight()
+    }
+
+    /// The height Wave needs for its content. Settles the room of the dictated text on the way.
+    private func contentHeight(in w: NSWindow) -> CGFloat {
         let top = max(measuredTop, OverlayMetrics.rowHeight)
         let chrome = top + OverlayMetrics.edge
         let visible = staging?.screen ?? screen(of: w)?.visibleFrame ?? .zero
@@ -423,8 +455,18 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
                                     screenHeight: Double(visible.height), room: Double(room))
         if abs(textAreaHeight - CGFloat(area.height)) > 0.5 { textAreaHeight = CGFloat(area.height) }
         if textScrolls != area.scrolls { textScrolls = area.scrolls }
+        return area.height > 0 ? chrome + CGFloat(area.height) : top
+    }
+
+    /// Fit the window: Wave to its content, the other styles to the height the user gave them and the
+    /// line that says who speaks, while there is one. One edge stays, the other moves (`growsDown`).
+    /// Never while the user drags an edge (that would fight the drag); it is applied when the drag
+    /// ends. The frame is animated through the animator, which does not hold the main thread:
+    /// the text arrives while the app is typing it.
+    func applyHeight(animated: Bool = true) {
+        guard let w = window, resizedFrom == nil else { return }
+        let height = analyzerStyle == .wave ? contentHeight(in: w) : CGFloat(givenSize.height) + measuredName
         var frame = w.frame
-        let height = area.height > 0 ? chrome + CGFloat(area.height) : top
         // Out of sight (ordered out, or about to fade in): it takes its size at once.
         let still = !animated || isGripDragging || isMoving || !w.isVisible || w.alphaValue == 0
             || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -438,6 +480,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         if growsDown { frame.origin.y = frame.maxY - height }
         frame.size.height = height
         heightInFlight = still ? nil : height
+        fits += 1
+        let fit = fits
         NSAnimationContext.runAnimationGroup({ context in
             // Through the animator in both cases: a plain setFrame would not end an animation
             // that is under way, which would then carry the window to its old target.
@@ -445,45 +489,31 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             w.animator().setFrame(frame, display: true)
         }, completionHandler: { [weak self] in
-            if self?.heightInFlight == height { self?.heightInFlight = nil }
+            if self?.fits == fit { self?.heightInFlight = nil }
         })
-    }
-
-    /// The height the user gave LED Bars, Graph and Curtain (used when leaving the Wave style).
-    private func restoreSavedHeight() {
-        guard let w = window else { return }
-        setHeightLimits(nil)
-        var frame = w.frame
-        let height = CGFloat(Self.storedSize().height)
-        // Under the menu bar the top edge stays, as it does for Wave.
-        if growsDown { frame.origin.y = frame.maxY - height }
-        frame.size.height = height
-        heightInFlight = nil
-        // Through the animator: a plain setFrame would not end a fit that is under way.
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            w.animator().setFrame(frame, display: true)
-        }
     }
 
     /// Wave is as tall as its content, so only its width is the user's to drag: with the two
     /// limits equal, AppKit offers no resize at the top and bottom edges. Left free, a press
     /// near those edges stretched the window (put back on release) where the user meant to
-    /// move it, and the grip sits on the top edge. The other styles keep a free height.
-    private func setHeightLimits(_ waveHeight: CGFloat?) {
+    /// move it, and the grip sits on the top edge. The other styles keep a free height, whose limits
+    /// are the bars': the line that says who speaks comes on top.
+    private func setHeightLimits(_ height: CGFloat) {
         guard let w = window else { return }
-        if analyzerStyle == .wave, let waveHeight {
-            w.contentMinSize = NSSize(width: OverlaySize.minWidth, height: waveHeight)
-            w.contentMaxSize = NSSize(width: OverlaySize.maxWidth, height: waveHeight)
-        } else {
-            w.contentMinSize = NSSize(width: OverlaySize.minWidth, height: OverlaySize.minHeight)
-            w.contentMaxSize = NSSize(width: OverlaySize.maxWidth, height: OverlaySize.maxHeight)
-        }
+        let limits = analyzerStyle == .wave ? (height, height)
+            : (CGFloat(OverlaySize.minHeight) + measuredName, CGFloat(OverlaySize.maxHeight) + measuredName)
+        w.contentMinSize = NSSize(width: OverlaySize.minWidth, height: limits.0)
+        w.contentMaxSize = NSSize(width: OverlaySize.maxWidth, height: limits.1)
     }
 
-    /// The backstop for the same: a drag of an edge never changes Wave's height.
+    /// The backstop for the same: a drag of an edge never changes Wave's height. And for the start of a
+    /// drag, which AppKit does not report when the press came while the overlay's own height was moving:
+    /// to AppKit that is one live resize that goes on.
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
-        guard analyzerStyle == .wave, sender.inLiveResize else { return frameSize }
+        if resizedFrom == nil, heightInFlight == nil, sender === window, sender.inLiveResize {
+            resizedFrom = sender.frame.height
+        }
+        guard analyzerStyle == .wave, resizedFrom != nil else { return frameSize }
         return NSSize(width: frameSize.width, height: sender.frame.height)
     }
 
@@ -493,11 +523,11 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         growsDown = OverlayPlacement.growsDown(Self.rect(w.frame), in: Self.rect(visible))
     }
 
-    /// The place is stored as the resting overlay's: stored while grown for text, an overlay
-    /// that grows downward would come back lower by the text's height.
+    /// The place is stored as the resting overlay's: stored while grown for text or for a name, an
+    /// overlay that grows downward would come back lower by that height.
     private func storePosition() {
         guard let w = window else { return }
-        let rest = analyzerStyle == .wave ? OverlayMetrics.rowHeight : w.frame.height
+        let rest = analyzerStyle == .wave ? OverlayMetrics.rowHeight : CGFloat(givenSize.height)
         let y = growsDown ? w.frame.maxY - rest : w.frame.minY
         try? OverlayPlacement.originValue(x: Double(w.frame.minX), y: Double(y))
             .write(to: Paths.overlayPosition, atomically: true, encoding: .utf8)
@@ -568,13 +598,15 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         case .leftMouseDown:
             pressMoved = false
             isMoving = false
+            // A height on its way to another one is there at once: a drag starts from a still window.
+            if heightInFlight != nil { applyHeight(animated: false) }
             let overGrip = isOverGrip(event.locationInWindow, in: w)
             // A grip drag that was cancelled never reported its end: a new press starts clean,
             // or no drag would move the overlay again.
             if !overGrip { isGripDragging = false }
             moveStart = overGrip ? nil : (NSEvent.mouseLocation, w.frame.minX, growsDown ? w.frame.maxY : w.frame.minY)
         case .leftMouseDragged:
-            guard let start = moveStart, !isGripDragging, !w.inLiveResize else { return }
+            guard let start = moveStart, !isGripDragging, resizedFrom == nil else { return }
             let mouse = NSEvent.mouseLocation
             let dx = mouse.x - start.mouse.x, dy = mouse.y - start.mouse.y
             if !isMoving {
@@ -669,6 +701,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         tintView = nil
         glassView = nil
         window = nil
+        resizedFrom = nil
         isVisible = false
         if isOnScreen { isOnScreen = false }
         if isHovered { isHovered = false }   // a window that goes away reports no leaving
@@ -711,6 +744,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // The view reads the overlay as its single source of truth, the recorder included
         // (`currentRecorder`), so a recorder swap never needs a new hosting view.
         forgetMeasures()
+        heightInFlight = nil
+        resizedFrom = nil
         viewGeneration += 1
         let hostingView = FirstMouseHostingView(rootView: OverlayView(overlay: self, generation: viewGeneration))
         contentHost = hostingView
@@ -719,12 +754,12 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // root view has no fixed frame, so intrinsic-size constraints must not fight it.
         hostingView.sizingOptions = []
 
-        let size = staging?.size ?? Self.storedSize()
+        givenSize = staging?.size ?? Self.storedSize()
         // Wave is made at its resting height: placed at the stored one and then fitted, an
         // overlay parked near the top came back lower by the difference.
-        let height = analyzerStyle == .wave ? OverlayMetrics.rowHeight : CGFloat(size.height)
+        let height = analyzerStyle == .wave ? OverlayMetrics.rowHeight : CGFloat(givenSize.height)
         let w = OverlayPanel(
-            contentRect: NSRect(x: 0, y: 0, width: size.width, height: height),
+            contentRect: NSRect(x: 0, y: 0, width: givenSize.width, height: height),
             // .nonactivatingPanel: a click never makes Open Whisperer the active app.
             // .resizable: invisible edge grips, no chrome.
             styleMask: [.borderless, .nonactivatingPanel, .resizable],
@@ -766,8 +801,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         if staging == nil { placeAndSettle(w) } else { growsDown = false }
         w.alphaValue = 0   // `updatePresence` brings it on screen
         self.window = w
-        setHeightLimits(analyzerStyle == .wave ? height : nil)
-        if analyzerStyle == .wave { applyHeight(animated: false) }
+        applyHeight(animated: false)
     }
 
     /// The window's content view: the face with the SwiftUI content on it.
@@ -819,7 +853,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // The new views report their heights before the window is shown: fitted to none, it
         // would drop to the wave alone and grow back.
         w.contentView?.layoutSubtreeIfNeeded()
-        if analyzerStyle == .wave { applyHeight(animated: false) }
+        applyHeight(animated: false)
         if wasOnScreen {
             w.alphaValue = 1
             w.orderFrontRegardless()
@@ -832,20 +866,28 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         if wide != isWide { isWide = wide }
     }
 
+    /// The user begins to drag an edge, or a fit begins to animate (`heightInFlight` is set then): only
+    /// the first is a drag. The press has ended a fit that was under way (`leftMouse`).
+    func windowWillStartLiveResize(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow, w === window, heightInFlight == nil else { return }
+        resizedFrom = w.frame.height
+    }
+
     /// Store the user's drag-resize (borderless window: frame == content size). Wave takes the
     /// width only: its height always fits its content, and is put back when the drag ends.
     func windowDidEndLiveResize(_ notification: Notification) {
-        guard let w = notification.object as? NSWindow else { return }
-        let height = analyzerStyle == .wave ? Self.storedSize().height : Double(w.frame.height)
-        Self.store(OverlaySize(width: Double(w.frame.width), height: height))
+        guard let w = notification.object as? NSWindow, w === window, let from = resizedFrom else { return }
+        let dragged = analyzerStyle == .wave ? 0 : w.frame.height - from
+        givenSize = givenSize.dragged(toWidth: Double(w.frame.width), heightBy: Double(dragged))
+        resizedFrom = nil
+        Self.store(givenSize)
         // A drag of an edge moved the overlay too: of the left one its origin, of the right
         // one its distance from the screen's edge, which is where it is put with no place stored.
         storePosition()
-        // On the next turn of the run loop: the resize may still count as under way here, and
-        // the fit refuses to run during one.
+        // On the next turn of the run loop: the resize may still count as under way here.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.analyzerStyle == .wave { self.applyHeight(animated: false) }
+            self.applyHeight(animated: false)
             self.updatePresence()   // out of the user's hand
         }
     }
@@ -891,7 +933,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         lastActivity = now
         // In the user's hand, or under the pointer: it must not go away during a drag, which
         // the time it shows itself for after it is switched on is there for.
-        let inHand = isMoving || isGripDragging || window?.inLiveResize == true || (isHovered && pointerIsOver)
+        let inHand = isMoving || isGripDragging || resizedFrom != nil || (isHovered && pointerIsOver)
         // Only Wave draws the text: the other styles would stay as an empty plate for it.
         let held = (analyzerStyle == .wave && freshLineId != nil && !freshExpired) || inGrace || inHand
         let wanted = OverlayPresence.isOnScreen(.init(
@@ -950,7 +992,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
                 // Laid out before it fades in, so what the views measure sizes the window while
                 // it is still out of sight.
                 w.contentView?.layoutSubtreeIfNeeded()
-                if analyzerStyle == .wave { applyHeight(animated: false) }
+                applyHeight(animated: false)
             }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.08   // short: a recording alone has waited already
@@ -1065,15 +1107,14 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 // MARK: - Pictures without a screen (`--render-overlay`)
 
 extension TranscriptionOverlay {
-    /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026), REMOVE THE LAYOUT NOT CHOSEN. Who speaks has a line
-    /// of its own under the full wave, and the overlay grows by it while a name shows. Without: the name
-    /// is in the row, the wave a quarter lower, the overlay keeps its size. A picture alone can ask for
-    /// it (`Scene.nameUnderWave`): in the running app nothing is staged.
-    var nameUnderWave: Bool { staging?.nameUnderWave ?? false }
-
     /// The moment the speaking wave is drawn at in a picture, so that two pictures of it show the same
     /// wave; nil in the running app, where nothing is staged and it moves.
     var stillMoment: Double? { staging?.moment }
+    /// What LED Bars, Graph and Curtain draw in a picture, in place of the sound that is not there. Nil
+    /// in the running app, as above.
+    var stillBands: [Float]? { staging?.bands }
+    /// How much of the pause that ends a recording is over in a picture, 0 to 1. Nil in the running app.
+    var stillPause: Double? { staging?.pause }
 
     /// One state of the overlay to draw, see `OverlaySnapshotMode`.
     struct Scene {
@@ -1084,11 +1125,13 @@ extension TranscriptionOverlay {
         /// LED Bars, Graph and Curtain keep the height they are given; Wave fits its content.
         var height: Double = OverlaySize.minHeight
         var recorder: AudioRecorder.State = .idle
+        /// How long the recorder has been recording: by default longer than a shortcut takes.
+        var recordingFor: TimeInterval = 1
         var speaking = false
         /// Who speaks, as a program sends it.
         var from: String?
-        /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026), see `TranscriptionOverlay.nameUnderWave`.
-        var nameUnderWave = false
+        /// The name must not show in this state. In every other scene with `from` it must.
+        var hidesName = false
         var mode: InteractionMode = .holdToTalk
         var message: String?
         var messageIsError = false
@@ -1098,11 +1141,15 @@ extension TranscriptionOverlay {
         var newestIsFresh = false
         /// Microphone levels for the wave, 0…1.
         var levels: [Float] = []
+        /// The sound for LED Bars, Graph and Curtain, 0…1.
+        var bands: [Float]?
+        /// How much of the pause that ends a Hands-Free recording is over (`stillPause`).
+        var pause: Double?
         var reducesTransparency = false
         var increasesContrast = false
         var hovered = false
         /// Where the speaking wave stands (`stillMoment`). An average wave whose crest, at the smallest
-        /// width, is as high as it gets: that is where a lower wave shows.
+        /// width, is as high as it gets.
         var moment = 11.25
         /// The glass face as macOS 14 and 15 get it: a blur and an edge, no system glass.
         var beforeSystemGlass = false
@@ -1111,11 +1158,12 @@ extension TranscriptionOverlay {
     fileprivate struct Staging {
         let size: OverlaySize
         let moment: Double
+        let bands: [Float]?
+        let pause: Double?
         let reducesTransparency: Bool
         let increasesContrast: Bool
         let screen: NSRect
         let beforeSystemGlass: Bool
-        let nameUnderWave: Bool
     }
 
     /// A staged window's SwiftUI content, and what stands in a picture for the face behind it,
@@ -1147,11 +1195,11 @@ extension TranscriptionOverlay {
         freshWork?.cancel()
         freshWork = nil
         staging = Staging(size: OverlaySize(width: scene.width, height: scene.height), moment: scene.moment,
+                          bands: scene.bands, pause: scene.pause,
                           reducesTransparency: scene.reducesTransparency,
                           increasesContrast: scene.increasesContrast,
                           screen: NSRect(origin: .zero, size: screen),
-                          beforeSystemGlass: scene.beforeSystemGlass,
-                          nameUnderWave: scene.nameUnderWave)
+                          beforeSystemGlass: scene.beforeSystemGlass)
         analyzerStyle = scene.style
         face = scene.face
         interactionMode = scene.mode
@@ -1164,6 +1212,8 @@ extension TranscriptionOverlay {
         statusText = scene.message
         statusIsError = scene.messageIsError
         recorderState = scene.recorder
+        recordingWork?.cancel()   // a picture waits for nothing
+        recordingFor = scene.recorder == .recording ? scene.recordingFor : nil
         currentRecorder.state = scene.recorder
         currentRecorder.wave = WaveLevels(showing: scene.levels)
         isHovered = scene.hovered
@@ -1187,7 +1237,7 @@ extension TranscriptionOverlay {
 
 // MARK: - Measured heights
 
-/// The height of the row with the badge and the wave (or a message in full).
+/// The height of the row with the badge and the wave, who speaks included (or a message in full).
 private struct TopHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
@@ -1195,6 +1245,12 @@ private struct TopHeightKey: PreferenceKey {
 
 /// The height the dictated text needs at the window's width. Zero when none is shown.
 private struct TextHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// The height of the line that says who speaks under the bars of LED Bars. Zero when no name shows.
+private struct NameHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
@@ -1254,26 +1310,52 @@ struct OverlayView: View {
     }
 
     // LED Bars / Graph / Curtain: marquee and bands. Their colours were made for a dark face,
-    // so on glass they keep a dark plate.
+    // so on glass they keep a dark plate. Under them LED Bars says who speaks, outside of what is drawn
+    // again for the sound (`WaveformBar`).
     private func analyzerLayout(recorder: AudioRecorder) -> some View {
         let plated = overlay.onGlass
-        let dark = OWTheme.creamDarkPage
-        return ZStack(alignment: .bottom) {
-            WaveformBar(recorder: recorder, isTTSPlaying: overlay.isTTSPlaying,
-                        statusIsError: overlay.statusIsError, statusText: overlay.statusText,
-                        style: overlay.analyzerStyle, onDarkPlate: plated)
-            if overlay.interactionMode == .handsFree {
-                SilenceProgressBar(recorder: recorder)
-                    .frame(height: 1.5)
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 3)
+        let edge = plated ? OverlayMetrics.edge : 0
+        let ground = overlay.drawnFace.ground(theme: ThemeManager.shared.theme)
+        func colour(_ token: KeyPath<OWPalette, UInt32>) -> Color {
+            .ow(ground.light[keyPath: token], ground.dark[keyPath: token])
+        }
+        return VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
+                WaveformBar(recorder: recorder, isTTSPlaying: overlay.isTTSPlaying,
+                            statusIsError: overlay.statusIsError, statusText: overlay.statusText,
+                            style: overlay.analyzerStyle, onDarkPlate: plated, stillBands: overlay.stillBands)
+                if overlay.interactionMode == .handsFree, overlay.shownCallerName == nil {
+                    SilenceProgressBar(recorder: recorder, track: colour(\.line),
+                                       fill: colour(OverlayWaveState.recording.colour), stillPause: overlay.stillPause)
+                        .frame(height: 1.5)
+                        .padding(.horizontal, 18)
+                        .padding(.bottom, 3)
+                }
+            }
+            .frame(height: overlay.barsHeight.map { max($0 - edge * 2, 0) })
+            if let callerName = overlay.shownCallerName {
+                // The dark plate is enough for text. The filled face lets a quarter through in a dark
+                // theme, so there the line gets one of its own.
+                OverlaySpeakerLine(callerName: callerName, ink: colour(\.ink),
+                                   plate: plated ? .clear : colour(\.page).opacity(overlay.plate(OverlayMetrics.textPlate)))
+                    // Nor has it a margin around the bars: clear of its rounded corners.
+                    .padding(.horizontal, OverlayMetrics.edge - edge)
+                    .padding(.top, OverlayMetrics.nameGap)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .reportsHeight(NameHeightKey.self)
             }
         }
+        // The plate goes with the window, and what is on it stays at the top: while the window grows
+        // for a name, or shrinks after it, the bars stand as they are.
+        .frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
+        .clipped()
         .background(plated
             ? RoundedRectangle(cornerRadius: OverlayMetrics.plateRadius, style: .continuous)
-                .fill(Color.ow(dark, dark).opacity(overlay.plate(OverlayMetrics.analyzerPlate)))
+                .fill(colour(\.page).opacity(overlay.plate(OverlayMetrics.analyzerPlate)))
             : nil)
-        .padding(plated ? OverlayMetrics.edge : 0)
+        .padding(edge)
+        .saysItsState(overlay)
+        .onPreferenceChange(NameHeightKey.self) { overlay.noteMeasured(name: $0, from: generation) }
     }
 
     // Wave: the badge and the wave, the dictated text under them, the grip on hover.
@@ -1416,6 +1498,90 @@ struct OverlayView: View {
     }
 }
 
+// MARK: - What it says, in every style
+
+extension AudioRecorder.State {
+    /// The state as the Kit's rules for the badge and the wave take it.
+    var inOverlay: OverlayBadge.Recorder {
+        switch self {
+        case .idle: return .idle
+        case .recording: return .recording
+        case .uploading: return .transcribing
+        case .listening: return .listening
+        }
+    }
+}
+
+extension TranscriptionOverlay {
+    var badge: OverlayBadge {
+        OverlayBadge.current(recorder: recorderState.inOverlay, speaking: isTTSPlaying,
+                             hasStatus: statusText != nil, statusIsError: statusIsError)
+    }
+
+    /// Who speaks, while the overlay says so. The one place its name is read.
+    var shownCallerName: String? {
+        OverlaySpeaker.shown(callerName: callerName, style: analyzerStyle, reading: isTTSPlaying,
+                             recordingFor: recordingFor, hasMessage: statusText != nil)
+    }
+
+    /// The state in words, with a message in full: for VoiceOver. A recording comes before a message.
+    fileprivate var words: String {
+        if recorderState != .recording, let statusText { return statusText }
+        return OverlaySpeaker.state(badge, callerName: shownCallerName)
+    }
+
+    /// The words the narrow overlay has no room for.
+    fileprivate var tooltip: String {
+        switch badge {
+        case .recording:
+            switch interactionMode {
+            case .holdToTalk: return "Recording. Release \(pttKeyLabel) to stop."
+            case .pressToTalk: return "Recording. Press \(pttKeyLabel) to stop."
+            case .handsFree: return "Recording. A pause ends it."
+            }
+        case .idle: return "Open Whisperer. Drag to move it."
+        case .loading, .problem, .transcribing, .speaking, .listening: return words
+        }
+    }
+}
+
+private extension View {
+    /// The state in words, for the pointer and for VoiceOver: the same in every style.
+    func saysItsState(_ overlay: TranscriptionOverlay) -> some View {
+        contentShape(Rectangle())
+            .help(overlay.tooltip)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Open Whisperer")
+            .accessibilityValue(overlay.words)
+    }
+}
+
+/// "atlas speaks", under the wave and under the bars of LED Bars. Two texts: a name too long for the
+/// row gives way and ends in "…", and the app's own word stays in view behind it; the tooltip has the
+/// whole name. Another program wrote the name: drawn as it is (`verbatim`), so no part of it becomes
+/// a link, at a height of its own and cut there, so no script and no accent makes the overlay higher
+/// than by this one line, or reaches what stands above it.
+private struct OverlaySpeakerLine: View {
+    let callerName: String
+    let ink: Color
+    let plate: Color
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(verbatim: callerName)
+            Text(verbatim: OverlaySpeaker.speaks)
+                .fixedSize()
+        }
+        .font(.custom("Outfit", size: 11))
+        .foregroundColor(ink)
+        .lineLimit(1)
+        .padding(.horizontal, 6)
+        .frame(height: OverlayMetrics.nameHeight)
+        .background(RoundedRectangle(cornerRadius: OverlayMetrics.plateRadius, style: .continuous).fill(plate))
+        .clipped()
+    }
+}
+
 // MARK: - The row with the badge and the wave
 
 /// What the overlay is doing: a badge and the wave, or a message in full in the wave's place.
@@ -1424,17 +1590,7 @@ struct OverlayView: View {
 struct OverlayTopRow: View {
     @ObservedObject var overlay: TranscriptionOverlay
 
-    private var badge: OverlayBadge {
-        let recorder: OverlayBadge.Recorder
-        switch overlay.recorderState {
-        case .idle: recorder = .idle
-        case .recording: recorder = .recording
-        case .uploading: recorder = .transcribing
-        case .listening: recorder = .listening
-        }
-        return OverlayBadge.current(recorder: recorder, speaking: overlay.isTTSPlaying,
-                                    hasStatus: overlay.statusText != nil, statusIsError: overlay.statusIsError)
-    }
+    private var badge: OverlayBadge { overlay.badge }
 
     /// A message is shown in full, in place of the wave: the end of the sentence is where it
     /// says what to do. A recording keeps its wave.
@@ -1444,19 +1600,12 @@ struct OverlayTopRow: View {
 
     private var casing: Double { overlay.plate(OverlayMetrics.casing) }
 
-    /// Who speaks, while the row says so.
-    private var callerName: String? {
-        OverlaySpeaker.shown(callerName: overlay.callerName, reading: overlay.isTTSPlaying,
-                             recording: overlay.recorderState == .recording, hasMessage: message != nil)
-    }
-
     var body: some View {
-        // The row makes room for the name inside its own height. Not so in the other layout.
-        let isLow = callerName != nil && !overlay.nameUnderWave
         Group {
             if let message {
                 HStack(alignment: .top, spacing: 8) {
-                    OverlayBadgeView(badge: badge, showsWord: false, theme: ThemeManager.shared.theme)
+                    OverlayBadgeView(badge: badge, reading: overlay.isTTSPlaying, showsWord: false,
+                                     theme: ThemeManager.shared.theme)
                         .padding(.top, 4)   // level with the first line of the message
                     Text(message)
                         .font(.custom("Outfit", size: 11))
@@ -1468,105 +1617,65 @@ struct OverlayTopRow: View {
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(textPlate)
+                        .background(RoundedRectangle(cornerRadius: OverlayMetrics.plateRadius, style: .continuous)
+                            .fill(textPlateColor))
                 }
             } else {
-                HStack(alignment: overlay.nameUnderWave ? .top : .center, spacing: 8) {
-                    OverlayBadgeView(badge: badge, showsWord: overlay.isWide, theme: ThemeManager.shared.theme)
-                        .padding(.top, overlay.nameUnderWave ? 4 : 0)   // level with the wave, not with both
+                HStack(alignment: .top, spacing: 8) {
+                    OverlayBadgeView(badge: badge, reading: overlay.isTTSPlaying, showsWord: overlay.isWide,
+                                     theme: ThemeManager.shared.theme)
+                        .frame(height: OverlayMetrics.waveHeight)   // level with the wave, not with the name too
                     VStack(alignment: .leading, spacing: OverlayMetrics.nameGap) {
                         OverlayWave(recorder: overlay.currentRecorder,
-                                    speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,
+                                    reading: overlay.isTTSPlaying,
                                     onScreen: overlay.isOnScreen, onGlass: overlay.onGlass, casing: casing,
                                     theme: ThemeManager.shared.theme, stillMoment: overlay.stillMoment)
-                            .frame(height: isLow ? OverlayMetrics.namedWaveHeight : OverlayMetrics.waveHeight)
+                            .frame(height: OverlayMetrics.waveHeight)
                             .frame(maxWidth: .infinity)
-                        if let callerName { nameLine(callerName) }
+                        if let callerName = overlay.shownCallerName {
+                            OverlaySpeakerLine(callerName: callerName, ink: OWColor.ink, plate: textPlateColor)
+                        }
                     }
                 }
             }
         }
         .padding(.leading, 8)
         .padding(.trailing, 12)
-        .padding(.vertical, isLow ? OverlayMetrics.namedEdge : 8)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: OverlayMetrics.rowHeight, alignment: .leading)
         .overlay(alignment: .bottom) {
             // Hands-free: the pause that ends a recording, counted under the wave. Empty while a
-            // reply is read, and in the way of the name.
-            if overlay.interactionMode == .handsFree, message == nil, callerName == nil {
+            // reply is read, and under a name it would read as a line drawn under that.
+            if overlay.interactionMode == .handsFree, message == nil, overlay.shownCallerName == nil {
                 SilenceProgressBar(recorder: overlay.currentRecorder,
                                    track: overlay.onGlass ? OWColor.page.opacity(casing) : OWColor.line,
-                                   fill: overlay.onGlass ? OWColor.accentDeep : OWColor.accent)
+                                   fill: OWColor.token(OverlayWaveState.recording.colour), stillPause: overlay.stillPause)
                     .frame(height: 2)
                     .padding(.leading, 36)
                     .padding(.trailing, 12)
                     .padding(.bottom, 3)
             }
         }
-        .contentShape(Rectangle())
-        .help(tooltip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Open Whisperer")
-        .accessibilityValue(message ?? OverlaySpeaker.state(badge.word.isEmpty ? "Ready" : badge.word, callerName: callerName))
+        .saysItsState(overlay)
     }
 
     /// The plate under text: on glass only, the themed face is that colour already.
-    private var textPlate: some View {
-        RoundedRectangle(cornerRadius: OverlayMetrics.plateRadius, style: .continuous)
-            .fill(overlay.onGlass ? OWColor.page.opacity(overlay.plate(OverlayMetrics.textPlate)) : Color.clear)
-    }
-
-    /// "From atlas", on a plate that starts where the wave does. A name too long for the row ends in
-    /// "…"; the tooltip has all of it. Another program wrote it: drawn as it is (`verbatim`), so no part
-    /// of it becomes a link, at a height of its own and cut there, so no script and no accent moves
-    /// the window or reaches the wave.
-    private func nameLine(_ name: String) -> some View {
-        Text(verbatim: OverlaySpeaker.line(name))
-            .font(.custom("Outfit", size: 11))
-            .foregroundColor(OWColor.ink)
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .frame(height: OverlayMetrics.nameHeight)
-            .background(textPlate)
-            .clipped()
-    }
-
-    /// The words the narrow overlay has no room for.
-    private var tooltip: String {
-        let key = overlay.pttKeyLabel
-        switch badge {
-        case .recording:
-            switch overlay.interactionMode {
-            case .holdToTalk: return "Recording. Release \(key) to stop."
-            case .pressToTalk: return "Recording. Press \(key) to stop."
-            case .handsFree: return "Recording. A pause ends it."
-            }
-        case .idle: return "Open Whisperer. Drag to move it."
-        case .loading, .problem: return overlay.statusText ?? ""
-        case .transcribing, .speaking, .listening: return OverlaySpeaker.state(badge.word, callerName: callerName)
-        }
+    private var textPlateColor: Color {
+        overlay.onGlass ? OWColor.page.opacity(overlay.plate(OverlayMetrics.textPlate)) : Color.clear
     }
 }
 
 /// The state, as a symbol on a disc of the page colour; with its word where there is room.
 struct OverlayBadgeView: View {
     let badge: OverlayBadge
+    /// A text is read aloud: the sign takes the wave's green then, the ear of Hands-Free too.
+    let reading: Bool
     /// The overlay is wide enough for the word. The slot keeps its width for every state, so the
     /// wave does not jump when the state changes.
     let showsWord: Bool
-    /// Not read: with it, a change of theme makes SwiftUI draw the badge again. Its other two
+    /// Not read: with it, a change of theme makes SwiftUI draw the badge again. Its other
     /// inputs stay the same then, and the body was skipped, old colours and all.
     let theme: OWTheme
-
-    private var color: Color {
-        switch badge {
-        case .idle: return OWColor.live
-        case .recording: return OWColor.recording
-        case .transcribing, .loading: return OWColor.warn
-        case .speaking, .listening: return OWColor.accentDeep
-        case .problem: return OWColor.danger
-        }
-    }
 
     var body: some View {
         let word = showsWord ? badge.word : ""
@@ -1574,7 +1683,7 @@ struct OverlayBadgeView: View {
             Image(systemName: badge.symbol)
                 // The resting dot is small, as the dot it replaces was.
                 .font(.system(size: badge == .idle ? 7 : 10, weight: .semibold))
-                .foregroundColor(color)
+                .foregroundColor(OWColor.token(badge.colour(reading: reading)))
                 .frame(width: OverlayMetrics.badgeSize, height: OverlayMetrics.badgeSize)
             if !word.isEmpty {
                 Text(word)
@@ -1651,13 +1760,15 @@ struct WaveformBar: View {
     /// Drawn on the dark plate these styles keep on glass: the marquee takes its colours from
     /// the dark palette they were made for, whatever the theme, and its dots have no glow.
     var onDarkPlate: Bool = false
+    /// For a picture: draw this, not the sound there is.
+    var stillBands: [Float]? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Reduce Motion: a fixed picture while recording or speaking, blank otherwise. Both are kept,
     /// not built each time: an unchanged value is what stops SwiftUI from redrawing on every level.
     private static let stillPicture = OverlayWave.stillLevels(count: SpectrumBands.bandCount).map { Float($0) }
     private static let blankPicture = [Float](repeating: 0, count: SpectrumBands.bandCount)
-    private var stillBands: [Float] {
+    private var stillPictureNow: [Float] {
         recorder.state == .recording || (isTTSPlaying && recorder.state == .idle) ? Self.stillPicture : Self.blankPicture
     }
 
@@ -1679,17 +1790,17 @@ struct WaveformBar: View {
                 marquee(word: statusIsError ? "ERROR" : "LOADING", color: marqueeColor,
                         still: reduceMotion || statusIsError)
             } else {
-                let live = (isTTSPlaying && recorder.state == .idle)
-                    ? playbackMeter.spectrumBands : recorder.spectrumBands
+                let live = stillBands ?? ((isTTSPlaying && recorder.state == .idle)
+                    ? playbackMeter.spectrumBands : recorder.spectrumBands)
                 // Idle (all-zero bands) renders a blank, paused canvas — the
                 // overlay stays quiet when nothing is happening (Hakan's call,
                 // 2026-07-20, reversing 90cc1ac's STANDBY marquee).
-                let bands = reduceMotion ? stillBands : live.isEmpty
+                let bands = reduceMotion ? stillPictureNow : live.isEmpty
                     ? [Float](repeating: 0, count: SpectrumBands.bandCount) : live
                 switch style {
                 case .wave: EmptyView()   // drawn by `OverlayTopRow`
-                case .ledBars: LEDBarsStyleView(bands: bands, still: reduceMotion)
-                case .graph: GraphStyleView(bands: bands, still: reduceMotion)
+                case .ledBars: LEDBarsStyleView(bands: bands, still: reduceMotion || stillBands != nil)
+                case .graph: GraphStyleView(bands: bands, still: reduceMotion || stillBands != nil)
                 case .curtain: CurtainStyleView(bands: bands)
                 }
             }
@@ -1760,13 +1871,14 @@ struct WaveformBar: View {
 /// Vertical bars mirrored around the centre line: the last levels the microphone gave while
 /// recording, a synthesized blend of sines while a reply is read, a row of dots at rest.
 ///
-/// On glass each bar is one solid colour inside a casing of the page colour, so it reads over
-/// any backdrop; on the themed face it keeps the gradients of 1.6.0. The recorder does not publish
-/// its levels: this view reads them on its own clock.
+/// Red while recording, green while a text is read aloud, gold while Hands-Free waits for its start
+/// word (`OverlayWaveColour`, Kit). On glass each bar is one solid colour inside a casing of the page
+/// colour, so it reads over any backdrop; on the themed face the bars have a gradient, as since 1.6.0.
+/// The recorder does not publish its levels: this view reads them on its own clock.
 struct OverlayWave: View {
     @ObservedObject var recorder: AudioRecorder
-    /// A reply is being read and nothing is recorded.
-    var speaking: Bool
+    /// A reply, or a voice preview, is read aloud.
+    var reading: Bool
     /// The overlay's window is on screen. A `TimelineView` runs on in a window that is not, and
     /// Hands-Free listens for hours.
     var onScreen: Bool
@@ -1779,40 +1891,14 @@ struct OverlayWave: View {
     var stillMoment: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// How the bars are coloured.
-    enum Look {
-        /// Recording, or reading a reply.
-        case active
-        /// Hands-free, waiting for the start word.
-        case listening
-        /// Transcribing.
-        case working
-        case rest
-    }
-
-    // Computed, NOT `static let`. A `static let` is evaluated once per process, which would
-    // freeze the palette at whichever theme was active when the overlay first drew: the bars
-    // stayed gold after switching to Dark or Sky, until relaunch.
-    private static var waveColors: [Color] {
-        [OWColor.accent.opacity(0.55), OWColor.accent, OWColor.accentDeep]
-    }
-    private static var idleColors: [Color] {
-        [OWColor.inkFaint, OWColor.inkSoft, OWColor.inkFaint]
-    }
-    private static var listeningColors: [Color] {
-        [OWColor.accent, OWColor.accentDeep, OWColor.accent]
-    }
-
-    private var look: Look {
-        switch recorder.state {
-        case .recording: return .active
-        case .listening: return .listening
-        case .uploading: return .working
-        case .idle: return .rest
-        }
-    }
+    /// Whether the moving wave of a text read aloud is drawn, in place of the microphone's levels: only
+    /// while the microphone is closed.
+    private var speaking: Bool { reading && recorder.state == .idle }
 
     var body: some View {
+        // What the bars' colour says. In Hands-Free they are the microphone's while a text is read,
+        // and green then too.
+        let state = OverlayWaveState.current(recorder: recorder.state.inOverlay, reading: reading)
         // `Canvas`, not `Shape.fill`. Both moving branches redraw constantly — the speaking
         // animation for the whole reply, the recording wave while the microphone is open —
         // and a Shape rebuilds a 50-bar `Path` *and* a fresh view identity to diff on every one
@@ -1820,13 +1906,13 @@ struct OverlayWave: View {
         // core with the overlay visible and 4.1% with it hidden.
         if reduceMotion {
             let active = recorder.state == .recording || speaking
-            StillWave(look: active ? .active : look, levels: active ? Self.stillLevels(count: Self.levelCount) : Self.flat,
+            StillWave(state: state, levels: active ? Self.stillLevels(count: Self.levelCount) : Self.flat,
                       onGlass: onGlass, casing: casing, theme: theme)
         } else if speaking {
             TimelineView(.animation(minimumInterval: Self.frameInterval)) { timeline in
                 Canvas { context, size in
                     let time = stillMoment ?? timeline.date.timeIntervalSinceReferenceDate
-                    Self.draw(Self.ttsLevels(count: Self.levelCount, time: time), look: .active,
+                    Self.draw(Self.ttsLevels(count: Self.levelCount, time: time), state: state,
                               in: &context, size: size, onGlass: onGlass, casing: casing)
                 }
             }
@@ -1838,7 +1924,7 @@ struct OverlayWave: View {
                 let levels = recorder.wave.shown(at: ProcessInfo.processInfo.systemUptime,
                                                  listening: recorder.state == .listening).map { CGFloat($0) }
                 Canvas { context, size in
-                    Self.draw(levels, look: look, taper: .newestLast,
+                    Self.draw(levels, state: state, taper: .newestLast,
                               in: &context, size: size, onGlass: onGlass, casing: casing)
                 }
             }
@@ -1849,7 +1935,7 @@ struct OverlayWave: View {
     /// badge says which. A view of its own, so the recorder's level updates leave it unchanged
     /// and nothing is redrawn.
     private struct StillWave: View, Equatable {
-        let look: Look
+        let state: OverlayWaveState
         let levels: [CGFloat]
         let onGlass: Bool
         let casing: Double
@@ -1857,7 +1943,7 @@ struct OverlayWave: View {
 
         var body: some View {
             Canvas { context, size in
-                OverlayWave.draw(levels, look: look, in: &context, size: size, onGlass: onGlass, casing: casing)
+                OverlayWave.draw(levels, state: state, in: &context, size: size, onGlass: onGlass, casing: casing)
             }
         }
     }
@@ -1865,21 +1951,21 @@ struct OverlayWave: View {
     private static let levelCount = 50
     private static let flat = [CGFloat](repeating: 0, count: levelCount)
 
-    private static func draw(_ levels: [CGFloat], look: Look, taper: WaveTaper = .symmetric,
+    private static func draw(_ levels: [CGFloat], state: OverlayWaveState, taper: WaveTaper = .symmetric,
                              in context: inout GraphicsContext, size: CGSize, onGlass: Bool, casing: Double) {
         if onGlass {
             // The casing first: the same bars, a point larger all round, in the page colour.
             context.fill(bars(levels: levels, size: size, taper: taper, outset: 1),
                          with: .color(OWColor.page.opacity(casing)))
-            let color = look == .active || look == .listening ? OWColor.accentDeep : OWColor.inkSoft
-            context.fill(bars(levels: levels, size: size, taper: taper), with: .color(color))
-        } else {
-            context.opacity = look == .working ? 0.5 : look == .rest ? 0.4 : 1
-            let colors = look == .active ? waveColors : look == .listening ? listeningColors : idleColors
-            context.fill(bars(levels: levels, size: size, taper: taper),
-                         with: .linearGradient(Gradient(colors: colors), startPoint: .zero,
-                                               endPoint: CGPoint(x: size.width, y: 0)))
         }
+        // Resolved at every draw, never kept: a stored colour would hold the theme it was made in.
+        let colour = OverlayWaveColour.of(state, face: onGlass ? .glass : .themed)
+        let colors = colour.stops.map { OWColor.token($0.colour).opacity($0.opacity) }
+        context.opacity = colour.opacity
+        context.fill(bars(levels: levels, size: size, taper: taper),
+                     with: colors.count == 1 ? .color(colors[0])
+                        : .linearGradient(Gradient(colors: colors), startPoint: .zero,
+                                          endPoint: CGPoint(x: size.width, y: 0)))
     }
 
     /// The bars for the last levels that fit: 2 pt wide with 2 pt between them, centred; at a
@@ -1943,16 +2029,20 @@ struct OverlayWave: View {
 
 // MARK: - Silence Progress Bar
 
+/// The pause that ends a Hands-Free recording. It fills in the colour the wave has then
+/// (`OverlayWaveState`): it counts only while something is recorded, and gold means that the app waits
+/// for its start word.
 struct SilenceProgressBar: View {
     @ObservedObject var recorder: AudioRecorder
-    var track: Color = OWColor.line
-    /// Gold reads as "completing a valuable action" (the pause that ends a recording).
-    var fill: Color = OWColor.accent
+    let track: Color
+    let fill: Color
+    /// For a picture: this much of the pause is over.
+    let stillPause: Double?
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.05, paused: !isCounting)) { timeline in
             GeometryReader { geo in
-                let progress = silenceProgress(at: timeline.date)
+                let progress = stillPause.map { CGFloat($0) } ?? silenceProgress(at: timeline.date)
                 ZStack(alignment: .leading) {
                     // Track (always visible)
                     RoundedRectangle(cornerRadius: 2)
