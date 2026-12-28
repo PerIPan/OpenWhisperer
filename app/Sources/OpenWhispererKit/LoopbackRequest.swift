@@ -25,6 +25,9 @@ public struct SpeechRequest: Equatable, Sendable {
     public let input: String
     /// Checked like the `speak` tool's; nil means the voice chosen in Settings.
     public let voice: String?
+    /// `from`: who speaks, for the overlay (`SpeakerName`); nil without a name that can be shown.
+    /// Whatever it holds, the text is taken.
+    public let callerName: String?
 
     /// Nil when the body is not a JSON object or holds no text. Pocket's program fails on empty
     /// text, and three failed runs in a row pause the voice for every agent. A `speed` is ignored:
@@ -35,6 +38,7 @@ public struct SpeechRequest: Equatable, Sendable {
               !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         self.input = input
         voice = MCPServer.validVoiceID(json["voice"] as? String)
+        callerName = SpeakerName.cleaned(json["from"] as? String)
     }
 }
 

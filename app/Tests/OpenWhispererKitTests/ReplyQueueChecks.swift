@@ -26,6 +26,13 @@ func replyQueueFailures() -> [String] {
     check(!queue.isIdle, "the last text is still being spoken")
     check(queue.next() == nil && queue.current == nil && queue.isIdle, "idle once the last one is over")
 
+    // Who speaks stays with its own text; one without a name has none, whoever spoke before it.
+    var named = ReplyQueue()
+    _ = named.add(text: "one", voice: "", callerName: "atlas")
+    _ = named.add(text: "two", voice: "")
+    _ = named.add(text: "three", voice: "", callerName: "release")
+    check((0..<3).map { _ in named.next()?.callerName } == ["atlas", nil, "release"], "each text carries its own speaker's name")
+
     // Ids: another program keeps them, so one must never name another text, not even after the app
     // was started again (a new queue).
     var other = ReplyQueue()

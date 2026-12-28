@@ -32,6 +32,20 @@ func loopbackRequestFailures() -> [String] {
         failures.append("SpeechRequest: an unknown voice should fall back to the one in Settings")
     }
 
+    // Who speaks. A bad `from` never refuses the text, and never leaves a name.
+    if request(#"{"input":"Hi.","voice":"pocket:vera","from":" atlas\n"}"#)?.callerName != "atlas" {
+        failures.append("SpeechRequest: `from` is not read as the caller's name, cleaned")
+    }
+    for bad in ["7", "true", "null", #"["atlas"]"#, #"{"name":"atlas"}"#, #""""#, #"" \n""#, #""\u3164\u200b""#, #""\ud83d\udea8""#, #"":""#] {
+        let got = request(#"{"input":"Hi.","voice":"pocket:vera","from":\#(bad)}"#)
+        if got?.input != "Hi." || got?.voice != "pocket:vera" || got?.callerName != nil {
+            failures.append("SpeechRequest: a `from` of \(bad) should leave the text and the voice as they are, and no name; got \(String(describing: got))")
+        }
+    }
+    if full == nil || full?.callerName != nil {
+        failures.append("SpeechRequest: without `from` there is no name")
+    }
+
     // Without an id nothing is stopped: it must never come to mean "everything".
     func stop(_ body: String) -> StopRequest? { StopRequest(body: Data(body.utf8)) }
     for nothing in ["", "{}", "[]", "not json", #""all""#, #"{"id":""}"#, #"{"id":" \n"}"#, #"{"id":null}"#, #"{"id":7}"#,
