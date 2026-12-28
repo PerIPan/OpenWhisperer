@@ -47,6 +47,10 @@ enum OverlaySnapshotMode {
                 var line = "\(scene.name): \(SnapshotDrawing.measure(size)), face=\(staged.drawnFace.rawValue)"
                     + (staged.hasSystemGlass ? " systemGlass" : "") + " text=\(SnapshotDrawing.points(staged.textAreaHeight)) pt"
                     + (staged.textScrolls ? " scrolls" : "")
+                if let blur = SnapshotDrawing.blur(of: staged.content) {
+                    line += " " + blur
+                    failed = true
+                }
                 // The content must fill the face: the system's glass only promises to hold it.
                 let content = staged.content.frame.size
                 if abs(content.width - size.width) > 0.5 || abs(content.height - size.height) > 0.5 {

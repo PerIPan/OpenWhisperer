@@ -83,7 +83,8 @@ enum ScreenshotMode {
             for scene in nameLayoutsOnly ? nameLayouts : [overlay] {
                 autoreleasepool {
                     let staged = TranscriptionOverlay.shared.stage(scene, screen: OverlaySnapshotMode.screen)
-                    save(staged.flatMap(picture), as: scene.name + suffix, staged?.size ?? .zero)
+                    save(staged.flatMap(picture), as: scene.name + suffix, staged?.size ?? .zero,
+                         faults: SnapshotDrawing.blur(of: staged?.content).map { [$0] } ?? [])
                 }
             }
         }

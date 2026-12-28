@@ -23,6 +23,14 @@ enum SnapshotDrawing {
         method_setImplementation(method, imp_implementationWithBlock(block))
     }
 
+    /// What is wrong when the window of `view` gives its views another scale than the pictures': their text
+    /// is drawn blurred. No size shows it, the pixels of a file least of all. Nil when the scale is right.
+    @MainActor
+    static func blur(of view: NSView?) -> String? {
+        let told = view?.window?.backingScaleFactor ?? 0
+        return told == scale ? nil : "IS BLURRED: pixels per point \(points(told)), not \(points(scale))"
+    }
+
     /// What is behind the face: a bright page of text, a dark one, and a busy picture.
     enum Page: CaseIterable {
         case paper, night, picture

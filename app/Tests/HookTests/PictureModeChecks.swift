@@ -135,8 +135,21 @@ func pictureModeFailures() -> [String] {
     // the answer is given has asked already, and its text is blurred.
     let sharp = "SnapshotDrawing.actAsOnADisplay()"
     let firstWindow = ["OverlaySnapshotMode.swift": "TranscriptionOverlay.shared", modes[0]: "StagedApp()", modes[1]: "StagedApp()"]
-    for (name, first) in firstWindow where !comes(sharp, before: [first], in: functionBody(named: "run", in: code[name] ?? "") ?? "") {
-        failures.append("\(name): run must call \(sharp) before \(first), or the texts are blurred on a Mac with no display")
+    for (name, first) in firstWindow {
+        let run = functionBody(named: "run", in: code[name] ?? "") ?? ""
+        // A line of its own, under no condition: every brace before it is closed again.
+        let before = run.range(of: sharp).map { run[..<$0.lowerBound] } ?? "{"
+        if !comes(sharp, before: [first], in: run) || !statements(of: "run", in: code[name] ?? "").contains(sharp)
+            || before.filter({ $0 == "{" }).count != before.filter({ $0 == "}" }).count {
+            failures.append("\(name): run must call \(sharp) as a statement of its own, before \(first), or the texts are blurred on a Mac with no display")
+        }
+    }
+    // And each mode looks at what its windows were really told, then ends with an error. The windows' own
+    // faults are asked for by both modes that draw them.
+    let looks = "SnapshotDrawing.blur(of:"
+    for (name, asker) in ["OverlaySnapshotMode.swift": "run", modes[0]: "faults", modes[1]: "run"]
+    where functionBody(named: asker, in: code[name] ?? "")?.contains(looks) != true {
+        failures.append("\(name): \(asker) must ask \(looks)…) of each picture: no size shows a blurred text")
     }
     for (name, text) in code where firstWindow[name] == nil && text.contains(sharp) {
         failures.append("\(name) calls \(sharp): only the picture modes may, on a display the answer is the display's")
