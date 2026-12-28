@@ -9,12 +9,13 @@ func attentionItemFailures() -> [String] {
     }
 
     func items(accessibility: Bool = true, microphone: Bool = true, handsFree: Bool = false,
-               recognition: Bool = true, speechFailed: Bool = false, block: HandsFreeBlock? = nil, server: VoiceServerStatus = .running,
+               recognition: Bool = true, speechFailed: Bool = false, block: HandsFreeBlock? = nil,
+               noMicrophone: Bool = false, server: VoiceServerStatus = .running,
                voice: PocketModelState = .ready) -> [AttentionItem] {
         AttentionItem.current(accessibilityGranted: accessibility, microphoneGranted: microphone,
                               handsFree: handsFree, speechRecognitionGranted: recognition,
                               speechModelFailed: speechFailed, handsFreeBlock: block,
-                              server: server, voiceModel: voice)
+                              handsFreeNeedsMicrophone: noMicrophone, server: server, voiceModel: voice)
     }
     func icon(_ attention: [AttentionItem], loading: Bool = false, muted: Bool = false,
               willSpeak: Bool = false) -> MenuBarIcon {
@@ -29,6 +30,7 @@ func attentionItemFailures() -> [String] {
         ("Speech Recognition missing in Hands-Free", items(handsFree: true, recognition: false), [.speechRecognition]),
         ("speech model failed", items(speechFailed: true), [.speechModel]),
         ("Hands-Free blocked", items(block: .onDeviceModelMissing), [.handsFree(.onDeviceModelMissing)]),
+        ("Hands-Free without a microphone", items(handsFree: true, noMicrophone: true), [.handsFreeMicrophone]),
         ("voice server failed", items(server: .error), [.voiceServer]),
         ("voice model failed", items(voice: failedVoice), [.voiceModel]),
         ("voice model resting", items(voice: .resting(until: .distantFuture)), [.voiceModel]),
@@ -44,6 +46,13 @@ func attentionItemFailures() -> [String] {
 
     check("Speech Recognition is not asked for outside Hands-Free", items(recognition: false).isEmpty)
 
+    // Hands-Free without a microphone: gone with the microphone's return or with the mode, and not
+    // beside the permission, which is the thing to do first.
+    check("a microphone that is back is no problem", items(handsFree: true, noMicrophone: false).isEmpty)
+    check("another mode has no use for it", items(handsFree: false, noMicrophone: true).isEmpty)
+    check("without the permission only the permission is named",
+          items(microphone: false, handsFree: true, noMicrophone: true) == [.microphone])
+
     // On its way or off on purpose is not a problem.
     for voice in [PocketModelState.notStarted, .checking, .downloading(received: 1, total: 2)] {
         check("a voice model still loading is no problem (\(voice))", items(voice: voice).isEmpty)
@@ -57,10 +66,12 @@ func attentionItemFailures() -> [String] {
     check("a failed speech model opens General", AttentionItem.speechModel.tab == .general)
     check("a failed voice model opens General", AttentionItem.voiceModel.tab == .general)
     check("a taken port opens Advanced", AttentionItem.voiceServer.tab == .advanced)
-    check("Hands-Free opens Dictation", AttentionItem.handsFree(.onDeviceModelMissing).tab == .dictation)
+    check("Hands-Free opens Dictation", AttentionItem.handsFree(.onDeviceModelMissing).tab == .dictation
+            && AttentionItem.handsFreeMicrophone.tab == .dictation)
     check("General's badge leaves out Hands-Free only",
           [AttentionItem.accessibility, .microphone, .speechRecognition, .speechModel, .voiceServer, .voiceModel].allSatisfy(\.isShownInGeneral)
-            && !AttentionItem.handsFree(.onDeviceRecognitionFailing).isShownInGeneral)
+            && !AttentionItem.handsFree(.onDeviceRecognitionFailing).isShownInGeneral
+            && !AttentionItem.handsFreeMicrophone.isShownInGeneral)
 
     // The icon's order.
     check("a failure shows while another model still loads", icon([.speechModel], loading: true) == .attention)
@@ -81,7 +92,7 @@ func attentionItemFailures() -> [String] {
           Set(words).count == words.count && Set(MenuBarIcon.allCases.map(\.symbol)).count == words.count)
 
     let titles = [AttentionItem.accessibility, .microphone, .speechRecognition, .speechModel, .voiceServer, .voiceModel,
-                  .handsFree(.onDeviceModelMissing), .handsFree(.onDeviceRecognitionFailing)].map(\.menuTitle)
+                  .handsFreeMicrophone, .handsFree(.onDeviceModelMissing), .handsFree(.onDeviceRecognitionFailing)].map(\.menuTitle)
     check("menu titles are distinct", Set(titles).count == titles.count)
     check("menu titles end in an ellipsis: each opens Settings", titles.allSatisfy { $0.hasSuffix("…") })
 

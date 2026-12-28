@@ -5,6 +5,8 @@ public enum MicrophoneInput {
     public static let notConnected = "No microphone is connected."
     /// macOS does not let the app use it: never asked, refused, or taken back with an update.
     public static let notAllowed = "Not recording: Open Whisperer is not allowed under Microphone in System Settings."
+    /// Settings → Dictation, under the way out of `AttentionItem.handsFreeMicrophone`.
+    public static let handsFreeWaits = "Hands-Free has no working microphone. It listens again by itself when one is connected, or chosen as the input under Sound in System Settings."
 
     /// `channels` and `sampleRate` are those of the hardware: the input node's *input* format.
     /// Its output format looks usable even on a Mac without any input device.

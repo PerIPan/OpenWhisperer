@@ -164,7 +164,10 @@ class DictationManager: ObservableObject {
     /// What hands-free waits for while it is the mode but cannot listen yet: a dictation made
     /// before the switch, or a microphone that is allowed and connected.
     private enum HandsFreeWait { case dictation, microphone }
-    private var handsFreeWait: HandsFreeWait? { didSet { publishDictating() } }
+    @Published private var handsFreeWait: HandsFreeWait? { didSet { publishDictating() } }
+    /// Hands-free is the mode and has no microphone to listen with. Over by itself when one is
+    /// connected or allowed (`startHandsFree(waitingFor:)`).
+    var handsFreeNeedsMicrophone: Bool { handsFreeWait == .microphone }
     /// The microphone was replaced: the noise level is still the old one's.
     private var handsFreeNeedsCalibration = false
     /// Mirrors `TTSPlaybackState.shared.isPlaying` for barge-in / mic muting. Was a 0.5 s

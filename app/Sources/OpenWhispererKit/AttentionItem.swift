@@ -9,6 +9,9 @@ public enum AttentionItem: Equatable, Sendable {
     case speechRecognition
     case speechModel
     case handsFree(HandsFreeBlock)
+    /// Hands-Free is the mode, the microphone is allowed, and none works: unplugged, or it can't be
+    /// opened. The other modes say so at the next press; here nobody presses anything.
+    case handsFreeMicrophone
     case voiceServer
     case voiceModel
 
@@ -19,7 +22,8 @@ public enum AttentionItem: Equatable, Sendable {
     /// in Hands-Free only: no other mode asks for it.
     public static func current(accessibilityGranted: Bool, microphoneGranted: Bool,
                                handsFree: Bool, speechRecognitionGranted: Bool, speechModelFailed: Bool,
-                               handsFreeBlock: HandsFreeBlock?, server: VoiceServerStatus,
+                               handsFreeBlock: HandsFreeBlock?, handsFreeNeedsMicrophone: Bool,
+                               server: VoiceServerStatus,
                                voiceModel: PocketModelState) -> [AttentionItem] {
         var items: [AttentionItem] = []
         if !accessibilityGranted { items.append(.accessibility) }
@@ -27,6 +31,8 @@ public enum AttentionItem: Equatable, Sendable {
         if handsFree, !speechRecognitionGranted { items.append(.speechRecognition) }
         if speechModelFailed { items.append(.speechModel) }
         if let handsFreeBlock { items.append(.handsFree(handsFreeBlock)) }
+        // Without the permission there is one thing to do, and the item above names it.
+        if handsFree, handsFreeNeedsMicrophone, microphoneGranted { items.append(.handsFreeMicrophone) }
         if server == .error { items.append(.voiceServer) }
         if voiceModel.isProblem { items.append(.voiceModel) }
         return items
@@ -35,22 +41,24 @@ public enum AttentionItem: Equatable, Sendable {
     public var tab: Tab {
         switch self {
         case .accessibility, .microphone, .speechRecognition, .speechModel, .voiceModel: return .general
-        case .handsFree: return .dictation
+        case .handsFree, .handsFreeMicrophone: return .dictation
         case .voiceServer: return .advanced
         }
     }
 
     /// Whether Settings → General says so: every item but Hands-Free, which only Dictation shows.
     public var isShownInGeneral: Bool {
-        if case .handsFree = self { return false }
-        return true
+        switch self {
+        case .handsFree, .handsFreeMicrophone: return false
+        case .accessibility, .microphone, .speechRecognition, .speechModel, .voiceServer, .voiceModel: return true
+        }
     }
 
     /// A grant the user has not given yet, as opposed to something that broke.
     public var isPermission: Bool {
         switch self {
         case .accessibility, .microphone, .speechRecognition: return true
-        case .speechModel, .handsFree, .voiceServer, .voiceModel: return false
+        case .speechModel, .handsFree, .handsFreeMicrophone, .voiceServer, .voiceModel: return false
         }
     }
 
@@ -62,6 +70,7 @@ public enum AttentionItem: Equatable, Sendable {
         case .speechRecognition: return "Grant Speech Recognition Access…"
         case .speechModel: return "Dictation Off — Speech Model Failed to Load…"
         case .handsFree(let block): return block.menuTitle
+        case .handsFreeMicrophone: return "Hands-Free Off: No Working Microphone…"
         case .voiceServer: return "Replies Not Spoken — Voice Server Not Running…"
         case .voiceModel: return "Replies Not Spoken — Voice Model Not Working…"
         }

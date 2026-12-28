@@ -40,5 +40,15 @@ func menuBarFailures() -> [String] {
     if app.components(separatedBy: "server.selectedVoice").count - 1 != 2 {
         failures.append("the menu and the icon must each read the selected voice once and pass it on")
     }
+
+    // MARK: Hands-Free without a microphone
+
+    // It comes and goes by itself, so the value the list reads must publish its changes.
+    let dictation = code("DictationManager.swift")
+    if !dictation.contains("@Published private var handsFreeWait: HandsFreeWait?")
+        || !dictation.contains("var handsFreeNeedsMicrophone: Bool { handsFreeWait == .microphone }")
+        || !code("Attention.swift").contains("handsFreeNeedsMicrophone: dictation.handsFreeNeedsMicrophone,") {
+        failures.append("Hands-Free that waits for a microphone must reach AttentionItem, from a published value")
+    }
     return failures
 }

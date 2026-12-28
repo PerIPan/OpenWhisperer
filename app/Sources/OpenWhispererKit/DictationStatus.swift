@@ -3,7 +3,8 @@
 /// Through 2.2.1 the line looked at the recorder only, and read "Ready" while the speech model was
 /// still being downloaded or had failed to load.
 public enum DictationStatus: Equatable, Sendable {
-    /// Hands-Free is the mode and can't listen: blocked (`HandsFreeBlock`), or without a microphone.
+    /// Hands-Free is the mode and can't listen: blocked (`HandsFreeBlock`), or without a working
+    /// microphone.
     case handsFreeOff
     case calibrating
     /// A reply, or a voice preview, is read aloud.

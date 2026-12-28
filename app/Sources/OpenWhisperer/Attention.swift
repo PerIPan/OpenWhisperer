@@ -12,6 +12,7 @@ extension AttentionItem {
                 speechRecognitionGranted: dictation.keywordDetector.permissionGranted,
                 speechModelFailed: dictation.sttFailed,
                 handsFreeBlock: dictation.handsFreeBlock,
+                handsFreeNeedsMicrophone: dictation.handsFreeNeedsMicrophone,
                 server: server.status,
                 voiceModel: server.voiceState(for: voice))
     }

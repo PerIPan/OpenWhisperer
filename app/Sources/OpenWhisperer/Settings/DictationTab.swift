@@ -136,6 +136,13 @@ struct DictationTab: View {
                                 Spacer()
                             }
                         }
+                        if dictationManager.handsFreeNeedsMicrophone {
+                            Text(MicrophoneInput.handsFreeWaits)
+                                .font(OWFont.caption(11))
+                                .foregroundColor(OWColor.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         if dictationManager.isCalibrating {
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.small)
@@ -426,7 +433,7 @@ struct DictationTab: View {
         }
         return DictationStatus.current(
             recorder: recorder,
-            handsFreeOff: dictationManager.handsFreeBlock != nil,
+            handsFreeOff: dictationManager.handsFreeBlock != nil || dictationManager.handsFreeNeedsMicrophone,
             calibrating: dictationManager.isCalibrating,
             playing: dictationManager.ttsPlaying,
             speechFailed: dictationManager.sttFailed,
