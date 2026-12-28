@@ -70,13 +70,36 @@ func loopbackRequestFailures() -> [String] {
             failures.append("SpeechRequest: a `from` of \(from) should leave the text whole and the name \(name ?? "none"); got \(String(describing: got))")
         }
     }
-    let latin1 = Data(#"{"input":"Hi.","from":"Andr"#.utf8) + [0xE9] + Data(#""}"#.utf8)
-    if SpeechRequest(body: latin1)?.input != "Hi." || SpeechRequest(body: latin1)?.callerName != "Andr" {
-        failures.append("SpeechRequest: a `from` that is not UTF-8 should leave the text whole; got \(String(describing: SpeechRequest(body: latin1)))")
+    // Nor does it matter what the text holds, as long as it is whole: an escaped backslash in front of what
+    // looks like half an emoji, and the characters a broken one could be replaced with.
+    let whole: [(input: String, text: String)] = [
+        (#"In JSON \\ud83d is half an emoji."#, #"In JSON \ud83d is half an emoji."#), (#"\\ude00 too"#, #"\ude00 too"#),
+        (#"C:\\\ud83d\ude00"#, #"C:\😀"#), (#"\\\\ud83d"#, #"\\ud83d"#), (#"\\ud83d \ud83d\ude00"#, #"\ud83d 😀"#),
+        ("The log shows \u{FFFD}.", "The log shows \u{FFFD}."), (#"The log shows \ufffd."#, "The log shows \u{FFFD}."),
+        ("\u{E000}\u{E001}", "\u{E000}\u{E001}"), (#"\ue000 \uE001"#, "\u{E000} \u{E001}"),
+    ]
+    for (input, text) in whole {
+        for (from, name) in halves + [(#"\\ud83d\ude00"#, #"\ud83d"#)] {
+            let got = request(#"{"input":"\#(input)","from":"\#(from)"}"#)
+            if got?.input != text || got?.callerName != name {
+                failures.append("SpeechRequest: a `from` of \(from) should leave the text \(input) as it is, and the name \(name ?? "none"); got \(String(describing: got))")
+            }
+        }
+    }
+    func latin1(_ start: String, _ end: String) -> SpeechRequest? { SpeechRequest(body: Data(start.utf8) + [0xE9] + Data(end.utf8)) }
+    for text in ["Hi.", "The log shows \u{FFFD}."] {
+        let got = latin1(#"{"input":"\#(text)","from":"Andr"#, #""}"#)
+        if got?.input != text || got?.callerName != "Andr" {
+            failures.append("SpeechRequest: a `from` that is not UTF-8 should leave the text \(text) whole; got \(String(describing: got))")
+        }
     }
     // A text that is damaged itself is refused, as before: it is not read aloud with a hole in it.
-    for damaged in [#"{"input":"Hi \ud83d.","from":"atlas"}"#, #"{"input":"Hi.","from":"atlas""#, #"["\ud83d"]"#] where request(damaged) != nil {
+    for damaged in [#"{"input":"Hi \ud83d.","from":"atlas"}"#, #"{"input":"Hi \ud83d.","from":"atlas \ud83d"}"#, #"{"input":"\\\ude00"}"#,
+                    #"{"input":"Hi.","from":"atlas""#, #"["\ud83d"]"#] where request(damaged) != nil {
         failures.append("SpeechRequest: must still refuse \(damaged)")
+    }
+    if latin1(#"{"input":"Andr"#, #"","from":"atlas"}"#) != nil {
+        failures.append("SpeechRequest: must still refuse a text that is not UTF-8")
     }
     if full == nil || full?.callerName != nil {
         failures.append("SpeechRequest: without `from` there is no name")
