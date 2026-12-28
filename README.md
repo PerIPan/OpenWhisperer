@@ -580,7 +580,7 @@ Every line is what `GET /v1/state` would answer at that moment. The first line c
 - **Refused:** `400` without the header `X-OpenWhisperer-Events: 1`, which a web page can't send with an image, a link or a form. `403` for a web browser, as above. `503` when 16 connections already read the stream, with the reason in `error`. A 404 means 2.2.1 or older
 - **The note is on disk before the line with its `at` is sent.** `target` belongs to that dictation in the line where its `at` first appears; a line just before it can show the new `target` beside the older `at`
 - **Changes that fall together make one line.** A value that goes there and back at once may make none. The order of `speaking` against the dictation is not promised
-- **Nothing was typed** (after a bare "send", Return may still have been pressed) when `recording` turned true and false and `dictation` is not null and the same as before
+- **Nothing was typed** (after a bare trigger word such as "send", Return may still have been pressed) when `recording` turned true and false and `dictation` is not null and the same as before
 
 Rules for a reader:
 
