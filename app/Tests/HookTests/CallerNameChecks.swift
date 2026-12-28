@@ -42,15 +42,14 @@ func callerNameFailures() -> [String] {
             "self.callerName = name",
             // Pictures.
             "callerName = SpeakerName.cleaned(scene.from)",
-            // The top row: what shows, the lower wave, the line itself, the pause bar that makes way for
-            // it, VoiceOver and the tooltip.
+            // The top row: what shows, the line itself, the pause bar that makes way for it, VoiceOver
+            // and the tooltip.
             "private var callerName: String? {",
             "OverlaySpeaker.shown(callerName: overlay.callerName, reading: overlay.isTTSPlaying,",
-            "let isLow = callerName != nil",
             "if let callerName { nameLine(callerName) }",
             "if overlay.interactionMode == .handsFree, message == nil, callerName == nil {",
-            #".accessibilityValue(message ?? OverlaySpeaker.state(badge.word.isEmpty ? "Ready" : badge.word, callerName: callerName))"#,
-            "case .transcribing, .speaking, .listening: return OverlaySpeaker.state(badge.word, callerName: callerName)",
+            ".accessibilityValue(message ?? OverlaySpeaker.state(badge, callerName: callerName))",
+            "case .transcribing, .speaking, .listening: return OverlaySpeaker.state(badge, callerName: callerName)",
         ],
     ]
     var failures: [String] = []

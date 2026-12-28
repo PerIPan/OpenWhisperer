@@ -23,10 +23,8 @@ enum ScreenshotMode {
     /// Measured in the corners of the photographs of 2.1.0 taken on a display.
     private static let windowCorner: CGFloat = 12.25
 
-    /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026): with `--name-layouts` after the folder only
-    /// `nameLayouts` is drawn. `scripts/screenshots.sh` never asks for it: those are not for the README.
     @MainActor
-    static func run(folder: String, nameLayoutsOnly: Bool = false) -> Never {
+    static func run(folder: String) -> Never {
         let out = SnapshotDrawing.folder(folder, mode: "render-screenshots")
         let home = SnapshotHome.enter(mode: "render-screenshots", settings: [
             "stt_vocabulary": "Open Whisperer\nPocket TTS\nWhisperKit\n",
@@ -64,7 +62,7 @@ enum ScreenshotMode {
             NSApplication.shared.appearance = form.appearance
             let suffix = form.appearance == nil ? "" : form.name.dropFirst(theme.rawValue.count)
             var common: NSSize?
-            for shot in nameLayoutsOnly ? [] : Shot.allCases {
+            for shot in Shot.allCases {
                 // Each window and its views are freed before the next is made.
                 autoreleasepool {
                     if shot == .integrations { TTSHTTPServer.integrationCalls.note(userAgent: Integration.hcGUI.product) }
@@ -80,12 +78,10 @@ enum ScreenshotMode {
                     window.close()
                 }
             }
-            for scene in nameLayoutsOnly ? nameLayouts : [overlay] {
-                autoreleasepool {
-                    let staged = TranscriptionOverlay.shared.stage(scene, screen: OverlaySnapshotMode.screen)
-                    save(staged.flatMap(picture), as: scene.name + suffix, staged?.size ?? .zero,
-                         faults: SnapshotDrawing.blur(of: staged?.content).map { [$0] } ?? [])
-                }
+            autoreleasepool {
+                let staged = TranscriptionOverlay.shared.stage(overlay, screen: OverlaySnapshotMode.screen)
+                save(staged.flatMap(picture), as: overlay.name + suffix, staged?.size ?? .zero,
+                     faults: SnapshotDrawing.blur(of: staged?.content).map { [$0] } ?? [])
             }
         }
         let listing = report.joined(separator: "\n") + "\n"
@@ -122,18 +118,6 @@ enum ScreenshotMode {
     private static let overlay = TranscriptionOverlay.Scene(
         name: "overlay", width: 240, recorder: .recording, texts: ["Get me the project summary."],
         newestIsFresh: true, levels: OverlaySnapshotMode.speech)
-
-    /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026), REMOVE WITH THE LAYOUT NOT CHOSEN: who speaks, in both
-    /// layouts (`TranscriptionOverlay.nameUnderWave`): a short name, one that is too long, and the short
-    /// one right above the reader's own last dictation, as when its answer is read aloud.
-    private static let nameLayouts: [TranscriptionOverlay.Scene] = [
-        ("atlas", "atlas", []), ("long", OverlaySnapshotMode.longName, []),
-        ("atlas-text", "atlas", ["Run the tests again and tell me what fails."]),
-    ].flatMap { (file: String, name: String, texts: [String]) in
-        [(false, "in-the-row"), (true, "under-the-wave")].map { under, layout in
-            .init(name: "\(file)-\(layout)", speaking: true, from: name, nameUnderWave: under, texts: texts, pinned: texts.count)
-        }
-    }
 
     /// Show the tab's last card, whole. False when all of the tab is in view already.
     @MainActor

@@ -1,8 +1,8 @@
 import Foundation
 
-/// Who speaks, in the Wave overlay: "From atlas" under the wave, while a text that came with a name
-/// is read aloud. Only the program that sent the text can name its speaker (`SpeakerName`); without
-/// a name nothing is shown.
+/// Who speaks, in the Wave overlay: "atlas speaks" on a line under the wave, while a text that came
+/// with a name is read aloud (the owner's words, 28 Dec 2026). Only the program that sent the text can
+/// name its speaker (`SpeakerName`); without a name nothing is shown.
 public enum OverlaySpeaker {
     /// The name to show now, or nil.
     /// - Parameters:
@@ -15,12 +15,19 @@ public enum OverlaySpeaker {
         reading && !recording && !hasMessage ? callerName : nil
     }
 
-    /// The line under the wave. The first word is always the app's: a name never stands alone.
-    public static func line(_ name: String) -> String { "From \(name)" }
+    /// What the app says behind the name. The overlay draws it as a text of its own, which a long name
+    /// can't push out of view: a name never stands alone.
+    public static let speaks = " speaks"
+
+    /// The line under the wave.
+    public static func line(_ name: String) -> String { name + speaks }
 
     /// The overlay's state in words, for its tooltip and VoiceOver, with the name in full: the line
-    /// may have no room for all of it.
-    public static func state(_ word: String, callerName: String?) -> String {
-        callerName.map { "\(word), from \($0)" } ?? word
+    /// may have no room for all of it. The badge's own word stands in front, unless it is the one the
+    /// line says already.
+    public static func state(_ badge: OverlayBadge, callerName: String?) -> String {
+        let word = badge.word.isEmpty ? "Ready" : badge.word
+        guard let callerName else { return word }
+        return badge == .speaking ? line(callerName) : "\(word). \(line(callerName))"
     }
 }

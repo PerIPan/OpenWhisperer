@@ -201,8 +201,8 @@ public enum OverlayPlacement {
     /// Distance from the screen's edges where the overlay first appears.
     public static let margin: Double = 20
 
-    /// Which edge stays put while the overlay grows for text: the one nearer its edge of the
-    /// screen. At the bottom of the screen it grows upward; parked under the menu bar it grows
+    /// Which edge stays put while the overlay grows, for text or for the line that says who
+    /// speaks: the one nearer its edge of the screen. At the bottom of the screen it grows upward; parked under the menu bar it grows
     /// downward, where growing upward would put the wave behind the bar.
     public static func growsDown(_ frame: Rect, in visible: Rect) -> Bool {
         (visible.maxY - frame.maxY) < (frame.y - visible.y)

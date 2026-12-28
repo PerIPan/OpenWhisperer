@@ -21,13 +21,20 @@ func overlaySpeakerFailures() -> [String] {
     func check(_ got: String, _ want: String) {
         if got != want { failures.append("OverlaySpeaker: got \"\(got)\", expected \"\(want)\"") }
     }
-    check(OverlaySpeaker.line("atlas"), "From atlas")
-    // With the badge's own word, whichever stands beside a name: reading aloud, Hands-Free's ear,
-    // the dictation before it still being transcribed.
-    check(OverlaySpeaker.state(OverlayBadge.speaking.word, callerName: "atlas"), "Speaking, from atlas")
-    check(OverlaySpeaker.state(OverlayBadge.listening.word, callerName: "atlas"), "Listening, from atlas")
-    check(OverlaySpeaker.state(OverlayBadge.transcribing.word, callerName: "atlas"), "Transcribing, from atlas")
-    check(OverlaySpeaker.state(OverlayBadge.speaking.word, callerName: nil), "Speaking")
+    check(OverlaySpeaker.line("atlas"), "atlas speaks")
+    // The tooltip and VoiceOver. "Speaking" is what the line says already; the badge's other words
+    // stand in front of it: Hands-Free's ear, the dictation before it still being transcribed.
+    check(OverlaySpeaker.state(.speaking, callerName: "atlas"), "atlas speaks")
+    check(OverlaySpeaker.state(.listening, callerName: "atlas"), "Listening. atlas speaks")
+    check(OverlaySpeaker.state(.transcribing, callerName: "atlas"), "Transcribing. atlas speaks")
+    // The name in full, however long.
+    let long = String(repeating: "m", count: SpeakerName.maxLength)
+    check(OverlaySpeaker.state(.speaking, callerName: long), "\(long) speaks")
+    // Without a name the badge's word, and one at rest too, where the badge has none.
+    for (badge, word) in [(.speaking, "Speaking"), (.listening, "Listening"), (.transcribing, "Transcribing"),
+                          (.recording, "Recording"), (.idle, "Ready")] as [(OverlayBadge, String)] {
+        check(OverlaySpeaker.state(badge, callerName: nil), word)
+    }
     return failures + whoSpeaksFailures()
 }
 

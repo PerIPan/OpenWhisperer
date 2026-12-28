@@ -55,12 +55,11 @@ enum OverlayMetrics {
     static let wideFrom: CGFloat = 280
     static let badgeSlotWide: CGFloat = 92
     static let edge: CGFloat = 8
-    /// While the row says who speaks it keeps its height: 4 + wave 21 + 1 + line 14 + 4. The wave gives
-    /// up a quarter of its own, the rest is the row's empty margin.
-    static let namedEdge: CGFloat = 4
+    /// Who speaks has a line of its own under the wave, which stays as it is. While a name shows the
+    /// overlay is higher by `nameLine`, whatever is written in it, and never wider.
     static let nameGap: CGFloat = 1
     static let nameHeight: CGFloat = 14
-    static let namedWaveHeight = rowHeight - namedEdge * 2 - nameGap - nameHeight
+    static let nameLine = nameGap + nameHeight
     /// The resize grip's hit area, at the top centre.
     static let gripWidth: CGFloat = 60
     static let gripHeight: CGFloat = 12
@@ -362,8 +361,8 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 
     // MARK: - Size and place
 
-    /// Heights the views report: the row with the badge and the wave (or a message in full),
-    /// and the dictated text at the window's width.
+    /// Heights the views report: the row with the badge and the wave, one line higher while it says
+    /// who speaks (or a message in full), and the dictated text at the window's width.
     private var measuredTop: CGFloat = OverlayMetrics.rowHeight
     private var measuredText: CGFloat = 0
     /// The height an animation of the window is on its way to. The window's own frame is
@@ -1065,12 +1064,6 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
 // MARK: - Pictures without a screen (`--render-overlay`)
 
 extension TranscriptionOverlay {
-    /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026), REMOVE THE LAYOUT NOT CHOSEN. Who speaks has a line
-    /// of its own under the full wave, and the overlay grows by it while a name shows. Without: the name
-    /// is in the row, the wave a quarter lower, the overlay keeps its size. A picture alone can ask for
-    /// it (`Scene.nameUnderWave`): in the running app nothing is staged.
-    var nameUnderWave: Bool { staging?.nameUnderWave ?? false }
-
     /// The moment the speaking wave is drawn at in a picture, so that two pictures of it show the same
     /// wave; nil in the running app, where nothing is staged and it moves.
     var stillMoment: Double? { staging?.moment }
@@ -1087,8 +1080,6 @@ extension TranscriptionOverlay {
         var speaking = false
         /// Who speaks, as a program sends it.
         var from: String?
-        /// FOR THE OWNER'S CHOICE (asked 28 Dec 2026), see `TranscriptionOverlay.nameUnderWave`.
-        var nameUnderWave = false
         var mode: InteractionMode = .holdToTalk
         var message: String?
         var messageIsError = false
@@ -1102,7 +1093,7 @@ extension TranscriptionOverlay {
         var increasesContrast = false
         var hovered = false
         /// Where the speaking wave stands (`stillMoment`). An average wave whose crest, at the smallest
-        /// width, is as high as it gets: that is where a lower wave shows.
+        /// width, is as high as it gets.
         var moment = 11.25
         /// The glass face as macOS 14 and 15 get it: a blur and an edge, no system glass.
         var beforeSystemGlass = false
@@ -1115,7 +1106,6 @@ extension TranscriptionOverlay {
         let increasesContrast: Bool
         let screen: NSRect
         let beforeSystemGlass: Bool
-        let nameUnderWave: Bool
     }
 
     /// A staged window's SwiftUI content, and what stands in a picture for the face behind it,
@@ -1150,8 +1140,7 @@ extension TranscriptionOverlay {
                           reducesTransparency: scene.reducesTransparency,
                           increasesContrast: scene.increasesContrast,
                           screen: NSRect(origin: .zero, size: screen),
-                          beforeSystemGlass: scene.beforeSystemGlass,
-                          nameUnderWave: scene.nameUnderWave)
+                          beforeSystemGlass: scene.beforeSystemGlass)
         analyzerStyle = scene.style
         face = scene.face
         interactionMode = scene.mode
@@ -1187,7 +1176,7 @@ extension TranscriptionOverlay {
 
 // MARK: - Measured heights
 
-/// The height of the row with the badge and the wave (or a message in full).
+/// The height of the row with the badge and the wave, who speaks included (or a message in full).
 private struct TopHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
@@ -1451,8 +1440,6 @@ struct OverlayTopRow: View {
     }
 
     var body: some View {
-        // The row makes room for the name inside its own height. Not so in the other layout.
-        let isLow = callerName != nil && !overlay.nameUnderWave
         Group {
             if let message {
                 HStack(alignment: .top, spacing: 8) {
@@ -1471,15 +1458,15 @@ struct OverlayTopRow: View {
                         .background(textPlate)
                 }
             } else {
-                HStack(alignment: overlay.nameUnderWave ? .top : .center, spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
                     OverlayBadgeView(badge: badge, showsWord: overlay.isWide, theme: ThemeManager.shared.theme)
-                        .padding(.top, overlay.nameUnderWave ? 4 : 0)   // level with the wave, not with both
+                        .frame(height: OverlayMetrics.waveHeight)   // level with the wave, not with the name too
                     VStack(alignment: .leading, spacing: OverlayMetrics.nameGap) {
                         OverlayWave(recorder: overlay.currentRecorder,
                                     speaking: overlay.isTTSPlaying && overlay.recorderState == .idle,
                                     onScreen: overlay.isOnScreen, onGlass: overlay.onGlass, casing: casing,
                                     theme: ThemeManager.shared.theme, stillMoment: overlay.stillMoment)
-                            .frame(height: isLow ? OverlayMetrics.namedWaveHeight : OverlayMetrics.waveHeight)
+                            .frame(height: OverlayMetrics.waveHeight)
                             .frame(maxWidth: .infinity)
                         if let callerName { nameLine(callerName) }
                     }
@@ -1488,11 +1475,11 @@ struct OverlayTopRow: View {
         }
         .padding(.leading, 8)
         .padding(.trailing, 12)
-        .padding(.vertical, isLow ? OverlayMetrics.namedEdge : 8)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, minHeight: OverlayMetrics.rowHeight, alignment: .leading)
         .overlay(alignment: .bottom) {
             // Hands-free: the pause that ends a recording, counted under the wave. Empty while a
-            // reply is read, and in the way of the name.
+            // reply is read, and under a name it would read as a line drawn under that.
             if overlay.interactionMode == .handsFree, message == nil, callerName == nil {
                 SilenceProgressBar(recorder: overlay.currentRecorder,
                                    track: overlay.onGlass ? OWColor.page.opacity(casing) : OWColor.line,
@@ -1507,7 +1494,7 @@ struct OverlayTopRow: View {
         .help(tooltip)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Open Whisperer")
-        .accessibilityValue(message ?? OverlaySpeaker.state(badge.word.isEmpty ? "Ready" : badge.word, callerName: callerName))
+        .accessibilityValue(message ?? OverlaySpeaker.state(badge, callerName: callerName))
     }
 
     /// The plate under text: on glass only, the themed face is that colour already.
@@ -1516,19 +1503,24 @@ struct OverlayTopRow: View {
             .fill(overlay.onGlass ? OWColor.page.opacity(overlay.plate(OverlayMetrics.textPlate)) : Color.clear)
     }
 
-    /// "From atlas", on a plate that starts where the wave does. A name too long for the row ends in
-    /// "…"; the tooltip has all of it. Another program wrote it: drawn as it is (`verbatim`), so no part
-    /// of it becomes a link, at a height of its own and cut there, so no script and no accent moves
-    /// the window or reaches the wave.
+    /// "atlas speaks", on a plate that starts where the wave does. Two texts: a name too long for the
+    /// row gives way and ends in "…", and the app's own word stays in view behind it; the tooltip has the
+    /// whole name. Another program wrote the name: drawn as it is (`verbatim`), so no part of it becomes
+    /// a link, at a height of its own and cut there, so no script and no accent makes the overlay higher
+    /// than by this one line, or reaches the wave.
     private func nameLine(_ name: String) -> some View {
-        Text(verbatim: OverlaySpeaker.line(name))
-            .font(.custom("Outfit", size: 11))
-            .foregroundColor(OWColor.ink)
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .frame(height: OverlayMetrics.nameHeight)
-            .background(textPlate)
-            .clipped()
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(verbatim: name)
+            Text(verbatim: OverlaySpeaker.speaks)
+                .fixedSize()
+        }
+        .font(.custom("Outfit", size: 11))
+        .foregroundColor(OWColor.ink)
+        .lineLimit(1)
+        .padding(.horizontal, 6)
+        .frame(height: OverlayMetrics.nameHeight)
+        .background(textPlate)
+        .clipped()
     }
 
     /// The words the narrow overlay has no room for.
@@ -1543,7 +1535,7 @@ struct OverlayTopRow: View {
             }
         case .idle: return "Open Whisperer. Drag to move it."
         case .loading, .problem: return overlay.statusText ?? ""
-        case .transcribing, .speaking, .listening: return OverlaySpeaker.state(badge.word, callerName: callerName)
+        case .transcribing, .speaking, .listening: return OverlaySpeaker.state(badge, callerName: callerName)
         }
     }
 }

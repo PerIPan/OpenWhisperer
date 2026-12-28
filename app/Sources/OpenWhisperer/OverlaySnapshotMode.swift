@@ -57,9 +57,11 @@ enum OverlaySnapshotMode {
                     line += " CONTENT \(SnapshotDrawing.measure(content)) DOES NOT FILL THE WINDOW"
                     failed = true
                 }
-                // A name must not make the overlay jump: the size is that of the same scene without.
-                if let bare = sizeWithoutName, bare != size {
-                    line += " THE NAME CHANGES THE SIZE, \(SnapshotDrawing.measure(bare)) WITHOUT"
+                // A name makes the overlay higher by its own line and by nothing else, and never wider.
+                if let bare = sizeWithoutName, size != NSSize(width: bare.width, height: bare.height + OverlayMetrics.nameLine) {
+                    line += " THE NAME ADDS \(SnapshotDrawing.points(size.width - bare.width)) pt OF WIDTH AND "
+                        + "\(SnapshotDrawing.points(size.height - bare.height)) pt OF HEIGHT, NOT 0 AND "
+                        + SnapshotDrawing.points(OverlayMetrics.nameLine)
                     failed = true
                 }
                 let file = out.appendingPathComponent("\(theme)-\(scene.name).png")
@@ -86,8 +88,10 @@ enum OverlaySnapshotMode {
         + "window grows upward for it, with its bottom edge where it was. A sentence this long used to be cut "
         + "after one line, with three dots where the rest should have been."
 
+    private static let question = "Run the tests again and tell me what fails."
+
     /// As long as a name can be (`SpeakerName`): more than the smallest overlay has room for.
-    static let longName = "release-notes-for-open-whisperer"
+    private static let longName = "release-notes-for-open-whisperer"
 
     /// A level history shaped like a spoken phrase.
     static let speech: [Float] = (0..<50).map { i in
@@ -140,9 +144,10 @@ enum OverlaySnapshotMode {
             Scene(name: "29-hands-free-from", recorder: .listening, speaking: true, from: "atlas", mode: .handsFree,
                   levels: speech.map { $0 * 0.2 }),
             Scene(name: "30-themed-from", face: .themed, speaking: true, from: "atlas"),
-            // The wave stands higher with a name under it, and the grip lies over its top: at the moment
-            // when the crest passes there.
+            // The grip lies just above the wave: at the moment when the crest passes under it.
             Scene(name: "31-hovered-from", speaking: true, from: "atlas", hovered: true, moment: 11.83),
+            // The dictation just typed stays while its answer is read aloud, right under the name.
+            Scene(name: "32-from-above-a-dictation", speaking: true, from: "atlas", texts: [question], pinned: 1),
         ]
     }
 
