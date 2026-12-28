@@ -13,7 +13,8 @@ import Foundation
 ///   typed by hand included. **It refuses every request but a POST.** A POST with it is let through:
 ///   whether each agent's client leaves it out was not checked, and refusing one would silence it.
 ///
-/// This is what the Fetch and Fetch Metadata standards say. No browser was tried.
+/// This is what the Fetch and Fetch Metadata standards say, and what Chromium 156, Firefox 160 and the
+/// WebKit of macOS 27.2.1 did (28 Dec 2026, without a display; how is in AGENTS.md). Safari was not tried.
 public enum LoopbackCaller {
     /// - Parameters:
     ///   - method: the request's method as it came (`GET`, `POST`).
@@ -27,8 +28,10 @@ public enum LoopbackCaller {
     public static func isTrusted(method: String, origin: String?, host: String?, fetchSite: String?) -> Bool {
         guard origin == nil, method == "POST" || fetchSite == nil else { return false }
         guard let host = host?.lowercased(), !host.isEmpty else { return true }
-        let name = host.hasPrefix("[") ? "[::1]" : String(host.split(separator: ":").first ?? "")
-        return ["localhost", "127.0.0.1", "[::1]"].contains(name)
+        // The whole address: a browser sends no `Sec-Fetch-Site` to `http://[::]:8000`, the address
+        // `python3 -m http.server` prints, and through 2.2.1 any other in brackets passed too.
+        if host.hasPrefix("[") { return host == "[::1]" || host.hasPrefix("[::1]:") }
+        return ["localhost", "127.0.0.1"].contains(String(host.split(separator: ":").first ?? ""))
     }
 }
 

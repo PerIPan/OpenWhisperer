@@ -7,13 +7,16 @@ func loopbackRequestFailures() -> [String] {
     var failures: [String] = []
 
     let callers: [(origin: String?, host: String?, trusted: Bool)] = [
-        (nil, "localhost:8000", true), (nil, "127.0.0.1:8000", true), (nil, "[::1]:8000", true),
+        (nil, "localhost:8000", true), (nil, "127.0.0.1:8000", true), (nil, "[::1]:8000", true), (nil, "[::1]", true),
         (nil, "LOCALHOST", true), (nil, nil, true), (nil, "", true),
         // Any page, this Mac's own development servers included: they could make the app speak.
         ("http://localhost:3000", "localhost:8000", false), ("http://127.0.0.1:8000", "127.0.0.1:8000", false),
         ("https://example.com", "localhost:8000", false), ("null", "localhost:8000", false), ("", "localhost:8000", false),
         // A page whose own name was pointed at this Mac.
-        (nil, "evil.example:8000", false), (nil, "localhost.evil.example", false),
+        (nil, "evil.example:8000", false), (nil, "localhost.evil.example", false), (nil, "[::1].evil.example", false),
+        // Other addresses that reach this Mac: a browser sends no `Sec-Fetch-Site` there.
+        (nil, "[::]:8000", false), (nil, "[::]", false), (nil, "[2001:db8::1]:8000", false), (nil, "[::ffff:127.0.0.1]:8000", false),
+        (nil, "0.0.0.0:8000", false),
     ]
     // Each with no `Sec-Fetch-Site`, as curl, hcGUI and the agents' clients call, and with every value
     // a browser gives it: a page from another address, from the server's own, from another port of this
