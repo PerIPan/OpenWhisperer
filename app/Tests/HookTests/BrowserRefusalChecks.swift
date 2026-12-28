@@ -54,6 +54,6 @@ func browserRefusalFailures() -> [String] {
 }
 
 /// `code` with each run of spaces and line breaks as one space, so that where a line ends does not matter.
-private func oneSpaced(_ code: String) -> String {
+func oneSpaced(_ code: String) -> String {
     code.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
 }

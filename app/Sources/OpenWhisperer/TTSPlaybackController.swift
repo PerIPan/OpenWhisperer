@@ -21,6 +21,7 @@ actor TTSPlaybackController {
         didSet {
             let now = queue
             mirror.withLock { $0 = now }
+            StateSignal.post()
         }
     }
     /// `queue` for the HTTP server, which must not wait for this actor: it can be busy opening the

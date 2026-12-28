@@ -334,6 +334,7 @@ class DictationManager: ObservableObject {
     private static func publishDictation(_ dictation: StateReport.Dictation?) {
         dispatchPrecondition(condition: .onQueue(.main))
         newestDictation.withLock { $0 = dictation }
+        StateSignal.post()
     }
 
     /// Called whenever something `dictationUnderWay` reads changes; the only writer of `dictating`.
@@ -344,6 +345,7 @@ class DictationManager: ObservableObject {
             guard let self else { return }
             let now = self.dictationUnderWay
             Self.dictating.withLock { $0 = now }
+            StateSignal.post()
         }
     }
 
@@ -445,6 +447,7 @@ class DictationManager: ObservableObject {
         }
         // Read back, as setTranslate does: the hooks and the speak tool read the file, not this.
         repliesMuted = FileManager.default.fileExists(atPath: Paths.ttsMuted.path)
+        StateSignal.post()
     }
 
     /// Call after `stt_translate` changes. "Translate to English" selects a different

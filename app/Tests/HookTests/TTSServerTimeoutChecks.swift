@@ -9,6 +9,9 @@ import Foundation
 /// 60 s) — was cut at 10 s and curl got an empty reply. The timer is now a `DispatchWorkItem`
 /// that `receive` cancels once the request parses, before routing it.
 ///
+/// The answer has a limit of its own, 300 s, a work item too: `GET /v1/events` has no end, and only
+/// that call lifts it, for a reader that was taken.
+///
 /// The app target is not unit-testable here (no XCTest), so the source itself is checked, with
 /// comments stripped so a comment can never stand in for the code.
 func ttsServerTimeoutFailures() -> [String] {
@@ -48,11 +51,28 @@ func ttsServerTimeoutFailures() -> [String] {
             if !receive[parsed.upperBound..<routed.lowerBound].contains("deadline.cancel()") {
                 failures.append("TTSHTTPServer.receive() must call deadline.cancel() once the request parses, before route(): otherwise a slow /v1/audio/speech answer is cut at 10 s")
             }
+            let answer = String(receive[parsed.upperBound...])
+            if answer.range(of: #"let limit = DispatchWorkItem \{ \[weak \w+ = conn\] in \w+\?\.cancel\(\) \}\s+"#
+                            + #"self\.queue\.asyncAfter\(deadline: \.now\(\) \+ Self\.answerTimeout, execute: limit\)\s+"#
+                            + #"self\.route\(conn, req, limit: limit\)"#, options: .regularExpression) == nil {
+                failures.append("TTSHTTPServer.receive() must arm the answer's limit as a work item that drops the connection, and hand it to route()")
+            }
         } else {
             failures.append("TTSHTTPServer.receive() must parse the request and then route() it")
         }
     } else {
         failures.append("TTSHTTPServer.swift: func receive() not found")
+    }
+
+    // Nothing but the stream may lift the answer's limit, and a reader that is refused keeps it.
+    let stream = functionBody(named: "openStream", in: code) ?? ""
+    let taken = stream.range(of: "case .success(").map { String(stream[$0.upperBound...]) } ?? ""
+    if code.components(separatedBy: "limit.cancel()").count != 2 || !taken.contains("limit.cancel()") {
+        failures.append("TTSHTTPServer: only openStream() may call limit.cancel(), once, for a reader that was taken")
+    }
+    if let route = functionBody(named: "route", in: code), route.components(separatedBy: "limit").count != 3
+        || !route.contains("openStream(on: conn, for: caller, limit: limit)") {
+        failures.append("TTSHTTPServer.route() must hand the answer's limit to openStream() and to nothing else")
     }
 
     return failures

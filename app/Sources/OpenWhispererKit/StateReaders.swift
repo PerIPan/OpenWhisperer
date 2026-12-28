@@ -11,7 +11,7 @@ import Foundation
 ///   out as one line, with the state of the moment that line is made. A reader that never reads costs
 ///   the app one line of memory and its place, so a slow one needs no limit and no timer.
 ///
-/// **Threads.** Not safe on two at once, and not `Sendable` for that reason. The server is to keep it
+/// **Threads.** Not safe on two at once, and not `Sendable` for that reason. The server keeps it
 /// as it keeps `wavClients`: a private property, used on its own serial queue (`tts.http.server`) only.
 /// - A request, and every callback of its connection (`receive`, the end of a `send`), is on that queue
 ///   already: `accept` starts each connection on it.

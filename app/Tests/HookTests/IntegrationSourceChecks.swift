@@ -54,6 +54,20 @@ func integrationSourceFailures() -> [String] {
         failures.append("TTSHTTPServer.parse() must read the User-Agent as it reads Origin and Host")
     }
 
+    // A program that reads the stream calls once and then only listens: its open stream counts. Each one
+    // that is counted ends where its connection is taken out, or the light stays on for good.
+    if !(functionBody(named: "route", in: server) ?? "").contains("let caller = Self.\(note)")
+        || !(functionBody(named: "openStream", in: server) ?? "").contains("Self.integrationCalls.streamOpened(by: caller)")
+        || functionBody(named: "endStream", in: server)?.range(
+            of: #"guard let \(conn, caller\) = streams\.removeValue\(forKey: id\) else \{ return \}[\s\S]*Self\.integrationCalls\.streamEnded\(by: caller\)"#,
+            options: .regularExpression) == nil {
+        failures.append("TTSHTTPServer must count a stream for the caller that note() named, and end it once, with its connection")
+    }
+    for call in ["streamOpened(by: ", "streamEnded(by: "] {
+        let calls = code.values.reduce(0) { $0 + count("integrationCalls.\(call)", in: $1) }
+        if calls != 1 { failures.append("integrationCalls.\(call)…) must be called in one place, found \(calls)") }
+    }
+
     // The header goes to that one place: not to a log, not to a file.
     let uses = code.values.reduce(0) { $0 + count(".userAgent", in: $1) }
     if uses != 1 { failures.append("a request's userAgent is read \(uses) times in app/Sources; only \(note) may") }

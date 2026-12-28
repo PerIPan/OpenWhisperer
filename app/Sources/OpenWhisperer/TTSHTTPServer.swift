@@ -7,6 +7,9 @@ import OpenWhispererKit
 /// checks and other programs on this Mac need:
 ///   GET  /v1/models        -> 200 minimal models JSON
 ///   GET  /v1/state         -> 200 what the app is doing now (`StateReport`)
+///   GET  /v1/events        -> 200 the same as a line, at once and again at each change, until the
+///                             connection ends (`StateReaders`) | 400 without `X-OpenWhisperer-Events: 1`
+///                             | 503 with too many reading
 ///   POST /v1/audio/speech  -> 200 WAV (Pocket TTS) | 400 without text | 500 when Pocket can't say it
 ///                             | 503 with too many waiting; one is made at a time
 ///   POST /v1/audio/play    -> 202 {"status":"accepted","id":…}; plays sentence-by-sentence via the
@@ -47,7 +50,10 @@ final class TTSHTTPServer: @unchecked Sendable {
     /// `died` hears of a listener that fails after its `.ready`, on the same queue. It answers no
     /// request any more and does not come back by itself.
     func start(bound: @escaping (Result<Void, Error>) -> Void, died: @escaping (Error) -> Void) throws {
-        let params = NWParameters.tcp
+        // `noDelay`: a line of the stream does not wait until the one before it is acknowledged.
+        let tcp = NWProtocolTCP.Options()
+        tcp.noDelay = true
+        let params = NWParameters(tls: nil, tcp: tcp)
         params.allowLocalEndpointReuse = true
         params.requiredInterfaceType = .loopback  // localhost only
         let l = try NWListener(using: params, on: port)
@@ -71,6 +77,7 @@ final class TTSHTTPServer: @unchecked Sendable {
             }
         }
         l.newConnectionHandler = { [weak self] conn in self?.accept(conn) }
+        stateObserver = StateSignal.observe { [weak self] in self?.queue.async { self?.tellReaders() } }
         l.start(queue: queue)
         listener = l
     }
@@ -78,6 +85,11 @@ final class TTSHTTPServer: @unchecked Sendable {
     func stop() {
         listener?.cancel()
         listener = nil
+        stateObserver.map(StateSignal.forget)
+        stateObserver = nil
+        // `self`, not weak: the manager lets go of the server at once, and a stream left open would
+        // look to its reader like an app in which nothing happens.
+        queue.async { self.closeStreams() }
     }
 
     // MARK: - Connection handling
@@ -92,6 +104,7 @@ final class TTSHTTPServer: @unchecked Sendable {
     /// limit. Through 2.1.0 this timer cut such a reply at 10 s, and curl got an empty reply.
     private static let requestTimeout: TimeInterval = 10
     /// Upper bound on answering a parsed request (see `receive`), a WAV's wait for its turn included.
+    /// Lifted for the stream only (`openStream`).
     private static let answerTimeout: TimeInterval = 300
 
     private func accept(_ conn: NWConnection) {
@@ -121,8 +134,9 @@ final class TTSHTTPServer: @unchecked Sendable {
                 // connection and the audio until the app quits (the send never completes).
                 // `answerTimeout` covers a stock-voice download (60 s) plus synthesis with room.
                 // Cancelling a connection that already finished is a no-op.
-                self.queue.asyncAfter(deadline: .now() + Self.answerTimeout) { [weak answered = conn] in answered?.cancel() }
-                self.route(conn, req)
+                let limit = DispatchWorkItem { [weak answered = conn] in answered?.cancel() }
+                self.queue.asyncAfter(deadline: .now() + Self.answerTimeout, execute: limit)
+                self.route(conn, req, limit: limit)
             } else if isComplete || error != nil {
                 self.respond(conn, "400 Bad Request", Data())
             } else {
@@ -141,6 +155,8 @@ final class TTSHTTPServer: @unchecked Sendable {
         let fetchSite: String?
         /// Who calls, if it says so. Only for `integrationCalls`: never logged, never stored.
         let userAgent: String?
+        /// "1" from a program that means to read the stream.
+        let events: String?
     }
 
     /// Parse an HTTP request from `buf`, returning nil if more bytes are still needed.
@@ -171,17 +187,18 @@ final class TTSHTTPServer: @unchecked Sendable {
         return Request(method: request[0], path: request[1], body: body,
                        origin: headerValue("origin:"), host: headerValue("host:"),
                        fetchSite: headerValue("sec-fetch-site:"),
-                       userAgent: headerValue("user-agent:"))
+                       userAgent: headerValue("user-agent:"), events: headerValue("x-openwhisperer-events:"))
     }
 
-    private func route(_ conn: NWConnection, _ req: Request) {
+    /// `limit` ends the connection after `answerTimeout`.
+    private func route(_ conn: NWConnection, _ req: Request, limit: DispatchWorkItem) {
         guard LoopbackCaller.isTrusted(method: req.method, origin: req.origin, host: req.host, fetchSite: req.fetchSite) else {
             respond(conn, "403 Forbidden",
                     Data(#"{"error":"requests from web browsers are not allowed"}"#.utf8),
                     contentType: "application/json")
             return
         }
-        Self.integrationCalls.note(userAgent: req.userAgent)
+        let caller = Self.integrationCalls.note(userAgent: req.userAgent)
         switch (req.method, req.path.split(separator: "?").first.map(String.init) ?? req.path) {
         case ("GET", "/v1/models"):
             let json = #"{"object":"list","data":[{"id":"kyutai/pocket-tts","object":"model"}]}"#
@@ -189,6 +206,15 @@ final class TTSHTTPServer: @unchecked Sendable {
 
         case ("GET", "/v1/state"):
             respond(conn, "200 OK", state().json, contentType: "application/json")
+
+        case ("GET", "/v1/events"):
+            // A page's image, link or form can't send a header of ours, and no browser gets this far.
+            guard req.events == "1" else {
+                respond(conn, "400 Bad Request", Data(#"{"error":"send the header X-OpenWhisperer-Events: 1"}"#.utf8),
+                        contentType: "application/json")
+                return
+            }
+            openStream(on: conn, for: caller, limit: limit)
 
         case ("POST", "/v1/audio/speech"):
             guard let request = SpeechRequest(body: req.body) else { return refuseWithoutText(conn) }
@@ -290,6 +316,72 @@ final class TTSHTTPServer: @unchecked Sendable {
             storedFocus: try? String(contentsOf: Paths.autoFocusApp, encoding: .utf8),
             dictation: DictationManager.lastDictation,
             target: DictationManager.lastTarget)
+    }
+
+    // MARK: - The stream (`GET /v1/events`)
+
+    /// Who reads the stream, and what each was sent last. This and `streams` are used on `queue` only.
+    private var readers = StateReaders()
+    /// Each reader's connection, and the known program that reads there, by the reader's number.
+    private var streams: [Int: (conn: NWConnection, caller: Integration?)] = [:]
+    /// Used by who starts and stops the server, as `listener` is.
+    private var stateObserver: (any NSObjectProtocol)?
+
+    /// The answer has no length: it ends with the connection. While nothing changes, nothing runs for a
+    /// reader, no timer either.
+    private func openStream(on conn: NWConnection, for caller: Integration?, limit: DispatchWorkItem) {
+        switch readers.join(state: state) {
+        case .failure(let refusal):
+            respond(conn, "503 Service Unavailable", Data(#"{"error":"\#(refusal.message)"}"#.utf8), contentType: "application/json")
+        case .success(let (id, line)):
+            limit.cancel()
+            streams[id] = (conn, caller)
+            Self.integrationCalls.streamOpened(by: caller)
+            var head = "HTTP/1.1 200 OK\r\n"
+            head += "Content-Type: application/x-ndjson\r\n"
+            head += "Cache-Control: no-store\r\n"
+            head += "Connection: close\r\n\r\n"
+            // In one write: a reader that has the head has the state too.
+            send(Data(head.utf8) + line, to: id)
+            endStreamWhenGone(id, conn)
+        }
+    }
+
+    /// Something may have changed (`StateSignal`).
+    private func tellReaders() {
+        for (id, line) in readers.changed(state: state) { send(line, to: id) }
+    }
+
+    private func send(_ data: Data, to id: Int) {
+        streams[id]?.conn.send(content: data, completion: .contentProcessed { [weak self] error in
+            guard let self else { return }
+            guard error == nil else { return self.endStream(id) }
+            if let next = self.readers.sent(id, state: self.state) { self.send(next, to: id) }
+        })
+    }
+
+    /// Sees a reader leave, and lets go of what it still sends. One that closes only its sending side
+    /// looks the same, as in `dropWavWhenGone`.
+    private func endStreamWhenGone(_ id: Int, _ conn: NWConnection) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 1 << 10) { [weak self] _, _, isComplete, error in
+            guard let self else { return }
+            guard isComplete || error != nil else { return self.endStreamWhenGone(id, conn) }
+            self.endStream(id)
+        }
+    }
+
+    /// The only place where a stream ends. Told more than once: the send and the receive of a
+    /// connection both end with it.
+    private func endStream(_ id: Int) {
+        readers.leave(id)
+        guard let (conn, caller) = streams.removeValue(forKey: id) else { return }
+        conn.cancel()
+        Self.integrationCalls.streamEnded(by: caller)
+    }
+
+    /// The server stops. Who asks from now on, on a connection that was already open, is refused.
+    private func closeStreams() {
+        for id in readers.stop() { endStream(id) }
     }
 
     // MARK: - WAVs (`/v1/audio/speech`)

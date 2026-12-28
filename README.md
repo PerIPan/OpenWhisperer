@@ -328,6 +328,8 @@ Everything else lives in the **Settings** window (⌘,), across five tabs:
 
 The tab ends with **Integrations**: programs on the same Mac that use Open Whisperer's local server. Today that is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. A Claude Code on the same Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on the same Mac. A green light means that it called in the 10 seconds before the tab was opened or **Check again** was pressed; the light does not change by itself. A click on the title opens the section; it opens by itself when hcGUI called in those 10 seconds. There is nothing to connect, and nothing is written into its files. hcGUI calls about once a second while its voice is on. Its releases up to 1.3.0 have no voice. With those the light stays off: the voice comes with hcGUI 1.4.0.
 
+The light is also green while such a program has an open stream: a connection on which it is told each change, and which it opens once instead of calling again and again (see [The stream of changes](#the-stream-of-changes)).
+
 **Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), the events log, and Copy Diagnostics.
 
 **General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Light Glass, the default · Dark Glass · Auto Glass · Cream · Light · Dark · Pastel · Champagne · Sky; Auto Glass and Cream follow the light and dark setting of the Mac, the others never change; on macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26; with Reduce Transparency on in macOS, every window is filled), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
@@ -550,12 +552,40 @@ The app's server answers only programs on the Mac itself, and refuses every requ
     - `typed`: null, not known yet; true, the whole text was handed over (macOS does not always tell whether the other app took it); false, not typed or not all of it, and its note is removed
 - `POST /v1/audio/play` with `{"input":"…","voice":"pocket:vera"}` → `202 {"status":"accepted","id":"…"}`. `voice` is optional; the ids are those of Settings → Voice (`pocket:heart`, `pocket:jane`, `pocket:eve`, `pocket:michael`, `pocket:vera`, `pocket:alba`, `pocket:de:jane` and the five other languages). Nothing is played, and the answer says so, when replies are muted (`"muted"`) or when the text can't be spoken, or 32 texts already wait (`"not_spoken"`, with the reason in `message`)
 - `POST /v1/audio/stop` with `{"id":"…"}` → `{"status":"stopped"}`, or `{"status":"not_playing"}` when that text is over. Only that one text is stopped: the others are still spoken. Without an id the answer is 400; there is no "stop everything"
+- `GET /v1/events` → what `GET /v1/state` answers, as a line, at once and again at each change. See [The stream of changes](#the-stream-of-changes)
 
 Besides every request with an `Origin` header, the server refuses every GET that carries a `Sec-Fetch-Site` header, with 403. By the web standards a browser sends that header with every request to `localhost`, for a page and for an address typed by hand, and a page can't leave it out. Without this rule a page opened from the server's own address could read what the app is doing, because a browser sends no `Origin` header with such a GET. The POST calls rely on the `Origin` header, which a browser sends with every POST of a page. curl and hcGUI send neither header, and are answered. The rule was tested with requests that carry these headers; no browser was tried.
 
 Every account on the Mac reaches these calls, and sees when something is dictated, into which app, and about how long it is. The dictated words and their fingerprint are in none of the answers.
 
 A `User-Agent` header is optional and changes no answer. When it is the name of a program that Open Whisperer knows (`hcGUI`, or `hcGUI/<version>`), Settings → Agents → **Integrations** shows that program as connected, as described above. The name is neither logged nor stored.
+
+#### The stream of changes
+
+`GET /v1/events` stays open and sends one line for each change, so a program does not have to ask again and again:
+
+```
+$ curl -N -H 'X-OpenWhisperer-Events: 1' http://localhost:8000/v1/events
+{"app":"OpenWhisperer","dictation":null,"focus":null,"muted":false,"recording":false,"speaking":false,"submits":true,"target":null,"version":"…"}
+```
+
+Every line is what `GET /v1/state` would answer at that moment. The first line comes at once, the next ones when `recording`, `speaking`, `muted`, `target` or `dictation` changes. `submits` and `focus` are right in every line, but a change of these two alone sends none. While nothing changes, nothing is sent. The answer is `200` with `application/x-ndjson`, and it ends with the connection: when the server stops, when its port is changed, and when the app quits.
+
+- **Refused:** `400` without the header `X-OpenWhisperer-Events: 1`, which a web page can't send with an image, a link or a form. `403` for a web browser, as above. `503` when 16 connections already read the stream, with the reason in `error`. A 404 means 2.2.1 or older
+- **The note is on disk before the line with its `at` is sent.** `target` belongs to that dictation in the line where its `at` first appears; a line just before it can show the new `target` beside the older `at`
+- **Changes that fall together make one line.** A value that goes there and back at once may make none. The order of `speaking` against the dictation is not promised
+- **Nothing was typed** when `recording` turned true and false and `dictation` is not null and the same as before
+
+Rules for a reader:
+
+1. Only the last line counts. Look at the time in `dictation`, in every line.
+2. Ignore keys you do not know, and skip a line without `app`: it is something newer.
+3. No line for a minute: connect again. The connection ended: wait a second, read `tts_port`, connect.
+4. Anything but 200: ask `/v1/state` as before, and try the stream again in a minute.
+5. `recording:true` alone can be a shortcut (Ctrl+C with Ctrl as the key). Wait 0.2 s before showing it.
+6. When the answer of another call contradicts the last line (hcGUI asks `/v1/state` before each `play`), connect again.
+
+The stream tells nothing that `GET /v1/state` does not tell, only sooner. Every account on the Mac can read both. It learns when a recording starts and ends, when the text is typed, into which app, and whether Return is planned; when a text is read aloud; whether replies are muted, and the App Focus app. From the times it learns about how long each was. It never learns the dictated words, their fingerprint or how many they are, nor what is read aloud.
 
 ## File Structure
 
