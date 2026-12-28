@@ -32,10 +32,12 @@ public enum Integration: CaseIterable, Sendable {
     }
 
     /// Which answers it does not speak. The hook of a connected Claude Code claims the dictation, so
-    /// its `speak` call is what is heard and hcGUI stays silent (hcGUI's README says the same).
+    /// its `speak` call is what is heard and hcGUI stays silent (hcGUI's README says the same). It
+    /// claims only the exact words: after any change the note in `voice_turns` stays, and hcGUI, with
+    /// its hooks there, takes it. "Let", not "make": with Auto-Submit it goes by the exact words too.
     public var limit: String {
         switch self {
-        case .hcGUI: return "A Claude Code on this Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on this Mac."
+        case .hcGUI: return "A Claude Code on this Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on this Mac. Those hooks also let hcGUI read a connected Claude Code aloud, when a dictated prompt was not sent exactly as dictated."
         }
     }
 
