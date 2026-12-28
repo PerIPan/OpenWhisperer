@@ -185,6 +185,7 @@ server hears it, hops to its own queue, and stops there when nobody reads. Else 
 ### Limits and refusals
 
 In this order. What a browser sends is from the Fetch standard; no browser was tried.
+(Three browsers were tried on 28 Dec 2026; AGENTS.md has the result.)
 
 | Request | Answer |
 | --- | --- |
