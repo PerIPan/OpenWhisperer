@@ -33,12 +33,25 @@ public struct SpeechRequest: Equatable, Sendable {
     /// text, and three failed runs in a row pause the voice for every agent. A `speed` is ignored:
     /// Pocket TTS has no speed control.
     public init?(body: Data) {
-        guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+        guard let json = Self.json(body),
               let input = json["input"] as? String,
               !input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         self.input = input
         voice = MCPServer.validVoiceID(json["voice"] as? String)
         callerName = SpeakerName.cleaned(json["from"] as? String)
+    }
+
+    /// `body` as JSON, also when `from` holds half a character: a name cut between the two halves of
+    /// an emoji ("\ud83d", as JavaScript cuts), or one that is not UTF-8. `JSONSerialization` refuses
+    /// the whole body for it, and the text would be lost for its name. What is broken becomes U+FFFD,
+    /// which no name keeps; a text that is broken itself is refused, as without this.
+    private static func json(_ body: Data) -> [String: Any]? {
+        if let json = try? JSONSerialization.jsonObject(with: body) { return json as? [String: Any] }
+        let first = #"\\u[dD][89abAB][0-9a-fA-F]{2}"#, second = #"\\u[dD][c-fC-F][0-9a-fA-F]{2}"#
+        let mended = String(decoding: body, as: UTF8.self)
+            .replacingOccurrences(of: "\(first)(?!\(second))|(?<!\(first))\(second)", with: "\u{FFFD}", options: .regularExpression)
+        let json = (try? JSONSerialization.jsonObject(with: Data(mended.utf8))) as? [String: Any]
+        return (json?["input"] as? String)?.contains("\u{FFFD}") == false ? json : nil
     }
 }
 

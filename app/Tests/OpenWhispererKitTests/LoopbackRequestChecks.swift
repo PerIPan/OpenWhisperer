@@ -42,6 +42,26 @@ func loopbackRequestFailures() -> [String] {
             failures.append("SpeechRequest: a `from` of \(bad) should leave the text and the voice as they are, and no name; got \(String(describing: got))")
         }
     }
+    // Half a character makes the whole body unreadable to JSONSerialization: a name cut between the
+    // two halves of an emoji, as JavaScript cuts, or one that is not UTF-8. The text must not be lost for it.
+    let halves: [(from: String, name: String?)] = [
+        (#"atlas \ud83d"#, "atlas"), (#"\uDE00 atlas"#, "atlas"), (#"\ud83d\ud83d\ude00atlas"#, "atlas"), (#"\ud83d"#, nil),
+        (#"D\u00fcrer \ud83d"#, "Dürer"),
+    ]
+    for (from, name) in halves {
+        let got = request(#"{"input":"Hi \ud83d\ude00.","voice":"pocket:vera","from":"\#(from)"}"#)
+        if got?.input != "Hi 😀." || got?.voice != "pocket:vera" || got?.callerName != name {
+            failures.append("SpeechRequest: a `from` of \(from) should leave the text whole and the name \(name ?? "none"); got \(String(describing: got))")
+        }
+    }
+    let latin1 = Data(#"{"input":"Hi.","from":"Andr"#.utf8) + [0xE9] + Data(#""}"#.utf8)
+    if SpeechRequest(body: latin1)?.input != "Hi." || SpeechRequest(body: latin1)?.callerName != "Andr" {
+        failures.append("SpeechRequest: a `from` that is not UTF-8 should leave the text whole; got \(String(describing: SpeechRequest(body: latin1)))")
+    }
+    // A text that is damaged itself is refused, as before: it is not read aloud with a hole in it.
+    for damaged in [#"{"input":"Hi \ud83d.","from":"atlas"}"#, #"{"input":"Hi.","from":"atlas""#, #"["\ud83d"]"#] where request(damaged) != nil {
+        failures.append("SpeechRequest: must still refuse \(damaged)")
+    }
     if full == nil || full?.callerName != nil {
         failures.append("SpeechRequest: without `from` there is no name")
     }
