@@ -15,8 +15,21 @@ func loopbackRequestFailures() -> [String] {
         // A page whose own name was pointed at this Mac.
         (nil, "evil.example:8000", false), (nil, "localhost.evil.example", false),
     ]
-    for c in callers where LoopbackCaller.isTrusted(origin: c.origin, host: c.host) != c.trusted {
-        failures.append("LoopbackCaller: Origin \(c.origin ?? "none"), Host \(c.host ?? "none") should be \(c.trusted ? "trusted" : "refused")")
+    // Each with no `Sec-Fetch-Site`, as curl, hcGUI and the agents' clients call, and with every value
+    // a browser gives it: a page from another address, from the server's own, from another port of this
+    // Mac, and an address typed by hand. Empty or unknown is still a browser's header.
+    let fetchSites: [String?] = [nil, "cross-site", "same-origin", "same-site", "none", "", "same-origin, none", "later-value"]
+    for c in callers {
+        for site in fetchSites {
+            for method in ["GET", "HEAD", "POST"] {
+                // Only a POST is let through with the header: a page's POST has an `Origin`, refused above.
+                let trusted = c.trusted && (site == nil || method == "POST")
+                if LoopbackCaller.isTrusted(method: method, origin: c.origin, host: c.host, fetchSite: site) != trusted {
+                    failures.append("LoopbackCaller: \(method), Origin \(c.origin ?? "none"), Host \(c.host ?? "none"), "
+                                    + "Sec-Fetch-Site \(site.map { "\"\($0)\"" } ?? "not sent") should be \(trusted ? "trusted" : "refused")")
+                }
+            }
+        }
     }
 
     func request(_ body: String) -> SpeechRequest? { SpeechRequest(body: Data(body.utf8)) }

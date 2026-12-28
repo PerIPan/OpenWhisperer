@@ -28,6 +28,7 @@ struct KitTestRunner {
         failures += replyQueueFailures()
         failures += speakerNameFailures()
         failures += stateReportFailures()
+        failures += stateReadersFailures()
         failures += ttsVolumeFailures()
         failures += ttsVoiceRegistryFailures()
         failures += ttsVoiceRouterFailures()

@@ -323,6 +323,20 @@ class DictationManager: ObservableObject {
         newestTarget.withLock { $0 = target }
     }
 
+    /// The newest dictation whose note was written, for the HTTP server's queue. Nil until there was
+    /// one, and when the note of the newest could not be written.
+    private static let newestDictation = OSAllocatedUnfairLock<StateReport.Dictation?>(initialState: nil)
+    static var lastDictation: StateReport.Dictation? { newestDictation.withLock { $0 } }
+
+    /// Called right after the note is written, in the same step, and again when it is known whether the
+    /// text is in. A dictation without a note (a bare trigger word, one refused before typing) never
+    /// gets here: the one before it stays.
+    private static func publishDictation(_ dictation: StateReport.Dictation?) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        newestDictation.withLock { $0 = dictation }
+        StateSignal.post()
+    }
+
     /// Called whenever something `dictationUnderWay` reads changes; the only writer of `dictating`.
     /// Read in the main queue's next turn: `$state` reports before the state is set, and between a
     /// transcription and its typing the recorder is idle for a moment.
@@ -331,6 +345,7 @@ class DictationManager: ObservableObject {
             guard let self else { return }
             let now = self.dictationUnderWay
             Self.dictating.withLock { $0 = now }
+            StateSignal.post()
         }
     }
 
@@ -432,6 +447,7 @@ class DictationManager: ObservableObject {
         }
         // Read back, as setTranslate does: the hooks and the speak tool read the file, not this.
         repliesMuted = FileManager.default.fileExists(atPath: Paths.ttsMuted.path)
+        StateSignal.post()
     }
 
     /// Call after `stt_translate` changes. "Translate to English" selects a different
@@ -1435,13 +1451,18 @@ class DictationManager: ObservableObject {
             submit: !holdEnter
                 && (forceSubmit || FileManager.default.fileExists(atPath: Paths.autoSubmitFlag.path)))
 
+        // What `GET /v1/state` says of this dictation. Stays nil without a note.
+        var noted: StateReport.Dictation?
         if delivery.writesVoiceTurn {
             Self.publishTarget(targetPID)
             // Record the dictation so the UserPromptSubmit hook can recognise its prompt as
             // a voice turn (content-correlation). Written BEFORE the auto-submit Enter so
             // the signal exists when the hook fires.
             do {
-                let hash = try Self.voiceTurns.record(text)
+                let writtenAt = Date()
+                let hash = try Self.voiceTurns.record(text, now: writtenAt)
+                noted = StateReport.Dictation(writtenAt: writtenAt, enter: delivery.pressesEnter)
+                Self.publishDictation(noted)
                 DispatchQueue.main.asyncAfter(deadline: .now() + Double(VoiceTurns.lifetime + 1)) {
                     Self.sweepVoiceTurns()
                 }
@@ -1452,6 +1473,8 @@ class DictationManager: ObservableObject {
                 if focusPID != 0 || Self.isCLIHost(pid: targetPID) { cliDictations.insert(hash) }
                 refreshSpeakArmed()
             } catch {
+                // Or the target just stored would be taken for that of the dictation before this one.
+                Self.publishDictation(nil)
                 NSLog("DictationManager: the dictation was not recorded, its reply will not be spoken: \(error.localizedDescription)")
             }
         }
@@ -1462,7 +1485,11 @@ class DictationManager: ObservableObject {
         let returnPID = shouldReturn ? currentFront : 0
 
         // Wrap completion: auto-submit (Enter) first, then return to origin app
-        let wrappedCompletion: (Bool) -> Void = { [weak self] delivered in
+        let wrappedCompletion: (Bool) -> Void = { [weak self, noted] delivered in
+            if var noted {
+                noted.typed = delivered
+                Self.publishDictation(noted)
+            }
             let returnBlock = {
                 if returnPID != 0, let originApp = NSRunningApplication(processIdentifier: returnPID) {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {

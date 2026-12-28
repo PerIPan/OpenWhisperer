@@ -24,6 +24,7 @@ actor TTSPlaybackController {
             // Who speaks, for the overlay. Here and nowhere else: every change of the text whose turn
             // it is passes this, so no name is left beside another text, or after its own.
             TTSPlaybackState.shared.setCallerName(now.current?.callerName)
+            StateSignal.post()
         }
     }
     /// `queue` for the HTTP server, which must not wait for this actor: it can be busy opening the
