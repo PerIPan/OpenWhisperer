@@ -430,6 +430,10 @@ class DictationManager: ObservableObject {
         }
     }
 
+    /// For the pictures of `--render-windows`: show "Translate to English" as switched on. Nothing is
+    /// stored and no model is loaded.
+    func stage(translating: Bool) { translateToEnglish = translating }
+
     /// Turn "Translate to English" on or off: persists the flag, then swaps the speech model.
     /// The caller is responsible for getting the user's consent to the download first when the
     /// translating checkpoint isn't on disk yet (see `TranslateToggle.request`).

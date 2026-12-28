@@ -300,6 +300,16 @@ struct GeneralTab: View {
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
+                    if dictationManager.translateToEnglish {
+                        Text(TranslationModelText.failedNote)
+                            .font(OWFont.caption(11))
+                            .foregroundColor(OWColor.inkSoft)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(action: { TranslateToggle.request(false, on: dictationManager) }) {
+                            Label(TranslationModelText.switchOff, systemImage: "character.bubble").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(OWRowButtonStyle())
+                    }
                     HStack(spacing: 6) {
                         Button(action: { dictationManager.retrySTT() }) {
                             Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)

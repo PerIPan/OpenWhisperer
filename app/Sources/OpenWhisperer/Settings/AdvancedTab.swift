@@ -265,7 +265,7 @@ struct AdvancedTab: View {
                 : "The speech model couldn't be loaded — dictation is unavailable until it succeeds."
         }
         if !dictationManager.sttModelReady, dictationManager.translateToEnglish {
-            return "Getting the translation model ready — this takes a couple of minutes the first time. Dictation is unavailable until it finishes."
+            return TranslationModelText.gettingReady
         }
         return dictationManager.translateToEnglish
             ? "Speak any language — it's typed out in English. Uses a larger speech model, so dictation takes about twice as long, and the spoken language is detected automatically (your Dictation → Language choice is ignored while this is on)."

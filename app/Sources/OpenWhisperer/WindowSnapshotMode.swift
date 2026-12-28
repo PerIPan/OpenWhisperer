@@ -152,7 +152,11 @@ enum WindowSnapshotMode {
 /// `--render-screenshots`.
 @MainActor
 final class StagedApp {
-    enum Condition { case ready, starting, problems }
+    enum Condition {
+        case ready, starting, problems
+        /// "Translate to English" is on, and its model is on its way, or failed to load. The rest is ready.
+        case translationStarting, translationFailed
+    }
 
     struct Scene {
         let name: String
@@ -171,11 +175,12 @@ final class StagedApp {
     }
 
     func stage(_ condition: Condition) {
-        let ready = condition == .ready
-        accessibility.isGranted = ready
-        dictation.recorder.micPermission = ready
-        dictation.sttModelReady = ready
-        dictation.sttFailed = condition == .problems
+        let translating = condition == .translationStarting || condition == .translationFailed
+        accessibility.isGranted = condition == .ready || translating
+        dictation.recorder.micPermission = condition == .ready || translating
+        dictation.stage(translating: translating)
+        dictation.sttModelReady = condition == .ready
+        dictation.sttFailed = condition == .problems || condition == .translationFailed
         dictation.error = condition == .problems ? "The microphone could not be opened." : nil
         switch condition {
         case .ready:
@@ -184,6 +189,12 @@ final class StagedApp {
         case .starting:
             dictation.sttStatus = "Downloading the speech model… 42% of about 1.5 GB (one-time)."
             server.stage(.running, voice: .downloading(received: 120_000_000, total: PocketReadiness.totalBytes(PocketTTS.english)))
+        case .translationStarting:
+            dictation.sttStatus = "Downloading the speech model… 42% of about 948 MB (one-time)."
+            server.stage(.running, voice: .ready)
+        case .translationFailed:
+            dictation.sttStatus = "Speech model failed to load: the network connection was lost."
+            server.stage(.running, voice: .ready)
         case .problems:
             dictation.sttStatus = "Speech model failed to load: the network connection was lost."
             server.stage(.error, failure: VoiceServerStatus.startFailure(port: TTSPort.defaultPort, inUse: true, reason: ""),
@@ -207,6 +218,14 @@ final class StagedApp {
                 self.settings(tab, scrolls: false)
             })
         }
+        for tab in [SettingsTab.dictation, .advanced] {
+            scenes.append(Scene(name: "settings-\(tab.rawValue)-translation-loading", condition: .translationStarting, whole: true) {
+                self.settings(tab, scrolls: false)
+            })
+        }
+        scenes.append(Scene(name: "settings-general-translation-failed", condition: .translationFailed, whole: true) {
+            self.settings(.general, scrolls: false)
+        })
         for pane in FirstRunPane.allCases {
             // The models come in while setup is open: under the last pane they are there.
             let condition: Condition = pane.isLast ? .ready : .starting

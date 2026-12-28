@@ -61,6 +61,7 @@ struct KitTestRunner {
         failures += disfluencyFilterFailures()
         failures += sttLanguageFailures()
         failures += sttModelChoiceFailures()
+        failures += translationModelTextFailures()
         failures += pickerSearchFailures()
         failures += ttsSampleTextFailures()
         failures += hooksJSONFailures()

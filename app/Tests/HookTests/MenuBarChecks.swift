@@ -90,6 +90,24 @@ func menuBarFailures() -> [String] {
         failures.append("Settings…, Command-comma and opening the app again must keep the tab of an open Settings window unless something needs the user")
     }
 
+    // MARK: Translate to English
+
+    // One way in and out: the consent before a download of about a gigabyte is in TranslateToggle.
+    let toggle = code("TranslateToggle.swift")
+    if !toggle.contains("alert.messageText = TranslationModelText.question") || !toggle.contains("alert.informativeText = TranslationModelText.explanation")
+        || !code("Settings/AdvancedTab.swift").contains("return TranslationModelText.gettingReady") {
+        failures.append("the question before the translation model's download and Settings → Advanced must say TranslationModelText's words")
+    }
+    let general = code("Settings/GeneralTab.swift")
+    if general.range(of: #"if dictationManager\.sttFailed \{[\s\S]*if dictationManager\.translateToEnglish \{\s*Text\(TranslationModelText\.failedNote\)[\s\S]*Button\(action: \{ TranslateToggle\.request\(false, on: dictationManager\) \}\)[\s\S]*dictationManager\.retrySTT\(\)"#,
+                     options: .regularExpression) == nil {
+        failures.append("General's banner of a failed speech model must offer to switch off Translate to English while it is on")
+    }
+    let writers = ["DictationManager.swift", "TranslateToggle.swift"]
+    for name in ["OpenWhispererApp.swift", "Settings/AdvancedTab.swift", "Settings/GeneralTab.swift"] where code(name).contains("setTranslate(") {
+        failures.append("\(name) must switch translation with TranslateToggle.request: \(writers) alone call setTranslate")
+    }
+
     // MARK: Hands-Free without a microphone
 
     // It comes and goes by itself, so the value the list reads must publish its changes.

@@ -117,7 +117,7 @@ func pictureModeFailures() -> [String] {
     // In the app each of them would leave something out without a word: no question for the microphone
     // or for Accessibility, a server that is only said to run.
     for (name, text) in code where !pictures.contains(name) {
-        for word in ["watches: false", "DictationManager(recorder:", "server.stage(", "serverManager.stage("] where text.contains(word) {
+        for word in ["watches: false", "DictationManager(recorder:", "server.stage(", "serverManager.stage(", ".stage(translating: "] where text.contains(word) {
             failures.append("\(name) has \"\(word)\": only the picture modes may, it makes the app pretend")
         }
     }
