@@ -53,4 +53,16 @@ public struct StateReport {
         (try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes]))
             ?? Data(#"{"error":"internal error"}"#.utf8)
     }
+
+    /// Settings: right in every line of the stream (`StateReaders`), but a change of these alone sends
+    /// none. A key that is not named here sends one.
+    private static let quietKeys: Set<String> = ["submits", "focus"]
+
+    /// Whether a reader of the stream who was last told `last` is to be told this.
+    func isNews(after last: StateReport) -> Bool {
+        func told(_ report: StateReport) -> NSDictionary {
+            report.fields.filter { !Self.quietKeys.contains($0.key) } as NSDictionary
+        }
+        return !told(self).isEqual(told(last))
+    }
 }
