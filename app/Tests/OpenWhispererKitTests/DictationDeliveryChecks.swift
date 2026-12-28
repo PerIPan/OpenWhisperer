@@ -24,5 +24,21 @@ func dictationDeliveryFailures() -> [String] {
 
     // Empty without a submit does nothing at all.
     expect("", submit: false, types: false, voiceTurn: false, enter: false, "emptyWithoutSubmit")
+
+    // What follows the text. Enter after half a text would send half an instruction.
+    let nexts: [(submit: Bool, delivered: Bool, DictationDelivery.Next)] = [
+        (true, true, .pressEnter),
+        (false, true, .goBack),
+        (true, false, .end),
+        (false, false, .end),
+    ]
+    for text in ["hello world", ""] {
+        for (submit, delivered, expected) in nexts {
+            let next = DictationDelivery.plan(text: text, submit: submit).next(delivered: delivered)
+            if next != expected {
+                failures.append("DictationDelivery.next, \(text.debugDescription), submit \(submit), delivered \(delivered): \(next); expected \(expected)")
+            }
+        }
+    }
     return failures
 }

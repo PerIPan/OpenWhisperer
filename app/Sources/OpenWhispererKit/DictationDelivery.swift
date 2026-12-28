@@ -29,6 +29,22 @@ public enum DictationDelivery {
         public var description: String {
             "types=\(typesText) voiceTurn=\(writesVoiceTurn) enter=\(pressesEnter)"
         }
+
+        /// What follows the text. `delivered`: the whole text is in the app, or there was none to
+        /// type. Without that Enter is never pressed: it would send half a text.
+        public func next(delivered: Bool) -> Next {
+            guard delivered else { return .end }
+            return pressesEnter ? .pressEnter : .goBack
+        }
+    }
+
+    public enum Next: Equatable, Sendable {
+        /// Press Enter, then as `goBack`.
+        case pressEnter
+        /// Go back to the app the dictation came from, when App Focus is set to do so.
+        case goBack
+        /// No Enter, and the target stays in front: the text is not in it, or not all of it.
+        case end
     }
 
     /// - Parameters:

@@ -1501,12 +1501,13 @@ class DictationManager: ObservableObject {
                 completion()
             }
 
-            guard delivered else {
-                // Refused inside doInsertText: nothing typed, so no Enter and no return.
+            let next = delivery.next(delivered: delivered)
+            guard next != .end else {
+                // Refused inside doInsertText: not typed, or not all of it, so no Enter and no return.
                 completion()
                 return
             }
-            if delivery.pressesEnter {
+            if next == .pressEnter {
                 // Press Enter after text insertion, before returning.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                     Self.whenFrontmost(targetPID) {
@@ -1517,7 +1518,7 @@ class DictationManager: ObservableObject {
                             os_log(.default, log: dictLog, "Auto-submit: PID %d not in front, Enter not pressed", targetPID)
                             self?.refuse(DeliveryRoute.refusal(of: .enter(afterText: delivery.typesText), appName: targetName,
                                                                targetAlive: Self.isAlive(targetPID)))
-                        case .failed:
+                        case .notAllowed, .failed:
                             os_log(.error, log: dictLog, "Auto-submit: Enter not pressed, no Accessibility permission or no event")
                         }
                         // Delay return to let Enter propagate
@@ -1583,19 +1584,15 @@ class DictationManager: ObservableObject {
             guard let self else { return }
             os_log(.default, log: dictLog, "AX insert failed, falling back to CGEvent Unicode typing")
             self.typeViaUnicodeEvents(text, to: pid) { result in
-                switch result {
-                case .typed:
-                    completion(true)
-                    return
-                case .stopped(let keys):
-                    self.refuse(DeliveryRoute.refusal(of: keys, appName: targetName, targetAlive: Self.isAlive(pid)))
-                case .failed:
-                    self.refuse(AXIsProcessTrusted() ? .typingFailed : .typingNotAllowed)
+                DebugLog.log("CGEvent Unicode typing to PID \(pid), \(text.utf16.count) UTF-16 units: \(result)")
+                let refusal = DeliveryRoute.refusal(after: result, appName: targetName, targetAlive: Self.isAlive(pid))
+                if let refusal {
+                    self.refuse(refusal)
+                    // Not in the prompt as it was dictated, so no prompt can claim it.
+                    Self.voiceTurns.remove(text)
+                    self.refreshSpeakArmed()
                 }
-                // Not in the prompt as it was dictated, so no prompt can claim it.
-                Self.voiceTurns.remove(text)
-                self.refreshSpeakArmed()
-                completion(false)
+                completion(refusal == nil)
             }
         }
     }
@@ -1673,18 +1670,16 @@ class DictationManager: ObservableObject {
         check(20)
     }
 
-    /// `failed`: no Accessibility permission, or the event could not be made. Nothing was posted.
-    private enum KeyPost { case posted, notInFront, failed }
-    private enum TypingResult { case typed, stopped(at: DeliveryRoute.Keys), failed }
-
     /// Press one key, or type `text` with it. The only place that posts key events: they go to
     /// whatever app is in front, so each one is posted only while that is the target.
-    private static func postKey(_ key: CGKeyCode, text: [UInt16] = [], to pid: pid_t) -> KeyPost {
+    private static func postKey(_ key: CGKeyCode, text: [UInt16] = [], to pid: pid_t) -> DeliveryRoute.KeyPost {
         guard keysReach(pid) else { return .notInFront }
-        // Without the permission macOS drops what is posted and says nothing, so the text would count
-        // as typed. The same question `insertViaAccessibility` asks, here once for each piece: the
-        // permission can be taken away in the middle of a text.
-        guard AXIsProcessTrusted() else { return .failed }
+        // Posting needs a permission (Apple's CGEvent.h: `CGPreflightPostEventAccess`, "event
+        // synthesizing access"), and `post` returns nothing: a text that went nowhere would count as
+        // typed. What macOS does with an event posted without it was not measured. The same question
+        // `insertViaAccessibility` asks, here once for each piece: the permission can be taken away in
+        // the middle of a text.
+        guard AXIsProcessTrusted() else { return .notAllowed }
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { return .failed }
         if !text.isEmpty {
@@ -1898,34 +1893,15 @@ class DictationManager: ObservableObject {
 
     // MARK: - CGEvent Unicode Typing
 
-    /// Types `text` by posting CGEvent keystrokes with `keyboardSetUnicodeString`.
-    /// No clipboard involvement — each piece (`TypedText.chunks`) is a key-down/key-up pair.
+    /// Types `text` by posting CGEvent keystrokes with `keyboardSetUnicodeString`, no clipboard
+    /// involvement: each piece is a key-down/key-up pair. When it goes on, where it stops and what is
+    /// said about it is up to `DeliveryRoute.type` (Kit, tested).
     private func typeViaUnicodeEvents(_ text: String, to pid: pid_t,
-                                      completion: @escaping (TypingResult) -> Void) {
-        let chunks = TypedText.chunks(text)
-
-        func typeChunk(at index: Int) {
-            guard index < chunks.count else {
-                DebugLog.log("CGEvent Unicode typing done (\(text.utf16.count) UTF-16 units)")
-                completion(.typed)
-                return
-            }
-            switch Self.postKey(0, text: chunks[index], to: pid) {
-            case .posted:
-                // Small delay between chunks to let the target app process input (#22)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.003) {
-                    typeChunk(at: index + 1)
-                }
-            case .notInFront:
-                DebugLog.log("CGEvent Unicode typing stopped at chunk \(index) of \(chunks.count): PID \(pid) is not in front")
-                completion(.stopped(at: index == 0 ? .firstText : .moreText))
-            case .failed:
-                DebugLog.log("CGEvent Unicode typing stopped at chunk \(index) of \(chunks.count): no Accessibility permission or no event")
-                completion(.failed)
-            }
-        }
-
-        typeChunk(at: 0)
+                                      completion: @escaping (DeliveryRoute.Typing) -> Void) {
+        DeliveryRoute.type(text, post: { Self.postKey(0, text: $0, to: pid) },
+                           // Small delay between pieces to let the target app process input (#22)
+                           wait: { DispatchQueue.main.asyncAfter(deadline: .now() + 0.003, execute: $0) },
+                           completion: completion)
     }
 
     // MARK: - Language

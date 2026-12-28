@@ -50,5 +50,73 @@ func deliveryRouteFailures() -> [String] {
         let got = DeliveryRoute.refusal(of: what, appName: "Mail", targetAlive: alive)
         if got != expected { failures.append("DeliveryRoute.refusal of \(what), target alive \(alive): \(got); expected \(expected)") }
     }
+    return failures + typingFailures()
+}
+
+/// A text typed one key event after the other: where it stops, what is said about it, and that it
+/// always ends, once. Half a text must never count as typed: Enter would follow.
+private func typingFailures() -> [String] {
+    var failures: [String] = []
+    // The emoji lies across the first piece's end: a text cut by units would break it.
+    let text = String(repeating: "a", count: TypedText.chunkLimit - 1) + "🙂" + String(repeating: "b", count: TypedText.chunkLimit - 2) + "c"
+    let pieces = TypedText.chunks(text)
+    guard pieces.count == 3 else { return ["typingFailures needs a text of three pieces, has \(pieces.count)"] }
+
+    // The answers to the pieces in turn; the pieces that must be handed over; how it must end.
+    let rows: [(String, [DeliveryRoute.KeyPost], Int, DeliveryRoute.Typing)] = [
+        ("the whole text", [.posted, .posted, .posted], 3, .typed),
+        ("the target never came to the front", [.notInFront, .posted, .posted], 1, .notInFront(after: 0)),
+        ("the target left the front", [.posted, .notInFront, .posted], 2, .notInFront(after: 1)),
+        ("no permission", [.notAllowed, .posted, .posted], 1, .notAllowed(after: 0)),
+        ("the permission taken away", [.posted, .notAllowed, .posted], 2, .notAllowed(after: 1)),
+        ("the permission taken away before the last piece", [.posted, .posted, .notAllowed], 3, .notAllowed(after: 2)),
+        ("no key event", [.failed, .posted, .posted], 1, .failed(after: 0)),
+        ("no key event for the last piece", [.posted, .posted, .failed], 3, .failed(after: 2)),
+    ]
+    for (what, answers, handed, expected) in rows {
+        var posted: [[UInt16]] = []
+        var waiting: [() -> Void] = []
+        var ends: [DeliveryRoute.Typing] = []
+        DeliveryRoute.type(text, post: { piece in
+            defer { posted.append(piece) }
+            return posted.count < answers.count ? answers[posted.count] : .failed
+        }, wait: { waiting.append($0) }, completion: { ends.append($0) })
+        var waits = 0
+        while !waiting.isEmpty, waits < 10 {
+            waits += 1
+            waiting.removeFirst()()
+        }
+        if waits != answers.prefix(handed).filter({ $0 == .posted }).count {
+            failures.append("DeliveryRoute.type, \(what): waited \(waits) times; it must wait after each piece that was typed")
+        }
+        if posted != Array(pieces.prefix(handed)) {
+            failures.append("DeliveryRoute.type, \(what): \(posted.count) pieces handed over; expected the first \(handed) of TypedText.chunks, in order")
+        }
+        if ends != [expected] {
+            failures.append("DeliveryRoute.type, \(what): ended with \(ends); expected \(expected), once (never: the dictation does not end)")
+        }
+    }
+
+    // nil, and only nil, counts as typed.
+    let refusals: [(DeliveryRoute.Typing, Bool, DeliveryRefusal?)] = [
+        (.typed, true, nil),
+        (.typed, false, nil),
+        (.notInFront(after: 0), true, .notInFront(appName: "Mail")),
+        (.notInFront(after: 0), false, .targetQuit),
+        (.notInFront(after: 1), true, .partlyTyped(appName: "Mail")),
+        (.notInFront(after: 1), false, .partlyTyped(appName: "Mail")),
+        (.notAllowed(after: 0), true, .typingNotAllowed(inPart: false)),
+        (.notAllowed(after: 1), true, .typingNotAllowed(inPart: true)),
+        (.notAllowed(after: 20), false, .typingNotAllowed(inPart: true)),
+        (.failed(after: 0), true, .typingFailed(inPart: false)),
+        (.failed(after: 1), true, .typingFailed(inPart: true)),
+        (.failed(after: 20), false, .typingFailed(inPart: true)),
+    ]
+    for (typing, alive, expected) in refusals {
+        let got = DeliveryRoute.refusal(after: typing, appName: "Mail", targetAlive: alive)
+        if got != expected {
+            failures.append("DeliveryRoute.refusal after \(typing), target alive \(alive): \(String(describing: got)); expected \(String(describing: expected))")
+        }
+    }
     return failures
 }

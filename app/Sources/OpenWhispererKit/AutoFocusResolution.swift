@@ -89,12 +89,12 @@ public enum DeliveryRefusal: Equatable {
     /// The target left the front while the text was being typed. The rest was not typed, and
     /// Return was not pressed.
     case partlyTyped(appName: String)
-    /// Open Whisperer may not post keys: it is not allowed under Accessibility (after an update,
-    /// for example). Nothing typed.
-    case typingNotAllowed
-    /// macOS made no key event though Open Whisperer is allowed. Not seen so far; the text may be
-    /// in the app in part.
-    case typingFailed
+    /// Open Whisperer does not have the Accessibility permission, without which it posts no keys
+    /// (after an update, for example). `inPart`: it was taken away while the text was being typed;
+    /// the beginning is in the app, the rest was not typed.
+    case typingNotAllowed(inPart: Bool)
+    /// macOS made no key event though Open Whisperer is allowed. Not seen so far. `inPart` as above.
+    case typingFailed(inPart: Bool)
     /// The recording held no speech, or the speech model found none.
     case nothingHeard
     /// A part before the end could not be transcribed. Nothing typed: the hole would not show.
@@ -129,8 +129,10 @@ public enum DeliveryRefusal: Equatable {
         case .notSubmitted(let name): return "Typed, not sent: \(name) did not come to the front."
         case .enterNotPressed(let name): return "Not sent: \(name) did not come to the front."
         case .partlyTyped(let name): return "Typed only in part: \(name) is no longer in front."
-        case .typingNotAllowed: return "Not typed: Open Whisperer is not allowed under Accessibility in System Settings."
-        case .typingFailed: return "Typing failed: macOS made no key event."
+        case .typingNotAllowed(inPart: false): return "Not typed: Open Whisperer is not allowed in \(Self.permissionPane)."
+        case .typingNotAllowed(inPart: true): return "Typed only in part: Open Whisperer is no longer allowed in \(Self.permissionPane)."
+        case .typingFailed(inPart: false): return "Typing failed: macOS made no key event."
+        case .typingFailed(inPart: true): return "Typed only in part: macOS made no key event for the rest."
         case .nothingHeard: return "Nothing heard."
         case .partMissing: return "Not typed: a part of the dictation could not be transcribed."
         case .endMissing: return "Typed, not sent: the last part could not be transcribed."
@@ -144,6 +146,10 @@ public enum DeliveryRefusal: Equatable {
         case .handsFreeLeft: return "Not transcribed: Hands-Free was switched off before the text was ready. \(Self.lost)"
         }
     }
+
+    /// The list of apps that may type. System Settings has another pane called Accessibility, in its
+    /// sidebar: that one lists no apps.
+    static let permissionPane = "System Settings, Privacy & Security, Accessibility"
 
     /// Where a dictation that was not typed can be found.
     public static let whereKept = "It is in Recent Dictations, in the menu bar."

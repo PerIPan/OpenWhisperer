@@ -46,4 +46,59 @@ public enum DeliveryRoute: Equatable {
         case .enter(afterText: false): return .enterNotPressed(appName: appName)
         }
     }
+
+    // MARK: - Typing with key events
+
+    /// What became of one key event.
+    public enum KeyPost: Equatable, Sendable {
+        case posted
+        /// The target was not in front.
+        case notInFront
+        /// Open Whisperer does not have the Accessibility permission.
+        case notAllowed
+        /// macOS made no key event.
+        case failed
+    }
+
+    /// How the typing of a text ended. `after`: the pieces that were typed before it stopped.
+    public enum Typing: Equatable, Sendable {
+        /// Every piece was posted.
+        case typed
+        case notInFront(after: Int)
+        case notAllowed(after: Int)
+        case failed(after: Int)
+    }
+
+    /// Types `text`, one key event for each of its `TypedText.chunks`, and says once how that ended:
+    /// `.typed` only after the last piece. The first piece that was not posted ends it, and nothing is
+    /// typed after it.
+    /// - Parameters:
+    ///   - post: posts one piece.
+    ///   - wait: calls back after a moment, in which the app takes the piece in.
+    public static func type(_ text: String, post: @escaping ([UInt16]) -> KeyPost,
+                            wait: @escaping (@escaping () -> Void) -> Void,
+                            completion: @escaping (Typing) -> Void) {
+        let pieces = TypedText.chunks(text)
+        func typePiece(_ index: Int) {
+            guard index < pieces.count else { return completion(.typed) }
+            switch post(pieces[index]) {
+            case .posted: wait { typePiece(index + 1) }
+            case .notInFront: completion(.notInFront(after: index))
+            case .notAllowed: completion(.notAllowed(after: index))
+            case .failed: completion(.failed(after: index))
+            }
+        }
+        typePiece(0)
+    }
+
+    /// Why the text is not in the app, or not all of it; nil when the whole text was typed.
+    public static func refusal(after typing: Typing, appName: String, targetAlive: Bool) -> DeliveryRefusal? {
+        switch typing {
+        case .typed: return nil
+        case .notInFront(let typed):
+            return refusal(of: typed == 0 ? .firstText : .moreText, appName: appName, targetAlive: targetAlive)
+        case .notAllowed(let typed): return .typingNotAllowed(inPart: typed > 0)
+        case .failed(let typed): return .typingFailed(inPart: typed > 0)
+        }
+    }
 }

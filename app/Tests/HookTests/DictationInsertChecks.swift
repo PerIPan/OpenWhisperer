@@ -12,11 +12,15 @@ import Foundation
 /// 2. **An empty text is not typed and writes no `voice_turn`** (a bare "send" with
 ///    Auto-Submit). `insertText` follows `DictationDelivery.plan` (Kit, tested there): the
 ///    voice_turn write sits behind `writesVoiceTurn`, the one `doInsertText(` behind
-///    `typesText`, and the Enter behind `pressesEnter`.
+///    `typesText`, and the Enter behind what `Plan.next` says.
 /// 3. **Only to its target, or nowhere** (Hakan's rule, 8 Dec 2026). A refusal ends
 ///    `insertText`, and `postKey` is the only place that posts a key event, each one only
-///    while the target is in front, and only with the Accessibility permission: without it
-///    macOS drops the event in silence, and the text would count as typed.
+///    while the target is in front, and only with the Accessibility permission: `post` returns
+///    nothing, so without it a text that went nowhere would count as typed.
+///    When the typing goes on, where it stops, what the user is told and whether Enter follows is
+///    decided in the Kit (`DeliveryRoute.type`, `.refusal(after:)`, `DictationDelivery.Plan.next`)
+///    and tested there; here, that the app asks and hands the answers on as they are
+///    (`handOverFailures`).
 /// 4. **What `GET /v1/state` says of it:** the target, then the note, then the dictation, in one
 ///    step, and what became of the text before Enter (`newestDictationFailures`).
 func dictationInsertFailures() -> [String] {
@@ -76,7 +80,7 @@ func dictationInsertFailures() -> [String] {
         ("publishTarget(targetPID)", "if delivery.writesVoiceTurn {"),
         ("voiceTurns.record(", "if delivery.writesVoiceTurn {"),
         ("doInsertText(", "if delivery.typesText {"),
-        ("postKey(0x24", "if delivery.pressesEnter {"),
+        ("postKey(0x24", "if next == .pressEnter {"),
     ]
     for (call, gate) in gates {
         let count = insert.components(separatedBy: call).count - 1
@@ -86,9 +90,10 @@ func dictationInsertFailures() -> [String] {
         }
         // The call must sit inside its gate's block (brace-matched, closures included).
         if !enclosingIfs(insert[..<callRange.lowerBound]).contains(gate) {
-            failures.append("insertText(): \(call) must sit inside `\(gate)` (DictationDelivery: an empty text is not typed and writes no voice_turn, a bare trigger word only presses Enter)")
+            failures.append("insertText(): \(call) must sit inside `\(gate)` (DictationDelivery: an empty text is not typed and writes no voice_turn, a bare trigger word only presses Enter, and Enter never follows half a text)")
         }
     }
+    failures += handOverFailures(insert: insert, code: code)
     // Another program (hcGUI) sees the note and asks GET /v1/state where that dictation went. Stored after
     // the note, or in a later step, the answer would name the app of the dictation before it.
     if let target = insert.range(of: "publishTarget(targetPID)"), let note = insert.range(of: "voiceTurns.record("),
@@ -130,10 +135,10 @@ func dictationInsertFailures() -> [String] {
         if !body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(guardLine) {
             failures.append("postKey() must begin with `\(guardLine)`: a key event goes to whatever app is in front")
         }
-        let trusted = "guard AXIsProcessTrusted() else { return .failed }"
+        let trusted = "guard AXIsProcessTrusted() else { return .notAllowed }"
         if body.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }).filter({ !$0.isEmpty }).prefix(2)
             != [guardLine, trusted] {
-            failures.append("postKey() must go on with `\(trusted)`: without the permission macOS drops the event in silence, and the text would count as typed")
+            failures.append("postKey() must go on with `\(trusted)`, before anything else: `post` returns nothing, so without the permission a text that went nowhere would count as typed")
         }
         let all = swiftFiles(in: sources).reduce(0) { $0 + $1.code.components(separatedBy: post).count - 1 }
         if all != body.components(separatedBy: post).count - 1 {
@@ -145,25 +150,66 @@ func dictationInsertFailures() -> [String] {
     if functionBody(named: "keysReach", in: code)?.contains("DeliveryRoute.keysReach(pid, front:") != true {
         failures.append("DictationManager.keysReach() must ask DeliveryRoute.keysReach")
     }
-    if let typing = functionBody(named: "typeViaUnicodeEvents", in: code) {
-        if !typing.contains("TypedText.chunks(text)") {
-            failures.append("typeViaUnicodeEvents() must type TypedText.chunks(text): whole characters only")
-        }
-        for arm in [".notInFront", ".failed"] {
-            guard let start = typing.range(of: "case \(arm):") else {
-                failures.append("typeViaUnicodeEvents() has no `case \(arm):`")
-                continue
-            }
-            let rest = typing[start.upperBound...]
-            let body = rest[..<(rest.range(of: #"case \.|\n *\}"#, options: .regularExpression)?.lowerBound ?? rest.endIndex)]
-            if body.contains("typeChunk(") || body.contains(".typed") {
-                failures.append("typeViaUnicodeEvents() must stop on `\(arm)`, never type on")
-            }
-        }
-    } else {
-        failures.append("DictationManager.swift: func typeViaUnicodeEvents() not found")
+    return failures
+}
+
+/// The app does with a text what the Kit decided, and hands every answer on as it is: each piece's to
+/// `DeliveryRoute.type`, the typing's to the refusal, and "the whole text is in" to Enter. Compared with
+/// line breaks and indentation evened out; a comment, or a log line before a `let` or in its `if`, is no
+/// difference.
+private func handOverFailures(insert: String, code: String) -> [String] {
+    var failures: [String] = []
+    let insert = oneLine(insert)
+    let doInsert = oneLine(functionBody(named: "doInsertText", in: code) ?? "")
+    let typing = oneLine(functionBody(named: "typeViaUnicodeEvents", in: code) ?? "")
+    func count(_ text: String, in code: String) -> Int { code.components(separatedBy: text).count - 1 }
+    func matches(_ pattern: String, in text: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+    let renamed = " If you only renamed or moved something, write the new code into this check."
+
+    // The typing itself: one statement, so that no piece is skipped, no answer changed, and the end always told.
+    let type = #"^DeliveryRoute\.type\(text, post: \{ Self\.postKey\(0, text: \$0, to: pid\) \}, "#
+        + #"wait: \{ DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ [0-9.]+, execute: \$0\) \}, completion: completion\)$"#
+    if !matches(type, in: typing) {
+        failures.append("typeViaUnicodeEvents() may only call DeliveryRoute.type (Kit, tested), with postKey's answers and its own `completion` as they are: "
+            + "a text typed in part must never count as typed, and every typing must end, or the dictation never does. "
+            + "Put a log line in doInsertText(), and a new rule in DeliveryRoute.type." + renamed)
+    }
+
+    // Its result: said to the user and the note removed, when the whole text is not in; then, always, told to insertText.
+    let whole = #"if pid != 0 && insertViaAccessibility\(text, pid: pid\) \{[^{}]*\bcompletion\(true\) return \}"#
+    let result = #"typeViaUnicodeEvents\(text, to: pid\) \{ result in (?:(?!\breturn\b|\bif\b|\bguard\b|[{}]).)*"#
+        + #"let refusal = DeliveryRoute\.refusal\(after: result, appName: targetName, targetAlive: Self\.isAlive\(pid\)\) "#
+        + #"if let refusal \{ (?=[^{}]*self\.refuse\(refusal\))(?=[^{}]*Self\.voiceTurns\.remove\(text\))(?=[^{}]*self\.refreshSpeakArmed\(\))"#
+        + #"(?:(?!\breturn\b|[{}]).)*\} completion\(refusal == nil\) \}"#
+    let steps = [".refuse(", "voiceTurns.remove(", "refreshSpeakArmed("]
+    if !matches(whole, in: doInsert) || !matches(result, in: doInsert) || count("completion(", in: doInsert) != 2
+        || steps.contains(where: { count($0, in: doInsert) != 1 }) {
+        failures.append("doInsertText() may tell a text as typed only where the whole of it was handed over: completion(true) after insertViaAccessibility, and "
+            + "completion(refusal == nil) with what DeliveryRoute.refusal(after: result, …) answered. A refusal is shown (refuse), its note removed and the "
+            + "indicator refreshed, in `if let refusal { … }` without a `return`; completion follows it every time, or the dictation never ends." + renamed)
+    }
+
+    // And what insertText does with it.
+    let handedOn = #"if delivery\.typesText \{ [^{}]*doInsertText\([^{}]*completion: wrappedCompletion\) \} else \{ [^{}]*wrappedCompletion\(true\) \}"#
+    if !matches(handedOn, in: insert) || count("wrappedCompletion", in: insert) != 3 {
+        failures.append("insertText() must hand `completion: wrappedCompletion` to doInsertText() as it is, and call it itself only when there is nothing to type "
+            + "(wrappedCompletion(true), in the else of `if delivery.typesText`): any other answer in between tells half a text as typed and presses Enter after it." + renamed)
+    }
+    let next = #"let next = delivery\.next\(delivered: delivered\) guard next != \.end else \{ [^{}]*\bcompletion\(\) return \}"#
+    if !matches(next, in: insert) || count("delivery.next(", in: insert) != 1 || count("delivery.pressesEnter", in: insert) != 1
+        || count("pressEnter", in: insert) != 1 {
+        failures.append("insertText() must let `let next = delivery.next(delivered: delivered)` (DictationDelivery, tested) decide about Enter, and nothing else, and "
+            + "end the dictation (completion()) right there when it says .end: Enter after half a text sends half an instruction." + renamed)
     }
     return failures
+}
+
+/// `code` with every run of spaces and line breaks as one space, and none next to a parenthesis: a
+/// wrapped line reads as the same code. Without the braces of `%{public}@`, which open no block.
+private func oneLine(_ code: String) -> String {
+    code.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        .replacingOccurrences(of: "( ", with: "(").replacingOccurrences(of: " )", with: ")")
+        .replacingOccurrences(of: #"%\{\w+\}"#, with: "%", options: .regularExpression)
 }
 
 /// `dictation` in `GET /v1/state`: its note first, then the entry, in one step; what became of the text
@@ -199,22 +245,10 @@ private func newestDictationFailures(insert: String, code: String, sources: URL)
     }
     // `typed` false says that the note is gone.
     let typing = functionBody(named: "doInsertText", in: code) ?? ""
-    if let remove = typing.range(of: "voiceTurns.remove(text)"), let ends = typing.range(of: "completion(false)") {
+    if let remove = typing.range(of: "voiceTurns.remove(text)"), let ends = typing.range(of: "completion(refusal == nil)") {
         if remove.lowerBound > ends.lowerBound { failures.append("doInsertText() must remove the note before it says that the text is not in") }
     } else {
-        failures.append("doInsertText() must remove the note of a text that is not in, or not all of it, and say completion(false)")
-    }
-    // `typed` true, and with it Enter, only where the whole text was handed over: written into the app, or
-    // typed to its last piece. A text that was stopped or failed says so, then goes on to the note's end.
-    let whole = #"if pid != 0 && insertViaAccessibility\(text, pid: pid\) \{[^{}]*\bcompletion\(true\)\s+return\s*\}"#
-    let arms = #"switch result \{\s*case \.typed:\s+completion\(true\)\s+return\s+"#
-        + #"case \.stopped\(let keys\):\s+self\.refuse\([^\n]*\)\s+"#
-        + #"case \.failed:\s+self\.refuse\(AXIsProcessTrusted\(\) \? \.typingFailed : \.typingNotAllowed\)\s*\}\s*"#
-        + #"Self\.voiceTurns\.remove\(text\)\s+self\.refreshSpeakArmed\(\)\s+completion\(false\)\s*\}"#
-    if !matches(whole, in: typing) || !matches(arms, in: typing)
-        || count("completion(true)", in: typing) != 2 || count("completion(false)", in: typing) != 1 || count("completion(", in: typing) != 3 {
-        failures.append("doInsertText() may say completion(true) twice only, after insertViaAccessibility and in `case .typed:`; the arms .stopped and .failed "
-            + "tell the user why and nothing more, then the note is removed and completion(false) is said, once: else half a text counts as typed, or the dictation never ends")
+        failures.append("doInsertText() must remove the note of a text that is not in, or not all of it, and then say completion(refusal == nil)")
     }
 
     // `recording` first: read last, a short dictation could end in between and look dropped. `target` last:
