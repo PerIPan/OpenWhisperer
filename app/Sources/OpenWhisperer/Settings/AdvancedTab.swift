@@ -30,7 +30,7 @@ struct AdvancedTab: View {
                         ModernStatusRow(
                             label: "Whisper STT",
                             subtitle: dictationManager.sttModelReady
-                                ? SpeechTranscriber.activeChoice.displayName
+                                ? dictationManager.speechModel.displayName
                                 : (dictationManager.sttStatus ?? "Loading…"),
                             port: "local",
                             status: dictationManager.sttFailed ? .error
@@ -65,9 +65,16 @@ struct AdvancedTab: View {
                         )
                         Text(translateHint)
                             .font(OWFont.caption(11))
-                            .foregroundColor(dictationManager.sttFailed ? OWColor.warn : OWColor.inkSoft)
+                            .foregroundColor(dictationManager.sttFailed || dictationManager.translationDownload == .failed
+                                             ? OWColor.warn : OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                        if dictationManager.translationDownload == .failed {
+                            Button(action: { dictationManager.retryTranslationDownload() }) {
+                                Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(OWRowButtonStyle(tinted: true))
+                        }
                     }
 
                     // Destructive: must not look identical to "Events Log".
@@ -263,6 +270,12 @@ struct AdvancedTab: View {
             return dictationManager.translateToEnglish
                 ? "The translation model couldn't be loaded, so dictation is unavailable. Turn this off to go back to the normal speech model, or retry from the model row above."
                 : "The speech model couldn't be loaded — dictation is unavailable until it succeeds."
+        }
+        if dictationManager.translationDownload != .none {
+            // The status is about this download once the normal model works.
+            return dictationManager.sttModelReady
+                ? dictationManager.sttStatus ?? TranslationModelText.downloading(percent: nil)
+                : TranslationModelText.downloadComesNext
         }
         if !dictationManager.sttModelReady, dictationManager.translateToEnglish {
             return TranslationModelText.gettingReady

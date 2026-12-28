@@ -27,9 +27,11 @@ public struct SetupModels: Equatable, Sendable {
 
     /// - Parameters:
     ///   - speechLine: the speech model's own status, with its download percentage or failure.
+    ///   - translation: the second model's files. While they come the normal model works, and
+    ///     `speechLine` is about them; a download that broke off keeps nobody from dictating.
     ///   - voiceLine: `PocketReadiness.statusLine` for the selected voice's model.
     ///   - serverFailure: why the voice server does not run.
-    public init(speechFailed: Bool, speechReady: Bool, speechLine: String?,
+    public init(speechFailed: Bool, speechReady: Bool, speechLine: String?, translation: TranslationDownload,
                 server: VoiceServerStatus, serverFailure: String,
                 voice: PocketModelState, voiceLine: String) {
         var problems: [Problem] = []
@@ -39,6 +41,8 @@ public struct SetupModels: Equatable, Sendable {
             problems.append(Problem(text: speechLine ?? "Speech model failed to load.", retry: .speechModel))
         } else if !speechReady {
             working.append(speechLine ?? "Preparing the speech model…")
+        } else if translation == .running {
+            working.append(speechLine ?? TranslationModelText.downloading(percent: nil))
         }
 
         switch server {

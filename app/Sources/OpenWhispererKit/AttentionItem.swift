@@ -8,6 +8,9 @@ public enum AttentionItem: Equatable, Sendable {
     case microphone
     case speechRecognition
     case speechModel
+    /// "Translate to English" is on and its model could not be downloaded. Dictation works, with the
+    /// normal model.
+    case translationModel
     case handsFree(HandsFreeBlock)
     /// Hands-Free is the mode, the microphone is allowed, and none works: unplugged, or it can't be
     /// opened. The other modes say so at the next press; here nobody presses anything.
@@ -22,6 +25,7 @@ public enum AttentionItem: Equatable, Sendable {
     /// in Hands-Free only: no other mode asks for it.
     public static func current(accessibilityGranted: Bool, microphoneGranted: Bool,
                                handsFree: Bool, speechRecognitionGranted: Bool, speechModelFailed: Bool,
+                               translationModelMissing: Bool,
                                handsFreeBlock: HandsFreeBlock?, handsFreeNeedsMicrophone: Bool,
                                server: VoiceServerStatus,
                                voiceModel: PocketModelState) -> [AttentionItem] {
@@ -30,6 +34,7 @@ public enum AttentionItem: Equatable, Sendable {
         if !microphoneGranted { items.append(.microphone) }
         if handsFree, !speechRecognitionGranted { items.append(.speechRecognition) }
         if speechModelFailed { items.append(.speechModel) }
+        if translationModelMissing { items.append(.translationModel) }
         if let handsFreeBlock { items.append(.handsFree(handsFreeBlock)) }
         // Without the permission there is one thing to do, and the item above names it.
         if handsFree, handsFreeNeedsMicrophone, microphoneGranted { items.append(.handsFreeMicrophone) }
@@ -42,14 +47,15 @@ public enum AttentionItem: Equatable, Sendable {
         switch self {
         case .accessibility, .microphone, .speechRecognition, .speechModel, .voiceModel: return .general
         case .handsFree, .handsFreeMicrophone: return .dictation
-        case .voiceServer: return .advanced
+        case .voiceServer, .translationModel: return .advanced
         }
     }
 
-    /// Whether Settings → General says so: every item but Hands-Free, which only Dictation shows.
+    /// Whether Settings → General says so: every item but Hands-Free, which only Dictation shows,
+    /// and the translation model, whose checkbox is in Advanced.
     public var isShownInGeneral: Bool {
         switch self {
-        case .handsFree, .handsFreeMicrophone: return false
+        case .handsFree, .handsFreeMicrophone, .translationModel: return false
         case .accessibility, .microphone, .speechRecognition, .speechModel, .voiceServer, .voiceModel: return true
         }
     }
@@ -58,7 +64,7 @@ public enum AttentionItem: Equatable, Sendable {
     public var isPermission: Bool {
         switch self {
         case .accessibility, .microphone, .speechRecognition: return true
-        case .speechModel, .handsFree, .handsFreeMicrophone, .voiceServer, .voiceModel: return false
+        case .speechModel, .translationModel, .handsFree, .handsFreeMicrophone, .voiceServer, .voiceModel: return false
         }
     }
 
@@ -69,6 +75,7 @@ public enum AttentionItem: Equatable, Sendable {
         case .microphone: return "Grant Microphone Access…"
         case .speechRecognition: return "Grant Speech Recognition Access…"
         case .speechModel: return "Dictation Off: Speech Model Failed to Load…"
+        case .translationModel: return "Dictation Not Translated: Model Not Downloaded…"
         case .handsFree(let block): return block.menuTitle
         case .handsFreeMicrophone: return "Hands-Free Off: No Working Microphone…"
         case .voiceServer: return "Replies Not Spoken: Voice Server Not Running…"

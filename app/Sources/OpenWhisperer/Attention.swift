@@ -11,6 +11,7 @@ extension AttentionItem {
                 handsFree: dictation.interactionMode == .handsFree,
                 speechRecognitionGranted: dictation.keywordDetector.permissionGranted,
                 speechModelFailed: dictation.sttFailed,
+                translationModelMissing: dictation.translationDownload == .failed,
                 handsFreeBlock: dictation.handsFreeBlock,
                 handsFreeNeedsMicrophone: dictation.handsFreeNeedsMicrophone,
                 server: server.status,
@@ -28,6 +29,7 @@ extension SetupModels {
         let voice = voice ?? server.selectedVoice.id
         return SetupModels(
             speechFailed: dictation.sttFailed, speechReady: dictation.sttModelReady, speechLine: dictation.sttStatus,
+            translation: dictation.translationDownload,
             server: server.status, serverFailure: server.lastError,
             voice: server.voiceState(for: voice), voiceLine: server.voiceStatusLine(for: voice))
     }

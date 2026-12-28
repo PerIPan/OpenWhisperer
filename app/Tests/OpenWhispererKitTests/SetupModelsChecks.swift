@@ -10,9 +10,10 @@ func setupModelsFailures() -> [String] {
 
     let voiceModel = PocketTTS.english
     func models(speechFailed: Bool = false, speechReady: Bool = true, speechLine: String? = nil,
+                translation: TranslationDownload = .none,
                 server: VoiceServerStatus = .running, serverFailure: String = "",
                 voice: PocketModelState = .ready) -> SetupModels {
-        SetupModels(speechFailed: speechFailed, speechReady: speechReady, speechLine: speechLine,
+        SetupModels(speechFailed: speechFailed, speechReady: speechReady, speechLine: speechLine, translation: translation,
                     server: server, serverFailure: serverFailure, voice: voice,
                     voiceLine: PocketReadiness.statusLine(for: voiceModel, state: voice, now: Date()))
     }
@@ -66,6 +67,18 @@ func setupModelsFailures() -> [String] {
     check("the menu names the server's start", models(server: .starting).menuLine == "Starting the voice server…")
     check("a speech model without a status has a line too", models(speechReady: false).menuLine == "Preparing the speech model…")
 
+    // The translation model's files come while the normal model works: the hourglass and the menu
+    // say so. When they did not come, nobody is kept from dictating, and nothing is on its way.
+    let coming = models(speechLine: TranslationModelText.downloading(percent: 42), translation: .running)
+    check("the translation model's download is on its way, and no problem",
+          coming.working == [TranslationModelText.downloading(percent: 42)] && coming.problems.isEmpty)
+    check("the menu names that download", coming.menuLine == "Downloading the translation model… 42% of about 948 MB")
+    check("its first moment has a line too", models(translation: .running).menuLine == "Downloading the translation model… one-time, about 948 MB")
+    let broken = models(speechLine: "The translation model was not downloaded: offline.", translation: .failed)
+    check("a translation model that did not come is no reason to wait", broken.isReady && broken.menuLine == nil)
+    check("the normal model that still loads is named first",
+          models(speechReady: false, speechLine: "Preparing the speech model…", translation: .running).working == ["Preparing the speech model…"])
+
     // Every status `DictationManager` gives while the model loads, as the menu shows it.
     let kept = SetupModels.dictationKept
     let lines = [
@@ -76,6 +89,8 @@ func setupModelsFailures() -> [String] {
         "Downloading the speech model… 42% of about 1.5 GB (one-time).": "Downloading the speech model… 42% of about 1.5 GB",
         "Download done. Preparing the speech model…": "Download done. Preparing the speech model…",
         "Loading the speech model… the first dictation can take a minute or two.": "Loading the speech model…",
+        TranslationModelText.preparing: "Download done. Preparing the translation model…",
+        kept + TranslationModelText.preparing: "Download done. Preparing the translation model…",
         kept + "Downloading the speech model… 42% of about 1.5 GB (one-time).": "Downloading the speech model… 42% of about 1.5 GB",
         kept + "Download done. Preparing the speech model…": "Download done. Preparing the speech model…",
     ]

@@ -294,7 +294,8 @@ struct DictationTab: View {
                 // Language picker above is overridden (translate mode auto-detects) — hence
                 // the note below rather than a silent contradiction between the two tabs.
                 if dictationManager.translateToEnglish {
-                    Text("Translating to English: the spoken language is detected automatically, so this setting is ignored. Turn it off in Advanced, or in the menu bar.")
+                    Text(dictationManager.translationDownload == .none
+                         ? TranslationModelText.translating : TranslationModelText.notTranslatingYet)
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.warn)
                         .fixedSize(horizontal: false, vertical: true)

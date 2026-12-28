@@ -154,8 +154,10 @@ enum WindowSnapshotMode {
 final class StagedApp {
     enum Condition {
         case ready, starting, problems
-        /// "Translate to English" is on, and its model is on its way, or failed to load. The rest is ready.
+        /// "Translate to English" is on, and its model gets ready, or failed to load. The rest is ready.
         case translationStarting, translationFailed
+        /// Its files are on their way, or did not come, and the normal model works. All is ready.
+        case translationDownloading, translationNotDownloaded
     }
 
     struct Scene {
@@ -175,11 +177,13 @@ final class StagedApp {
     }
 
     func stage(_ condition: Condition) {
-        let translating = condition == .translationStarting || condition == .translationFailed
+        let translating = [.translationStarting, .translationFailed, .translationDownloading, .translationNotDownloaded].contains(condition)
         accessibility.isGranted = condition == .ready || translating
         dictation.recorder.micPermission = condition == .ready || translating
-        dictation.stage(translating: translating)
-        dictation.sttModelReady = condition == .ready
+        let download: TranslationDownload = condition == .translationDownloading ? .running
+            : condition == .translationNotDownloaded ? .failed : .none
+        dictation.stage(translating: translating, download: download)
+        dictation.sttModelReady = condition == .ready || download != .none
         dictation.sttFailed = condition == .problems || condition == .translationFailed
         dictation.error = condition == .problems ? "The microphone could not be opened." : nil
         switch condition {
@@ -190,7 +194,14 @@ final class StagedApp {
             dictation.sttStatus = "Downloading the speech model… 42% of about 1.5 GB (one-time)."
             server.stage(.running, voice: .downloading(received: 120_000_000, total: PocketReadiness.totalBytes(PocketTTS.english)))
         case .translationStarting:
-            dictation.sttStatus = "Downloading the speech model… 42% of about 948 MB (one-time)."
+            dictation.sttStatus = TranslationModelText.preparing
+            server.stage(.running, voice: .ready)
+        case .translationDownloading:
+            dictation.sttStatus = TranslationModelText.downloading(percent: 42)
+            server.stage(.running, voice: .ready)
+        case .translationNotDownloaded:
+            dictation.sttStatus = TranslationModelText.notDownloaded(URLError(
+                .notConnectedToInternet, userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."]))
             server.stage(.running, voice: .ready)
         case .translationFailed:
             dictation.sttStatus = "Speech model failed to load: the network connection was lost."
@@ -223,6 +234,14 @@ final class StagedApp {
                 self.settings(tab, scrolls: false)
             })
         }
+        for tab in [SettingsTab.general, .dictation, .advanced] {
+            scenes.append(Scene(name: "settings-\(tab.rawValue)-translation-downloading", condition: .translationDownloading, whole: true) {
+                self.settings(tab, scrolls: false)
+            })
+        }
+        scenes.append(Scene(name: "settings-advanced-translation-not-downloaded", condition: .translationNotDownloaded, whole: true) {
+            self.settings(.advanced, scrolls: false)
+        })
         scenes.append(Scene(name: "settings-general-translation-failed", condition: .translationFailed, whole: true) {
             self.settings(.general, scrolls: false)
         })

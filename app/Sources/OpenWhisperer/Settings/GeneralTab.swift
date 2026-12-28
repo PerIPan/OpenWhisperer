@@ -244,7 +244,7 @@ struct GeneralTab: View {
                 // copy in this card has already shipped stale once.
                 engineRow(icon: "waveform",
                           title: "Speech to text",
-                          detail: "\(SpeechTranscriber.activeChoice.displayName) — on this Mac, \(SettingsData.supportedLanguages.count) languages")
+                          detail: "\(dictationManager.speechModel.displayName) — on this Mac, \(SettingsData.supportedLanguages.count) languages")
                 engineRow(icon: "speaker.wave.2",
                           title: "Text to speech",
                           detail: "Pocket TTS — \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
@@ -281,7 +281,9 @@ struct GeneralTab: View {
 
     @ViewBuilder
     private var modelLoadingBanner: some View {
-        let sttLoading = !dictationManager.sttModelReady && !dictationManager.sttFailed
+        // The translation model's files are on their way too, while the normal model works.
+        let sttLoading = !dictationManager.sttFailed
+            && (!dictationManager.sttModelReady || dictationManager.translationDownload == .running)
         // The server is up as soon as its port is bound; replies are spoken only once the selected
         // voice's model is ready (owner, 3 Nov 2026: no other voice stands in meanwhile).
         let ttsLoading = serverManager.status == .starting || serverManager.voiceState().isWorking

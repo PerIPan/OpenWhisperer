@@ -26,9 +26,15 @@ enum Diagnostics {
         lines.append("")
 
         lines.append("— Speech model (WhisperKit) —")
-        lines.append("Active: \(SpeechTranscriber.activeChoice.displayName) (\(SpeechTranscriber.modelName))")
+        let model = dictation.speechModel
+        lines.append("Active: \(model.displayName) (\(model.modelName))")
         lines.append("Translate to English: \(SpeechTranscriber.activeChoice.canTranslate ? "on" : "off")")
-        lines.append("Cached on disk: \(SpeechTranscriber.isModelCached ? "yes" : "no")")
+        switch dictation.translationDownload {
+        case .none: break
+        case .running: lines.append("Translation model: downloading, dictation is not translated yet")
+        case .failed: lines.append("Translation model: NOT downloaded, dictation is not translated")
+        }
+        lines.append("Cached on disk: \(SpeechTranscriber.isModelCached(model) ? "yes" : "no")")
         lines.append("Ready: \(dictation.sttModelReady ? "yes" : "no")\(dictation.sttFailed ? " (FAILED)" : "")")
         if let status = dictation.sttStatus { lines.append("Status: \(status)") }
         if let error = dictation.error { lines.append("Last error: \(error)") }

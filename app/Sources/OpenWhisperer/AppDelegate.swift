@@ -72,7 +72,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Kick off the one-time Whisper model download + load so the first dictation
         // isn't blocked on it. Independent of the in-process TTS server (`TTSHTTPServer` on :8000).
-        dictationManager.prepareSTT()
+        dictationManager.reloadSTTForChoiceChange()
 
         if setupManager.isSetupComplete {
             serverManager.startAll()
