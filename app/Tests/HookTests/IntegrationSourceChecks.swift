@@ -96,8 +96,14 @@ func integrationSourceFailures() -> [String] {
     let readme = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("README.md"), encoding: .utf8)) ?? ""
     // Only "this Mac" is not the README's: it can be read on another one.
     let limit = Integration.hcGUI.limit.replacingOccurrences(of: "on this Mac", with: "on the same Mac")
-    for sentence in [Integration.hcGUI.withOpenWhisperer, limit, Integration.hcGUI.whenItCalls] where !readme.contains(sentence) {
-        failures.append("README.md must say of hcGUI word for word what the app says: \"\(sentence)\"")
+    // Only where the README describes the section: a release note of old says one of them too, and never changes.
+    guard let start = readme.range(of: "The tab ends with **Integrations**"),
+          let end = readme.range(of: "**Advanced**", range: start.upperBound..<readme.endIndex) else {
+        return failures + ["README.md must describe Integrations, from \"The tab ends with **Integrations**\" to \"**Advanced**\""]
+    }
+    for sentence in [Integration.hcGUI.withOpenWhisperer, limit, Integration.hcGUI.whenItCalls]
+    where !readme[start.lowerBound..<end.lowerBound].contains(sentence) {
+        failures.append("README.md must say of hcGUI word for word what the app says, where it describes Integrations: \"\(sentence)\"")
     }
     return failures
 }
