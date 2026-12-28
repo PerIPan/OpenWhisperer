@@ -17,7 +17,6 @@ struct GeneralTab: View {
     @State private var loginItemError: String?
     private static let loginItemQueue = DispatchQueue(label: "com.openwhisperer.login-item", qos: .userInitiated)
     @State private var diagnosticsCopied = false
-    @State private var selectedMode: InteractionMode = .holdToTalk
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -45,7 +44,7 @@ struct GeneralTab: View {
                     .help("Lets the app record your microphone to capture dictation.")
 
                     // Hands-free only — don't nag for a grant the current mode never uses.
-                    if selectedMode == .handsFree {
+                    if dictationManager.interactionMode == .handsFree {
                         OWPermissionRow(label: "Speech Recognition",
                                         granted: dictationManager.keywordDetector.permissionGranted) {
                             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition") {
@@ -66,13 +65,12 @@ struct GeneralTab: View {
         }
         // Version now lives in the tab bar (right of the tabs), so no footer here.
         .onAppear {
-            selectedMode = InteractionMode.load()
             // Re-read mic/speech authorization on every appearance so a grant (or
             // revocation) made in System Settings shows up without relaunching.
             // Accessibility has its own continuous poll. Speech only in hands-free —
             // otherwise we'd re-request a permission that mode never uses.
             dictationManager.recorder.checkPermission()
-            if selectedMode == .handsFree {
+            if dictationManager.interactionMode == .handsFree {
                 dictationManager.keywordDetector.checkPermission()
             }
             updateLoginItem()
@@ -193,7 +191,7 @@ struct GeneralTab: View {
     /// Speech Recognition is hands-free-only, so it counts toward "all granted" only in
     /// that mode — otherwise a hold-to-talk user who never granted it reads as incomplete.
     private var allPermissionsGranted: Bool {
-        let speechNeeded = selectedMode == .handsFree
+        let speechNeeded = dictationManager.interactionMode == .handsFree
         return accessibilityManager.isGranted
             && dictationManager.recorder.micPermission
             && (!speechNeeded || dictationManager.keywordDetector.permissionGranted)

@@ -38,6 +38,13 @@ class DictationManager: ObservableObject {
             }
         }
     }
+    /// The user picked `mode`, in Settings or in first-run setup. The lists read `interactionMode`
+    /// itself: with a copy of its own, each went on showing the old mode after a pick in the other.
+    func choose(_ mode: InteractionMode) {
+        guard mode != interactionMode else { return }
+        mode.save()
+        interactionMode = mode
+    }
     /// Whether TTS is currently playing (tracked via lock file)
     @Published var ttsPlaying = false
     /// Whether hands-free is calibrating ambient noise

@@ -8,7 +8,6 @@ struct DictationTab: View {
     @ObservedObject private var overlay = TranscriptionOverlay.shared
 
     // How you talk
-    @State private var selectedMode: InteractionMode = .holdToTalk
     @State private var selectedPTTKey = PTTKey.ctrl
     @State private var silenceThreshold: Int = 3
     @State private var overlayStyle: OverlayStyle = .defaultStyle
@@ -45,16 +44,13 @@ struct DictationTab: View {
                              help: "How you start dictation — Hold-to-Talk, Press-to-Talk, or Hands-Free — plus the trigger key and how the app listens.")
 
                 OWPickerRow(label: "Mode", labelWidth: 74) {
-                    OWMenuPicker(selection: $selectedMode,
+                    OWMenuPicker(selection: Binding(get: { dictationManager.interactionMode },
+                                                    set: { dictationManager.choose($0) }),
                                  options: InteractionMode.allCases.map { (id: $0, label: $0.label) })
                         .frame(maxWidth: .infinity)
                 }
-                .onChange(of: selectedMode) { _, newValue in
-                    newValue.save()
-                    dictationManager.interactionMode = newValue
-                }
 
-                Text(selectedMode.description)
+                Text(dictationManager.interactionMode.description)
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -86,7 +82,7 @@ struct DictationTab: View {
                             .font(OWFont.body(11))
                             .foregroundColor(OWColor.ink)
                         Spacer()
-                        if selectedMode != .handsFree {
+                        if dictationManager.interactionMode != .handsFree {
                             OWMenuPicker(selection: Binding(get: { selectedPTTKey },
                                                             set: { selectedPTTKey = $0; TriggerKey.choose($0) }),
                                          options: PTTKey.allCases.map { (id: $0, label: $0.label) })
@@ -94,7 +90,7 @@ struct DictationTab: View {
                         }
                     }
 
-                    if selectedMode == .handsFree {
+                    if dictationManager.interactionMode == .handsFree {
                         HStack(spacing: 8) {
                             Image(systemName: "speaker.slash")
                                 .font(.system(size: 11))
@@ -470,11 +466,10 @@ struct DictationTab: View {
     }
 
     private func load() {
-        selectedMode = InteractionMode.load()
         // Re-read authorization so a grant made in System Settings appears without a
         // relaunch (the inline mic-grant button below depends on this being current).
         dictationManager.recorder.checkPermission()
-        if selectedMode == .handsFree {
+        if dictationManager.interactionMode == .handsFree {
             dictationManager.keywordDetector.checkPermission()
             // A model added in System Settings since the block shows up without a click.
             // Only this reason: re-checking it opens nothing while the model is still missing.
