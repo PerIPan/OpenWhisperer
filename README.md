@@ -552,11 +552,15 @@ The app's server answers only programs on the Mac itself, and refuses every requ
     - `enter`: Return is planned after this text. Only a plan: the app the text goes to may not come to the front. False when Return is held back for this one text, which `submits`, the setting, does not tell
     - `typed`: null, not known yet; true, the whole text was handed over (macOS does not always tell whether the other app took it); false, not typed or not all of it, and its note is removed
 - `POST /v1/audio/play` with `{"input":"…","voice":"pocket:vera"}` → `202 {"status":"accepted","id":"…"}`. `voice` is optional; the ids are those of Settings → Voice (`pocket:heart`, `pocket:jane`, `pocket:eve`, `pocket:michael`, `pocket:vera`, `pocket:alba`, `pocket:de:jane` and the five other languages). Nothing is played, and the answer says so, when replies are muted (`"muted"`) or when the text can't be spoken, or 32 texts already wait (`"not_spoken"`, with the reason in `message`)
-  - `from` is optional: the name of who speaks, 32 characters at most. Shown in the overlay while that text is read aloud, never spoken, stored or logged. `"from":"atlas"` shows "From atlas". A longer name is cut, and a colon or an emoji in it becomes a space. The text is read aloud and the answer is the same, whatever `from` holds. 2.2.1 and older ignore it
+  - `from` is optional: the name of who speaks, 32 characters at most. Shown in the overlay while that text is read aloud, never spoken, stored or logged. `"from":"atlas"` shows "From atlas". A longer name is cut. Letters, digits and the signs of a plain keyboard stay; a colon, an emoji and every other sign become a space. The answer is the same with and without a name, and an empty, a too long or a damaged name does not cost the text. 2.2.1 and older ignore it
 - `POST /v1/audio/stop` with `{"id":"…"}` → `{"status":"stopped"}`, or `{"status":"not_playing"}` when that text is over. Only that one text is stopped: the others are still spoken. Without an id the answer is 400; there is no "stop everything"
 - `GET /v1/events` → what `GET /v1/state` answers, as a line, at once and again at each change. See [The stream of changes](#the-stream-of-changes)
 
-Besides every request with an `Origin` header, the server refuses every GET that carries a `Sec-Fetch-Site` header, with 403. By the web standards a browser sends that header with every request to `localhost`, for a page and for an address typed by hand, and a page can't leave it out. Without this rule a page opened from the server's own address could read what the app is doing, because a browser sends no `Origin` header with such a GET. The POST calls rely on the `Origin` header, which a browser sends with every POST of a page. curl and hcGUI send neither header, and are answered. The rule was tested with requests that carry these headers; no browser was tried.
+Besides every request with an `Origin` header, the server refuses every GET that carries a `Sec-Fetch-Site` header, with 403. By the web standards a browser sends that header with every request to `localhost`, for a page and for an address typed by hand, and a page can't leave it out. Without this rule a page opened from the server's own address could read what the app is doing, because a browser sends no `Origin` header with such a GET. The POST calls rely on the `Origin` header, which a browser sends with every POST of a page. curl and hcGUI send neither header, and are answered.
+
+The server answers only under the addresses `localhost`, `127.0.0.1` and `[::1]`, and refuses a request to any other name or address with 403. `http://[::]:8000` reaches the Mac itself too, and Chromium sends no `Sec-Fetch-Site` header there.
+
+Tried on 28 December 2026 without a display, with pages opened from the server's own address: Chromium 156, Firefox 160 and the WebKit of macOS 27.2.1. From `localhost`, `127.0.0.1` and `[::1]` every GET and every POST got 403. The same in Chromium from `[::]` and `0.0.0.0`, which the other two do not open. The server ran by itself for this, without the app and without a voice. Not tried: Safari itself, and a browser on a display.
 
 Every account on the Mac reaches these calls, and sees when something is dictated, into which app, and about how long it is. The dictated words and their fingerprint are in none of the answers.
 
@@ -576,7 +580,7 @@ Every line is what `GET /v1/state` would answer at that moment. The first line c
 - **Refused:** `400` without the header `X-OpenWhisperer-Events: 1`, which a web page can't send with an image, a link or a form. `403` for a web browser, as above. `503` when 16 connections already read the stream, with the reason in `error`. A 404 means 2.2.1 or older
 - **The note is on disk before the line with its `at` is sent.** `target` belongs to that dictation in the line where its `at` first appears; a line just before it can show the new `target` beside the older `at`
 - **Changes that fall together make one line.** A value that goes there and back at once may make none. The order of `speaking` against the dictation is not promised
-- **Nothing was typed** when `recording` turned true and false and `dictation` is not null and the same as before
+- **Nothing was typed** (after a bare "send", Return may still have been pressed) when `recording` turned true and false and `dictation` is not null and the same as before
 
 Rules for a reader:
 
@@ -587,7 +591,7 @@ Rules for a reader:
 5. `recording:true` alone can be a shortcut (Ctrl+C with Ctrl as the key). Wait 0.2 s before showing it.
 6. When the answer of another call contradicts the last line (hcGUI asks `/v1/state` before each `play`), connect again.
 
-The stream tells nothing that `GET /v1/state` does not tell, only sooner. Every account on the Mac can read both. It learns when a recording starts and ends, when the text is typed, into which app, and whether Return is planned; when a text is read aloud; whether replies are muted, and the App Focus app. From the times it learns about how long each was. It never learns the dictated words, their fingerprint or how many they are, nor what is read aloud.
+The stream tells nothing that `GET /v1/state` does not tell, only sooner. Every account on the Mac can read both. It learns when a recording starts and ends, when the text is typed, into which app, whether the whole text was typed, and whether Return is planned; whether Return is pressed after dictations (`submits`); when a text is read aloud; whether replies are muted, and the App Focus app. From the times it learns about how long each was. When a text is typed key by key, the time this takes tells about how many characters it has. It never learns the dictated words or their fingerprint, nor what is read aloud.
 
 ## File Structure
 
