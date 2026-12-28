@@ -15,7 +15,8 @@ import Foundation
 ///    `typesText`, and the Enter behind `pressesEnter`.
 /// 3. **Only to its target, or nowhere** (Hakan's rule, 8 Dec 2026). A refusal ends
 ///    `insertText`, and `postKey` is the only place that posts a key event, each one only
-///    while the target is in front.
+///    while the target is in front, and only with the Accessibility permission: without it
+///    macOS drops the event in silence, and the text would count as typed.
 /// 4. **What `GET /v1/state` says of it:** the target, then the note, then the dictation, in one
 ///    step, and what became of the text before Enter (`newestDictationFailures`).
 func dictationInsertFailures() -> [String] {
@@ -129,6 +130,11 @@ func dictationInsertFailures() -> [String] {
         if !body.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix(guardLine) {
             failures.append("postKey() must begin with `\(guardLine)`: a key event goes to whatever app is in front")
         }
+        let trusted = "guard AXIsProcessTrusted() else { return .failed }"
+        if body.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }).filter({ !$0.isEmpty }).prefix(2)
+            != [guardLine, trusted] {
+            failures.append("postKey() must go on with `\(trusted)`: without the permission macOS drops the event in silence, and the text would count as typed")
+        }
         let all = swiftFiles(in: sources).reduce(0) { $0 + $1.code.components(separatedBy: post).count - 1 }
         if all != body.components(separatedBy: post).count - 1 {
             failures.append("app/Sources must post key events (\(post)) only in DictationManager.postKey(), which checks the app in front first")
@@ -197,6 +203,18 @@ private func newestDictationFailures(insert: String, code: String, sources: URL)
         if remove.lowerBound > ends.lowerBound { failures.append("doInsertText() must remove the note before it says that the text is not in") }
     } else {
         failures.append("doInsertText() must remove the note of a text that is not in, or not all of it, and say completion(false)")
+    }
+    // `typed` true, and with it Enter, only where the whole text was handed over: written into the app, or
+    // typed to its last piece. A text that was stopped or failed says so, then goes on to the note's end.
+    let whole = #"if pid != 0 && insertViaAccessibility\(text, pid: pid\) \{[^{}]*\bcompletion\(true\)\s+return\s*\}"#
+    let arms = #"switch result \{\s*case \.typed:\s+completion\(true\)\s+return\s+"#
+        + #"case \.stopped\(let keys\):\s+self\.refuse\([^\n]*\)\s+"#
+        + #"case \.failed:\s+self\.showProblem\("[^"\n]*Accessibility[^"\n]*"\)\s*\}\s*"#
+        + #"Self\.voiceTurns\.remove\(text\)\s+self\.refreshSpeakArmed\(\)\s+completion\(false\)\s*\}"#
+    if !matches(whole, in: typing) || !matches(arms, in: typing)
+        || count("completion(true)", in: typing) != 2 || count("completion(false)", in: typing) != 1 || count("completion(", in: typing) != 3 {
+        failures.append("doInsertText() may say completion(true) twice only, after insertViaAccessibility and in `case .typed:`; the arms .stopped and .failed "
+            + "tell the user why and nothing more, then the note is removed and completion(false) is said, once: else half a text counts as typed, or the dictation never ends")
     }
 
     // `recording` first: read last, a short dictation could end in between and look dropped. `target` last:

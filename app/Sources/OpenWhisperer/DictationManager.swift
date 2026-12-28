@@ -1518,7 +1518,7 @@ class DictationManager: ObservableObject {
                             self?.refuse(DeliveryRoute.refusal(of: .enter(afterText: delivery.typesText), appName: targetName,
                                                                targetAlive: Self.isAlive(targetPID)))
                         case .failed:
-                            os_log(.error, log: dictLog, "Auto-submit: Enter event could not be made")
+                            os_log(.error, log: dictLog, "Auto-submit: Enter not pressed, no Accessibility permission or no event")
                         }
                         // Delay return to let Enter propagate
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
@@ -1673,6 +1673,7 @@ class DictationManager: ObservableObject {
         check(20)
     }
 
+    /// `failed`: no Accessibility permission, or the event could not be made. Nothing was posted.
     private enum KeyPost { case posted, notInFront, failed }
     private enum TypingResult { case typed, stopped(at: DeliveryRoute.Keys), failed }
 
@@ -1680,6 +1681,10 @@ class DictationManager: ObservableObject {
     /// whatever app is in front, so each one is posted only while that is the target.
     private static func postKey(_ key: CGKeyCode, text: [UInt16] = [], to pid: pid_t) -> KeyPost {
         guard keysReach(pid) else { return .notInFront }
+        // Without the permission macOS drops what is posted and says nothing, so the text would count
+        // as typed. The same question `insertViaAccessibility` asks, here once for each piece: the
+        // permission can be taken away in the middle of a text.
+        guard AXIsProcessTrusted() else { return .failed }
         guard let down = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: false) else { return .failed }
         if !text.isEmpty {
@@ -1915,7 +1920,7 @@ class DictationManager: ObservableObject {
                 DebugLog.log("CGEvent Unicode typing stopped at chunk \(index) of \(chunks.count): PID \(pid) is not in front")
                 completion(.stopped(at: index == 0 ? .firstText : .moreText))
             case .failed:
-                DebugLog.log("CGEvent creation failed at chunk \(index)")
+                DebugLog.log("CGEvent Unicode typing stopped at chunk \(index) of \(chunks.count): no Accessibility permission or no event")
                 completion(.failed)
             }
         }
