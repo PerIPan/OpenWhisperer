@@ -102,7 +102,7 @@ final class ThemeManager: ObservableObject, Observable {
     //   the backdrop lets the titlebar move the window.
     // - No visible edge: a window's shadow and rim follow what is drawn in it. Same answer; and
     //   its background is all but clear, not `.clear` (see `groundClear`).
-    // None of it has been seen on a display.
+    // The owner has used 2.2.1's windows on a display; none of the three was looked for one by one.
 
     /// The titled windows the app made, for a change of theme or display options: these, and no
     /// other window of the process (an alert, a menu, a help bubble), are painted.

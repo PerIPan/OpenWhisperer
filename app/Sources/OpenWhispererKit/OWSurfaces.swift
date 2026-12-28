@@ -12,9 +12,13 @@ import Foundation
 /// Light and dark each have their own. A dark sheet over a white desktop turns to grey mud long
 /// before a white sheet over a black one does, so Dark Glass is washed more strongly.
 ///
-/// By eye, all six, from pictures without the system's blur, and never seen on a display. **The two
-/// washes are the first to tune:** they are what shows in a window's margins, and less is more
-/// glass. Card and plate are the overlay's own two values (`OverlayFace.textPlateOpacity` and
+/// By eye, all six, from pictures without the system's blur. The owner used the windows of 2.2.1 on a
+/// display, with washes of 0.46 and 0.58, and asked for "slightly more see-through" (28 Dec 2026):
+/// each went down by 0.10, and has not been seen on a display since. **The two washes are the first
+/// to tune:** they are what shows in a window's margins, and less is more glass. The light one has
+/// one more such step: at 0.26 `OWThemeChecks` still passes, at 0.24 it does not.
+///
+/// Card and plate are the overlay's own two values (`OverlayFace.textPlateOpacity` and
 /// `casingOpacity`), which the owner has seen and liked. At 0.80, over a wash of 0.30, sharp text
 /// behind the window could be read through the small text on a card.
 public struct OWSurfaces: Sendable, Equatable {
@@ -39,9 +43,9 @@ public struct OWSurfaces: Sendable, Equatable {
     }
 
     /// Light Glass, and Auto Glass on a light Mac.
-    public static let lightGlass = Opacity(wash: 0.46, card: 0.90, plate: 0.86)
+    public static let lightGlass = Opacity(wash: 0.36, card: 0.90, plate: 0.86)
     /// Dark Glass, and Auto Glass on a dark Mac.
-    public static let darkGlass = Opacity(wash: 0.58, card: 0.90, plate: 0.86)
+    public static let darkGlass = Opacity(wash: 0.48, card: 0.90, plate: 0.86)
 
     /// The windows are see-through. Never with Reduce Transparency: that is what it switches off.
     public let isGlass: Bool

@@ -9,9 +9,9 @@ import OpenWhispererKit
 /// calls `repaint` when the theme or that appearance changes.
 enum OWGlass {
     /// THE SWITCH FOR THE WINDOWS. True: the system's glass, as the overlay has it. False: the
-    /// blur, on every macOS. For after the first look on a display: Apple keeps its glass for
-    /// controls and names blurs for whole windows, and a whole window of it has not been seen.
-    /// The overlay does not read this.
+    /// blur, on every macOS. Apple keeps its glass for controls and names blurs for whole windows.
+    /// The owner used 2.2.1's windows on a display and called them great (28 Dec 2026); which of the
+    /// two his Mac drew was not asked. The overlay does not read this.
     static let windowsUseSystemGlass = true
 
     /// By eye: the tint of the system's glass, the theme's page colour. Too clear: +0.10; too
