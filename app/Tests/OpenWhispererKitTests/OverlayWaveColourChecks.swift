@@ -79,5 +79,14 @@ func overlayWaveColourFailures() -> [String] {
     for (badge, want) in badges where badge.colour(reading: badge == .speaking) != want {
         failures.append("The badge \(badge) is \(badge.colour(reading: badge == .speaking)), not \(want)")
     }
+    // Outside the overlay (the dot in Settings → Dictation) a state has the colour it has here.
+    let outside: [(OverlayBadge.Recorder, Bool, Colour)] = [
+        (.idle, false, \.live), (.idle, true, \.speaking), (.recording, false, \.recording), (.recording, true, \.recording),
+        (.transcribing, false, \.warn), (.transcribing, true, \.warn), (.listening, false, \.accentDeep), (.listening, true, \.speaking),
+    ]
+    for (recorder, reading, want) in outside {
+        let got = OverlayBadge.colour(recorder: recorder, reading: reading)
+        if got != want { failures.append("OverlayBadge.colour(recorder: \(recorder), reading: \(reading)) is \(got), not \(want)") }
+    }
     return failures
 }

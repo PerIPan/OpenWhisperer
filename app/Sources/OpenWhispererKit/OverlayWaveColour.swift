@@ -19,7 +19,8 @@ public enum OverlayWaveState: Equatable, CaseIterable, Sendable {
     }
 
     /// The state's colour at full strength, as the bars have it on glass. `OWThemeChecks` holds each
-    /// at 3:1 on the casing in every theme.
+    /// at 3:1 on the casing in every theme. The bar under the wave that counts the pause of a Hands-Free
+    /// recording has the recording's.
     public var colour: KeyPath<OWPalette, UInt32> {
         switch self {
         case .recording: return \.recording
@@ -63,6 +64,12 @@ public struct OverlayWaveColour: Equatable {
 }
 
 public extension OverlayBadge {
+    /// The state's colour for a sign outside the overlay, so that both say the same: the dot in
+    /// Settings → Dictation. The app's own messages are not in it.
+    static func colour(recorder: Recorder, reading: Bool) -> KeyPath<OWPalette, UInt32> {
+        current(recorder: recorder, speaking: reading, hasStatus: false, statusIsError: false).colour(reading: reading)
+    }
+
     /// The sign's colour: the wave's beside it while something is recorded, read aloud or listened for.
     /// In Hands-Free the ear stays while a text is read, since the microphone is open, and it is green
     /// as the wave is.
