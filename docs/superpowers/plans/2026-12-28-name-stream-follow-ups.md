@@ -33,7 +33,7 @@ Lane 1, branch `speaker-name`:
     type list in AGENTS.md; what the owner has now seen on a display
 - [x] A2 the name: Kit (`SpeakerName`, `OverlaySpeaker`, the request, the queue) and both layouts
       drawn at 180 for the owner (design steps 1 and 2)
-- [ ] A3 the name wired: `play`, the player, the overlay, the log rule, README, AGENTS.md (step 3)
+- [x] A3 the name wired: `play`, the player, the overlay, the log rule, README, AGENTS.md (step 3)
 
 Lane 2, branch `state-stream`:
 - [ ] B1 browsers refused on every GET (step 4)
