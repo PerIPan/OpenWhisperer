@@ -39,7 +39,7 @@ Lane 2, branch `state-stream`:
 - [x] B1 browsers refused on every GET (step 4)
 - [x] B2 `dictation` in `/v1/state`, nine keys (step 5); README no longer says "the voice"
 - [x] B3 the readers in the Kit (step 6)
-- [ ] B4 `GET /v1/events` (step 7), tried with the packaged app on a spare port
+- [x] B4 `GET /v1/events` (step 7), tried with the packaged app on a spare port
 
 Then:
 - [ ] merge both into `next-release`, build, both test targets, all three picture modes
