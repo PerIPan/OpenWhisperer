@@ -45,15 +45,24 @@ Then:
 - [x] merge both into `next-release` (48a54af; one conflict, in the player's queue: both lines
       kept), build, both test targets, all three picture modes in both glass themes
 - [ ] review on Opus, each finding traced by a second reader; fixes; an independent check
-  - [x] the review (28 Dec): five readers, five second readers. No blocker. 22 findings and 7 more
-        from the second readers: 20 confirmed as they stand, 6 in part, none refuted
-  - [ ] fixes, in the worktrees `fix-server` and `fix-overlay`. In code: a `Host` in brackets is
+  - [x] the review (28 Dec): five readers, five second readers. No blocker. 23 findings and 6 more
+        from the second readers: 19 confirmed as they stand, 4 in part, none refuted
+  - [x] fixes, built in the worktrees `fix-server` and `fix-overlay`, merged as 1599902 and
+        2ee8240, and 9b9de18 (the message when typing is not allowed). In code: a `Host` in brackets is
         trusted only as `[::1]` (a page opened from `http://[::]:8000` could read the state in
         Chromium); without Accessibility nothing is posted and `typed` is false (it said true);
         a name with half an emoji beside a text with a backslash no longer costs the text; a name
         is at most 96 code points; a caller after the server is gone is closed at once. The rest
         is words in README and AGENTS.md, and checks that wrong code still passed
-  - [ ] an independent check of every fix
+  - [x] an independent check of every fix (28 Dec, three readers: code, tests, words). Every fix
+        holds. Left by it, built in the worktree `check-fixes`: the message "Not typed: … not
+        allowed under Accessibility" names the pane without the list of apps (it is under
+        Privacy & Security), and says "Not typed" also when the permission went in the middle of
+        a text; six source checks that cheap wrong code still passed; the log check refuses
+        harmless names (`now`, `current`, `queue`) and misses `dump(wavs)`; three README sentences
+        that say more than holds; a damaged body costs more time than before (1 MB: up to 1.6 s
+        on the server's one queue). Two checks of the name's line wait for the overlay work,
+        which rewrites their files
   - left as designed: tooltip and VoiceOver say "Listening, from atlas" while Hands-Free listens
     during a reply; ① ² ½ in a name become a space
 - [ ] the owner looks at the two layouts and at the glass; his word on the version
