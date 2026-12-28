@@ -314,7 +314,7 @@ A click on the icon in the menu bar opens a menu. From top to bottom:
 - **Translate to English**
 - **Mute Spoken Replies**
 - **Setup…**: the four-step setup window again
-- **Quit Open Whisperer**
+- **Quit Open Whisperer**, at once and without a question. A dictation that is not typed yet is lost
 
 The icon shows one state at a time. The first of these that is true:
 - **Warning triangle**: something needs attention: a model that failed, a voice server that could not start or stopped by itself, Hands-Free that can't listen, or a missing permission, which shows only once nothing loads. The menu says which
@@ -477,6 +477,8 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 4. The cause is not settled for every case. If the icon stays away with room to spare, open the app again and send the lines starting with "Reopened:" from Console (search for OpenWhisperer)
 
 **The overlay is not where it was:** when the screen it was on is gone, it moves onto a screen that is left, and after the next start of the app it is at the bottom right corner. With **Show only while active** on, it is out of sight until a recording or a reply. To start over, quit the app and delete `overlay_position` in `~/Library/Application Support/OpenWhisperer`.
+
+**The trigger key does nothing in a password field, or in a terminal with Secure Keyboard Entry on:** macOS hides the keys from every other app there, so Open Whisperer does not hear the trigger key, and nothing tells you. Click into another field, or switch **Secure Keyboard Entry** off.
 
 **Push-to-talk not typing text:**
 1. Check Accessibility permission is granted in System Settings
