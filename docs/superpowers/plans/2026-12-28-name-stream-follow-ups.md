@@ -22,7 +22,7 @@ Its five questions, and what is taken until he says otherwise:
 
 ## Two lanes, each a worktree under `~/dev/.wt/openwhisperer/`
 Lane 1, branch `speaker-name`:
-- [ ] A1 left-overs and the glass
+- [x] A1 left-overs and the glass
   - the windows a little more see-through (the wash in `OWSurfaces.swift`; cards and plates carry
     the text and stay), before and after as pictures
   - `--render-windows` and `--render-overlay` at two pixels per point, as `--render-screenshots`

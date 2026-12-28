@@ -10,8 +10,11 @@ import OpenWhispererKit
 /// .usesSpectrumBands`). So on default settings the filterbank was computed and thrown
 /// away on every callback, and with the overlay hidden it was computed for nobody at all.
 ///
-/// What that saved is small: ~0.5 ms per 2048-frame playback buffer and ~0.12 ms per 512-frame
-/// microphone buffer, while audio is rendered. Measured on hardware on 2026-09-06 (2.0.4 against
+/// What that saved is small: ~0.5 ms for 2048 frames of playback and ~0.12 ms for 512 of the
+/// microphone, while audio is rendered. Those are the sizes the two taps ask for, not what they get:
+/// every tap measured since (26 Dec 2026, no device) delivered 100 ms at a time, so fewer and longer
+/// buffers. The work grows with the frames, so a second of sound should cost much the same; that is
+/// worked out, not measured. Measured on hardware on 2026-09-06 (2.0.4 against
 /// 2.0.5): no drain at idle after a reply (0.08% against 0.03% of a core) and no measurable
 /// saving while one played. An earlier text here said "about 1% of a core, forever" after the
 /// first reply; that was wrong. With no player node playing, the engine does not pull and the
