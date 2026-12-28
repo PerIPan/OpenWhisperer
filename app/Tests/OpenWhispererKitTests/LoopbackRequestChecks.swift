@@ -36,13 +36,17 @@ func loopbackRequestFailures() -> [String] {
     }
 
     func request(_ body: String) -> SpeechRequest? { SpeechRequest(body: Data(body.utf8)) }
+    /// A request prints no text (`PrintsNoText`), and a check that fails must show it.
+    func shown(_ request: SpeechRequest?) -> String {
+        request.map { "the text \($0.input.debugDescription), voice \($0.voice ?? "none"), name \($0.callerName ?? "none")" } ?? "nothing"
+    }
     for nothing in [#"{"input":""}"#, #"{"input":" \n\t"}"#, #"{"text":"wrong key"}"#, #"{"input":7}"#, "not json", "", "[]"]
     where request(nothing) != nil {
         failures.append("SpeechRequest: \(nothing.debugDescription) has no text and should be refused")
     }
     let full = request(#"{"input":"Hi there.","voice":"POCKET:Jane","speed":1.2}"#)
     if full?.input != "Hi there." || full?.voice != "pocket:jane" {
-        failures.append("SpeechRequest: text and voice not read (\(String(describing: full)))")
+        failures.append("SpeechRequest: text and voice not read (\(shown(full)))")
     }
     if request(#"{"input":"Hi.","voice":"nobody"}"#)?.voice != nil {
         failures.append("SpeechRequest: an unknown voice should fall back to the one in Settings")
@@ -55,7 +59,7 @@ func loopbackRequestFailures() -> [String] {
     for bad in ["7", "true", "null", #"["atlas"]"#, #"{"name":"atlas"}"#, #""""#, #"" \n""#, #""\u3164\u200b""#, #""\ud83d\udea8""#, #"":""#] {
         let got = request(#"{"input":"Hi.","voice":"pocket:vera","from":\#(bad)}"#)
         if got?.input != "Hi." || got?.voice != "pocket:vera" || got?.callerName != nil {
-            failures.append("SpeechRequest: a `from` of \(bad) should leave the text and the voice as they are, and no name; got \(String(describing: got))")
+            failures.append("SpeechRequest: a `from` of \(bad) should leave the text and the voice as they are, and no name; got \(shown(got))")
         }
     }
     // Half a character makes the whole body unreadable to JSONSerialization: a name cut between the
@@ -67,7 +71,7 @@ func loopbackRequestFailures() -> [String] {
     for (from, name) in halves {
         let got = request(#"{"input":"Hi \ud83d\ude00.","voice":"pocket:vera","from":"\#(from)"}"#)
         if got?.input != "Hi 😀." || got?.voice != "pocket:vera" || got?.callerName != name {
-            failures.append("SpeechRequest: a `from` of \(from) should leave the text whole and the name \(name ?? "none"); got \(String(describing: got))")
+            failures.append("SpeechRequest: a `from` of \(from) should leave the text whole and the name \(name ?? "none"); got \(shown(got))")
         }
     }
     // Nor does it matter what the text holds, as long as it is whole: an escaped backslash in front of what
@@ -82,7 +86,7 @@ func loopbackRequestFailures() -> [String] {
         for (from, name) in halves + [(#"\\ud83d\ude00"#, #"\ud83d"#)] {
             let got = request(#"{"input":"\#(input)","from":"\#(from)"}"#)
             if got?.input != text || got?.callerName != name {
-                failures.append("SpeechRequest: a `from` of \(from) should leave the text \(input) as it is, and the name \(name ?? "none"); got \(String(describing: got))")
+                failures.append("SpeechRequest: a `from` of \(from) should leave the text \(input) as it is, and the name \(name ?? "none"); got \(shown(got))")
             }
         }
     }
@@ -90,7 +94,7 @@ func loopbackRequestFailures() -> [String] {
     for text in ["Hi.", "The log shows \u{FFFD}."] {
         let got = latin1(#"{"input":"\#(text)","from":"Andr"#, #""}"#)
         if got?.input != text || got?.callerName != "Andr" {
-            failures.append("SpeechRequest: a `from` that is not UTF-8 should leave the text \(text) whole; got \(String(describing: got))")
+            failures.append("SpeechRequest: a `from` that is not UTF-8 should leave the text \(text) whole; got \(shown(got))")
         }
     }
     // A text that is damaged itself is refused, as before: it is not read aloud with a hole in it.

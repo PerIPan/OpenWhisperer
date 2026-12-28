@@ -3,7 +3,7 @@ import Foundation
 /// Session-only buffer behind the menubar's "Recent Dictations" submenu.
 /// Pure logic (cap, order, menu-row truncation) so it stays testable under CLT;
 /// the app-side `TranscriptionHistory` store owns an instance and feeds SwiftUI.
-public struct TranscriptHistoryBuffer {
+public struct TranscriptHistoryBuffer: PrintsNoText {
     /// Entries kept in memory, all of them in the menu: nothing is held that can't be seen.
     public static let maxEntries = 10
 
@@ -14,6 +14,8 @@ public struct TranscriptHistoryBuffer {
     public private(set) var items: [String] = []
 
     public init() {}
+
+    public var description: String { "dictations: \(items.count)" }
 
     /// Prepend a transcription. Whitespace-only input is dropped.
     public mutating func append(_ text: String) {

@@ -7,10 +7,11 @@ import Foundation
 /// `paste_debug.log`, which Copy Diagnostics quotes. Log the character count instead. The app
 /// target is not unit-testable here, so its source is checked, comments stripped.
 ///
-/// Nor does the name of who speaks (`callerName`), which another program sends beside a text. A
-/// queue's `item` and a `request` hold both, the text and the name, and so do the queue itself
-/// (`queue`, its copy `now`, `current`) and the bytes of a request (`buf`). `ReplyQueue` and its texts
-/// are printed without either (`replyQueueFailures`, Kit), which covers a file too; this covers the rest.
+/// Nor does the name of who speaks (`callerName`), which another program sends beside a text.
+///
+/// **This knows a text by the name it has in the code** (`transcriptLogCalls`), and can't follow one that is
+/// given another name. What holds a text as a whole, such as the player's queue, needs no word here: it
+/// prints neither text nor name, whatever it is called (`PrintsNoText`, tested in the Kit), in a file too.
 func transcriptLogFailures() -> [String] {
     // What the check itself must catch and let through.
     let caught = [
@@ -26,10 +27,9 @@ func transcriptLogFailures() -> [String] {
         #"NSLog("Speaking \(item)")"#,
         #"NSLog("next: %@", String(describing: item.voice))"#,
         #"DebugLog.log("play: \(request)")"#,
-        #"NSLog("queue: \(now)")"#,
-        #"NSLog("queue: \(queue)")"#,
-        #"NSLog("queue: \(String(describing: queue.current))")"#,
         #"NSLog("waiting: \(queue.waiting.map(\.text))")"#,
+        #"NSLog("now: \(now.current?.text ?? "nothing")")"#,
+        #"NSLog("now: \(String(describing: now.current?.callerName))")"#,
         #"NSLog("play: \(input)")"#,
         #"NSLog("%@", String(decoding: buf, as: UTF8.self))"#,
         #"NSLog("clip \(clipped)")"#,
@@ -43,6 +43,13 @@ func transcriptLogFailures() -> [String] {
         #"NSLog("Speaking \(item.text.count) chars")"#,
         #"NSLog("the item of a request is not logged")"#,
         #"NSLog("dropped (\(queue.waiting.count + 1) texts, \(now.waiting.isEmpty), \(input.count) chars)")"#,
+        // Everyday names, here of a time, a model, a queue's label and a Bool.
+        #"NSLog("asked at \(now)")"#,
+        #"NSLog("model: \(current)")"#,
+        #"NSLog("on \(queue.label)")"#,
+        #"os_log(.debug, log: dictLog, "under way: %d", now ? 1 : 0)"#,
+        // `ReplyQueue` prints neither text nor name.
+        "dump(wavs)", "dump(next)", #"NSLog("queue: \(now), \(queue)")"#,
     ]
     var failures: [String] = []
     for line in caught where transcriptLogCalls(in: line).isEmpty {
@@ -59,7 +66,8 @@ func transcriptLogFailures() -> [String] {
         guard url.pathExtension == "swift", let source = try? String(contentsOf: url, encoding: .utf8) else { continue }
         read += 1
         for call in transcriptLogCalls(in: swiftCodeOnly(source)) {
-            failures.append("\(url.lastPathComponent) logs dictated or spoken text, or who speaks; log the character count: \(call)")
+            failures.append("\(url.lastPathComponent) logs dictated or spoken text, or who speaks: \(call). Log the character count (`.count`) instead. "
+                + "Is it no text, but a time or a setting? Then give it a name that says so: the names in transcriptLogCalls() are kept for texts")
         }
     }
     if read < 50 { failures.append("transcriptLogFailures read only \(read) files under \(sources.path)") }
@@ -70,7 +78,7 @@ func transcriptLogFailures() -> [String] {
 func transcriptLogCalls(in code: String) -> [String] {
     logCalls(in: code, handed: #"\b(text|finalText|cleaned|trimmed|corrected|defillered|transcript|transcription|lastTranscription"#
         + #"|utterance|sentences?|phrase|prompt|heard|spoken|pieces|samples|chunks?|lastProcessedText"#
-        + #"|callerName|item|request|queue|now|current|input|clipped|buf)\b"#
+        + #"|callerName|item|request|input|clipped|buf)\b"#
         + #"(?!\s*\.(text\.|waiting\.)?(utf16\.)?(count|isEmpty|missing)\b)"#)
 }
 

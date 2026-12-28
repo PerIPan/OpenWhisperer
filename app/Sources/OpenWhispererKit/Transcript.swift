@@ -5,11 +5,13 @@ import Foundation
 /// A piece the speech model failed on used to vanish without a word. A text with a hole in it
 /// must not be typed: the reader cannot tell. One that only lacks its end still reads as what
 /// it is, so it is typed, but never sent.
-public struct Transcript: Equatable, Sendable {
+public struct Transcript: Equatable, Sendable, PrintsNoText {
     public enum Missing: Equatable, Sendable { case nothing, end, middle }
 
     public let text: String
     public let missing: Missing
+
+    public var description: String { "dictation of \(text.count) characters, missing: \(missing)" }
 
     public init(text: String, missing: Missing) {
         self.text = text

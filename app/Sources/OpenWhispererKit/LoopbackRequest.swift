@@ -36,13 +36,17 @@ public enum LoopbackCaller {
 }
 
 /// What `/v1/audio/speech` and `/v1/audio/play` are asked to say.
-public struct SpeechRequest: Equatable, Sendable {
+public struct SpeechRequest: Equatable, Sendable, PrintsNoText {
     public let input: String
     /// Checked like the `speak` tool's; nil means the voice chosen in Settings.
     public let voice: String?
     /// `from`: who speaks, for the overlay (`SpeakerName`); nil without a name that can be shown.
     /// A damaged name never costs the text.
     public let callerName: String?
+
+    public var description: String {
+        "text (\(input.count) characters, \(callerName == nil ? "no name" : "with a name"))"
+    }
 
     /// Nil when the body is not a JSON object or holds no text. Pocket's program fails on empty
     /// text, and three failed runs in a row pause the voice for every agent. A `speed` is ignored:

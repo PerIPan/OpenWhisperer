@@ -74,7 +74,7 @@ func speechChunksFailures() -> [String] {
     for (pieces, text, missing) in sums {
         let got = Transcript(pieces: pieces)
         if got != Transcript(text: text, missing: missing) {
-            failures.append("Transcript(\(pieces)): \(got); expected \(text.debugDescription), \(missing)")
+            failures.append("Transcript(\(pieces)): \(got.text.debugDescription), \(got.missing); expected \(text.debugDescription), \(missing)")
         }
     }
     return failures

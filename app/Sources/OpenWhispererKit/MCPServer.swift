@@ -2,7 +2,7 @@ import Foundation
 
 /// What `MCPServer.handle` decided to do with one JSON-RPC message. The pure layer shapes the
 /// reply; the HTTP layer performs the I/O (send the body, or play audio for a `speak` call).
-public enum MCPOutcome {
+public enum MCPOutcome: PrintsNoText {
     /// Send this JSON body as `200 application/json` (a JSON-RPC result or error).
     case json(Data)
     /// Send `202 Accepted` with an empty body (JSON-RPC notification — nothing to reply).
@@ -12,6 +12,15 @@ public enum MCPOutcome {
     /// Send `response` (200), which says the reply was **not** spoken and why; play nothing. The
     /// HTTP layer may start fetching the model `text` in `voice` needs, so a later reply is spoken.
     case notSpoken(response: Data, text: String, voice: String?)
+
+    public var description: String {
+        switch self {
+        case .json(let data): return "answer of \(data.count) bytes"
+        case .accepted: return "accepted"
+        case .speak(_, let text, _): return "speak a text of \(text.count) characters"
+        case .notSpoken(_, let text, _): return "not spoken: a text of \(text.count) characters"
+        }
+    }
 }
 
 /// Pure, transport-free dispatch for the minimal slice of MCP that Claude Code needs to register
