@@ -14,6 +14,10 @@ import OpenWhispererKit
 /// - **While Hands-Free only listens the row moves one bar a redraw:** it has bars of its own then,
 ///   each as long as that state's redraw interval.
 /// - **Hands-Free judges silence by the whole buffer,** never by the wave's 20 ms blocks.
+/// - **What is over leaves no bars:** a recording's go when it ends, in Hands-Free too, where the microphone
+///   stays open; and the speaking wave, which is not the sound but goes on while "Speaking" does, ends
+///   with the last sound: the quiet at the end of a text's last clip is not played.
+/// - **The marks of LED Bars fall as the Kit's checks say** (`PeakHold`): the app gives no numbers of its own.
 /// - **The bars' colour is the Kit's word** (`OverlayWaveColour`: red, green, or gold for listening), and
 ///   the badge beside them has the same: the view chooses no colour but the casing's. The badge is always
 ///   there, since red and green are too close in lightness to be told apart without their hue.
@@ -45,6 +49,24 @@ func overlayWaveFailures() -> [String] {
     }
     if !(functionBody(named: "closeEngine", in: recorder) ?? "").contains("wave = WaveLevels()") {
         failures.append("closeEngine() must clear the wave, or the last recording's bars stay")
+    }
+
+    let flush = functionBody(named: "flushAndContinueFloat", in: recorder) ?? ""
+    if !matches(#"wave = WaveLevels\(\)\s+state = \.uploading"#, in: flush) {
+        failures.append("flushAndContinueFloat() must clear the wave: the microphone stays open in Hands-Free, and the recording's bars would go along the row for a second more")
+    }
+
+    let startItem = functionBody(named: "startItem", in: code("TTSPlaybackController.swift")) ?? ""
+    let ends = "if index == sentences.count - 1 { samples = PocketWAV.endingWithSound(samples) }"
+    let uses = files.reduce(0) { $0 + $1.code.components(separatedBy: "endingWithSound(").count - 1 }
+    if !startItem.contains("for (index, sentence) in sentences.enumerated()") || uses != 1
+        || !matches(NSRegularExpression.escapedPattern(for: ends) + #"\s+scheduledFrames \+= samples\.count\s+self\.engine\.schedule\(samples,"#, in: startItem) {
+        failures.append("TTSPlaybackController must play a text's last clip, and no other, without the quiet at its end (PocketWAV.endingWithSound): the speaking wave goes on until the player is done, and the quiet between two sentences is their pause")
+    }
+
+    let holds = files.flatMap { $0.code.components(separatedBy: "PeakHold(").dropFirst() }
+    if holds.isEmpty || !holds.allSatisfy({ $0.hasPrefix(")") }) {
+        failures.append("The app must take PeakHold as it comes, PeakHold(): how fast a mark falls is the Kit's word, and tested there")
     }
 
     let overlay = code("TranscriptionOverlay.swift")

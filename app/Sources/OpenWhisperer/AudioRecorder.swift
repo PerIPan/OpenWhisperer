@@ -180,6 +180,9 @@ class AudioRecorder: ObservableObject {
         bufferingForSTT = false
         silenceFired = false
         silenceStart = nil
+        // The recording's bars go with it, as in the other modes, where the microphone closes. Left, they
+        // went along the row for up to a second more, and again in the listening row's slower bars.
+        wave = WaveLevels()
         state = .uploading
         return Self.mergeToFloat(from: snapshot)
     }

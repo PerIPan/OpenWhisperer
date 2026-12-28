@@ -141,11 +141,13 @@ actor TTSPlaybackController {
             Task { if itemGen == self.activeItemGen, self.queue.current != nil { self.engine.wake() } }
 
             var skipped = 0
-            for sentence in sentences {
+            for (index, sentence) in sentences.enumerated() {
                 if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { break }
                 do {
-                    let (samples, _) = try await self.tts.synthesizeSamples(sentence, voice: item.voice)
+                    var samples = try await self.tts.synthesizeSamples(sentence, voice: item.voice).samples
                     if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { break }
+                    // "Speaking" ends with the last sound, not with the quiet after it.
+                    if index == sentences.count - 1 { samples = PocketWAV.endingWithSound(samples) }
                     scheduledFrames += samples.count
                     self.engine.schedule(samples, volume: volume)
                 } catch is CancellationError {
