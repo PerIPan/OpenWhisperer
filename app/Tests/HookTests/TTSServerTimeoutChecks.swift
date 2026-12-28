@@ -43,7 +43,7 @@ func ttsServerTimeoutFailures() -> [String] {
     }
 
     if let receive = functionBody(named: "receive", in: code) {
-        if let parsed = receive.range(of: "Self.parse("),
+        if let parsed = receive.range(of: "HTTPRequest.parse("),
            let routed = receive.range(of: "route(", range: parsed.upperBound..<receive.endIndex) {
             if !receive[parsed.upperBound..<routed.lowerBound].contains("Self.answerTimeout") {
                 failures.append("TTSHTTPServer.receive() must bound the answer with Self.answerTimeout once the request parses: a client that never reads would hold the connection until quit")

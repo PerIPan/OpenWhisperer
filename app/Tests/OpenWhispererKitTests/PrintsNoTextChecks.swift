@@ -13,6 +13,7 @@ func printsNoTextFailures() -> [String] {
     _ = queue.add(text: text, voice: "")
 
     let body = Data(#"{"input":"the words","from":"atlas"}"#.utf8)
+    let http = HTTPRequest.parse(Data("POST /v1/audio/play HTTP/1.1\r\nUser-Agent: atlas\r\nContent-Length: \(body.count)\r\n\r\n".utf8) + body)
     let call = Data(#"{"id":1,"method":"tools/call","params":{"name":"speak","arguments":{"text":"the words"}}}"#.utf8)
     var history = TranscriptHistoryBuffer()
     history.append(text)
@@ -23,6 +24,7 @@ func printsNoTextFailures() -> [String] {
         ("ReplyQueue", queue, [id, "9 characters", "with a name", "1 waiting"]),
         ("ReplyQueue, waiting", waits, ["nothing", "1 waiting"]),
         ("SpeechRequest", SpeechRequest(body: body), ["9 characters", "with a name"]),
+        ("HTTPRequest", http, ["POST /v1/audio/play", "\(body.count) bytes"]),
         ("MCPOutcome.speak", MCPServer().handle(call), ["9 characters"]),
         ("MCPOutcome.notSpoken", MCPServer().handle(call, notSpoken: { _, _ in "no" }), ["9 characters"]),
         ("Transcript", Transcript(text: text, missing: .end), ["9 characters", "end"]),

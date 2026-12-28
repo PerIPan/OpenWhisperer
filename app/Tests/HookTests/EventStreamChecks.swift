@@ -31,6 +31,9 @@ func eventStreamFailures() -> [String] {
         return nil
     }
 
+    /// What to do when a harmless edit fails here.
+    let inOneStep = "Nothing may stand inside a step: a log line goes in front of it or behind it. If only the wording changed, such as a name, write the new one here"
+
     // MARK: Look again, after the value is stored
 
     let post = "StateSignal.post()"
@@ -40,8 +43,9 @@ func eventStreamFailures() -> [String] {
     let signals: [(value: String, body: String?, stored: [String])] = [
         ("recording", functionBody(named: "publishDictating", in: dictation), ["Self.dictating.withLock { $0 = now }"]),
         ("dictation and target", functionBody(named: "publishDictation", in: dictation), ["newestDictation.withLock { $0 = dictation }"]),
+        // With the bracket that ends the second branch: both branches come here.
         ("muted", functionBody(named: "setRepliesMuted", in: dictation),
-         [#""".write(to: Paths.ttsMuted, atomically: true"#, "removeItem(at: Paths.ttsMuted)", "repliesMuted = \(isMuted)"]),
+         [#""".write(to: Paths.ttsMuted, atomically: true"#, "removeItem(at: Paths.ttsMuted) } repliesMuted = \(isMuted)"]),
         // With who speaks, for the overlay, between the two.
         ("speaking", block(after: "private var queue = ReplyQueue() { didSet", in: player),
          ["mirror.withLock { $0 = now } TTSPlaybackState.shared.setCallerName(now.current?.callerName)"]),
@@ -53,7 +57,7 @@ func eventStreamFailures() -> [String] {
         }
         if let step = missing(stored.dropLast() + [stored[stored.count - 1] + " " + post], in: body) {
             failures.append("\(value): \(post) must come directly after the value is stored, at once and always "
-                + "(\(stored.joined(separator: ", then "))); missing: \(step)")
+                + "(\(stored.joined(separator: ", then "))); missing: \(step). \(inOneStep)")
         }
         if count(post, in: body) != 1 { failures.append("\(value): \(post) must be called once, found \(count(post, in: body)) times") }
     }
@@ -61,19 +65,29 @@ func eventStreamFailures() -> [String] {
     if inApp(post) != signals.count {
         failures.append("\(post) belongs in \(signals.count) places, one for each value (dictation and target together); found \(inApp(post))")
     }
+    // Nothing leaves setRepliesMuted() between the file and the signal; it ends early only when nothing changes.
+    let muting = (functionBody(named: "setRepliesMuted", in: dictation) ?? "").trimmingCharacters(in: .whitespaces)
+    if !muting.hasPrefix("guard mute != repliesMuted else { return }") || muting.range(of: #"\breturn\b.*\breturn\b"#, options: .regularExpression) != nil {
+        failures.append("setRepliesMuted() must have no return but that of its first guard: to mute and to unmute both end in \(post)")
+    }
     // The mute file has one writer, or a change of it would send nothing.
     if inApp("to: Paths.ttsMuted,") != 1 || inApp("removeItem(at: Paths.ttsMuted)") != 1 {
         failures.append("only setRepliesMuted() may write or remove Paths.ttsMuted: it is what tells the stream")
     }
-    if !signal.contains("NotificationCenter.default.post(name: name, object: nil)") || !signal.contains("object: nil, queue: nil)") {
-        failures.append("StateSignal must carry no value and be heard on the thread that posts it")
+    // That every signal is heard, at once and on the thread that posts it, is tested in the Kit
+    // (`stateSignalFailures`). A test can't see a condition that is always true in a test, so the two are held whole.
+    for (name, only) in [("post", "NotificationCenter.default.post(name: name, object: nil)"),
+                         ("observe", "NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in heard() }")]
+    where functionBody(named: name, in: signal)?.trimmingCharacters(in: .whitespaces) != only {
+        failures.append("StateSignal.\(name)() must do this and nothing else, with no condition and no delay: \(only). "
+            + "If only the wording changed, such as a name, write the new one here")
     }
 
     // MARK: The server hears it
 
     guard let start = functionBody(named: "start", in: server), let stop = functionBody(named: "stop", in: server),
           let receive = functionBody(named: "receive", in: server),
-          let route = functionBody(named: "route", in: server), let parse = functionBody(named: "parse", in: server),
+          let route = functionBody(named: "route", in: server),
           let open = functionBody(named: "openStream", in: server), let tell = functionBody(named: "tellReaders", in: server),
           let send = functionBody(named: "send", in: server), let gone = functionBody(named: "endStreamWhenGone", in: server),
           let end = functionBody(named: "endStream", in: server), let close = functionBody(named: "closeStreams", in: server) else {
@@ -83,15 +97,13 @@ func eventStreamFailures() -> [String] {
     let steps: [(name: String, body: String, steps: [String])] = [
         // On its own queue, where the state is read: a line can't be older than the state.
         ("start", start, ["tcp.noDelay = true", "NWParameters(tls: nil, tcp: tcp)",
-                          "StateSignal.observe { [weak self] in self?.queue.async { self?.tellReaders() } }", "l.start(queue: queue)"]),
+                          "stateObserver = StateSignal.observe { [weak self] in self?.queue.async { self?.tellReaders() } } l.start(queue: queue)"]),
         // `self`, not weak: the manager lets go of the server right after stop().
-        ("stop", stop, ["listener?.cancel()", "StateSignal.forget", "stateObserver = nil queue.async { self.closeStreams() }"]),
+        ("stop", stop, ["listener?.cancel()", "listener = nil stateObserver.map(StateSignal.forget) stateObserver = nil queue.async { self.closeStreams() }"]),
         // Who asks when the server is gone sees the end at once, and does not wait for `requestTimeout`.
         ("receive", receive, ["[weak self] data, _, isComplete, error in guard let self else { return conn.cancel() }"]),
         ("route", route, [#"case ("GET", "/v1/events"): guard req.events == "1" else { respond(conn, "400 Bad Request""#,
                           "X-OpenWhisperer-Events: 1", "return }", "openStream(on: conn, for: caller, limit: limit)"]),
-        // With both closing brackets: `?? "1"` would let in who did not send it.
-        ("parse", parse, [#"events: headerValue("x-openwhisperer-events:"))"#]),
         // A refusal is never a 200, and is not counted for the Integrations light: no stream ends there. The
         // head and the first line go in one write.
         ("openStream", open, ["switch readers.join(state: state) { case .failure(let refusal): respond(conn, \"503 Service Unavailable\"",
@@ -99,15 +111,18 @@ func eventStreamFailures() -> [String] {
                                   + "Self.integrationCalls.streamOpened(by: caller)",
                               "HTTP/1.1 200 OK", "Content-Type: application/x-ndjson", "Cache-Control: no-store",
                               #"Connection: close\r\n\r\n"#, "send(Data(head.utf8) + line, to: id) endStreamWhenGone(id, conn)"]),
-        ("send", send, ["guard error == nil else { return self.endStream(id) }",
-                        "if let next = self.readers.sent(id, state: self.state) { self.send(next, to: id) }"]),
+        // The next line is asked for each time one is out, however many read.
+        ("send", send, ["guard error == nil else { return self.endStream(id) } "
+                            + "if let next = self.readers.sent(id, state: self.state) { self.send(next, to: id) }"]),
         ("endStreamWhenGone", gone, ["conn.receive(",
                                      "guard isComplete || error != nil else { return self.endStreamWhenGone(id, conn) } self.endStream(id)"]),
-        ("endStream", end, ["readers.leave(id)", "streams.removeValue(forKey: id)", "conn.cancel()"]),
+        // The connection ends whoever read there, a known program or not.
+        ("endStream", end, ["readers.leave(id)", "= streams.removeValue(forKey: id) else { return } conn.cancel()"]),
     ]
     for (name, body, steps) in steps {
         if let step = missing(steps, in: body) {
-            failures.append("TTSHTTPServer.\(name)() must do, in this order: \(steps.joined(separator: " … ")); missing: \(step)")
+            failures.append("TTSHTTPServer.\(name)() must do, in this order: \(steps.joined(separator: " … ")); missing: \(step). "
+                + inOneStep)
         }
     }
     // One loop each and nothing in front of it, such as a count of readers that lets one go unheard.

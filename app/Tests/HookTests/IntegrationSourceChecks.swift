@@ -50,9 +50,6 @@ func integrationSourceFailures() -> [String] {
     } else {
         failures.append("TTSHTTPServer.route() must check the caller, then have \(note), then answer")
     }
-    if !server.contains(#"userAgent: headerValue("user-agent:")"#) {
-        failures.append("TTSHTTPServer.parse() must read the User-Agent as it reads Origin and Host")
-    }
 
     // A program that reads the stream calls once and then only listens: its open stream counts. Each one
     // that is counted ends where its connection is taken out, or the light stays on for good.

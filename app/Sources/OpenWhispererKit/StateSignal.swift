@@ -6,16 +6,16 @@ import Foundation
 /// Posted from any thread and **after** the value is stored, never before: the server may read the
 /// state at once, and nothing would tell it to look a second time. It carries no value, so a line can't
 /// be older than the state, and a signal too many sends nothing.
-enum StateSignal {
+public enum StateSignal {
     private static let name = Notification.Name("OpenWhispererStateMayHaveChanged")
 
-    static func post() { NotificationCenter.default.post(name: name, object: nil) }
+    public static func post() { NotificationCenter.default.post(name: name, object: nil) }
 
     /// `heard` runs inside `post()`, on the thread that posts: it must only pass the word on. Ends
     /// with `forget`.
-    static func observe(_ heard: @escaping @Sendable () -> Void) -> any NSObjectProtocol {
+    public static func observe(_ heard: @escaping @Sendable () -> Void) -> any NSObjectProtocol {
         NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in heard() }
     }
 
-    static func forget(_ observer: any NSObjectProtocol) { NotificationCenter.default.removeObserver(observer) }
+    public static func forget(_ observer: any NSObjectProtocol) { NotificationCenter.default.removeObserver(observer) }
 }

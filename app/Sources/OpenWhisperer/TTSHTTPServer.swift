@@ -128,7 +128,7 @@ final class TTSHTTPServer: @unchecked Sendable {
                 self.respond(conn, "413 Payload Too Large", Data())
                 return
             }
-            if let req = Self.parse(buf) {
+            if let req = HTTPRequest.parse(buf) {
                 deadline.cancel()  // the request is in; its answer may take longer than 10 s
                 // …but not forever: a client that never reads a long WAV would otherwise hold the
                 // connection and the audio until the app quits (the send never completes).
@@ -145,53 +145,8 @@ final class TTSHTTPServer: @unchecked Sendable {
         }
     }
 
-    private struct Request {
-        let method: String
-        let path: String
-        let body: Data
-        /// With the method, these decide whether a web browser sent the request (`LoopbackCaller`).
-        let origin: String?
-        let host: String?
-        let fetchSite: String?
-        /// Who calls, if it says so. Only for `integrationCalls`: never logged, never stored.
-        let userAgent: String?
-        /// "1" from a program that means to read the stream.
-        let events: String?
-    }
-
-    /// Parse an HTTP request from `buf`, returning nil if more bytes are still needed.
-    private static func parse(_ buf: Data) -> Request? {
-        guard let sep = buf.range(of: Data("\r\n\r\n".utf8)) else { return nil }
-        guard let header = String(data: buf[buf.startIndex..<sep.lowerBound], encoding: .utf8) else { return nil }
-        let lines = header.components(separatedBy: "\r\n")
-        let request = lines.first?.components(separatedBy: " ") ?? []
-        guard request.count >= 2 else { return nil }
-
-        func headerValue(_ name: String) -> String? {
-            // First occurrence wins — a smuggled duplicate must not override the real one.
-            lines.dropFirst().first { $0.lowercased().hasPrefix(name) }
-                .map { String($0.dropFirst(name.count)).trimmingCharacters(in: .whitespaces) }
-        }
-
-        var contentLength = 0
-        for line in lines.dropFirst() where line.lowercased().hasPrefix("content-length:") {
-            contentLength = Int(line.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) ?? 0
-        }
-        // A negative Content-Length satisfies the `>=` check below and then traps in
-        // `subdata` (lowerBound > upperBound), killing the whole in-process menubar app.
-        // One `nc` packet was enough.
-        guard contentLength >= 0 else { return nil }
-        let bodyStart = sep.upperBound
-        guard buf.distance(from: bodyStart, to: buf.endIndex) >= contentLength else { return nil }
-        let body = buf.subdata(in: bodyStart..<buf.index(bodyStart, offsetBy: contentLength))
-        return Request(method: request[0], path: request[1], body: body,
-                       origin: headerValue("origin:"), host: headerValue("host:"),
-                       fetchSite: headerValue("sec-fetch-site:"),
-                       userAgent: headerValue("user-agent:"), events: headerValue("x-openwhisperer-events:"))
-    }
-
     /// `limit` ends the connection after `answerTimeout`.
-    private func route(_ conn: NWConnection, _ req: Request, limit: DispatchWorkItem) {
+    private func route(_ conn: NWConnection, _ req: HTTPRequest, limit: DispatchWorkItem) {
         guard LoopbackCaller.isTrusted(method: req.method, origin: req.origin, host: req.host, fetchSite: req.fetchSite) else {
             respond(conn, "403 Forbidden",
                     Data(#"{"error":"requests from web browsers are not allowed"}"#.utf8),

@@ -3,7 +3,8 @@ import Foundation
 /// Every request passes `LoopbackCaller.isTrusted` before anything is answered, so no GET, not one
 /// added later, is answered to a web browser.
 ///
-/// The rule is the Kit's and tested there; this holds the server to it. A page opened from the
+/// The rule is the Kit's and tested there, and so is how a request is read from its bytes
+/// (`HTTPRequest`, `httpRequestFailures`); this holds the server to both. A page opened from the
 /// server's own address sends no `Origin` with a GET, so through 2.2.1 it could read `/v1/state`.
 /// The app target can't be tested here, so the source is checked, comments stripped.
 func browserRefusalFailures() -> [String] {
@@ -17,22 +18,16 @@ func browserRefusalFailures() -> [String] {
     func count(_ text: String, in code: String) -> Int { code.components(separatedBy: text).count - 1 }
 
     let server = code["TTSHTTPServer.swift"] ?? ""
-    guard let parse = functionBody(named: "parse", in: server), let route = functionBody(named: "route", in: server) else {
-        return ["TTSHTTPServer.parse() or route() not found"]
+    guard let receive = functionBody(named: "receive", in: server), let route = functionBody(named: "route", in: server) else {
+        return ["TTSHTTPServer.receive() or route() not found"]
     }
     var failures: [String] = []
 
-    // The headers as they came: read anywhere else, changed, or not at all, the rule would decide on nothing.
-    let headers = #"origin: headerValue("origin:"), host: headerValue("host:"), fetchSite: headerValue("sec-fetch-site:"),"#
-    if !parse.contains(headers) {
-        failures.append("TTSHTTPServer.parse() must have \(headers)")
-    }
-    // How a header is found. A browser writes `Origin`, the names above are lowercase: a search that minds
-    // the case finds none, and lets every page in. So does one that takes "null" for no header.
-    let found = "func headerValue(_ name: String) -> String? { lines.dropFirst().first { $0.lowercased().hasPrefix(name) } "
-        + ".map { String($0.dropFirst(name.count)).trimmingCharacters(in: .whitespaces) } }"
-    if !parse.contains(found) || !parse.contains(#"let lines = header.components(separatedBy: "\r\n")"#) {
-        failures.append("TTSHTTPServer.parse() must find a header in the request's lines, whatever its case, and hand on its value as it came: \(found)")
+    // The Kit reads the request, from every byte that came, and route() gets what it read.
+    let read = "if let req = HTTPRequest.parse(buf) { "
+    if !receive.contains(read) || count("HTTPRequest", in: server) != 2 || !server.contains("_ req: HTTPRequest,") {
+        failures.append("TTSHTTPServer must read a request in receive(), once and from all its bytes, with \(read)…, and hand it to route(): "
+            + "the Kit's tests hold that no header is missed (httpRequestFailures), and nothing would hold a second way. If only the name `req` changed, write the new one here")
     }
 
     // The refusal is the first thing route() does, with all four values, no path let off, and it ends there.
