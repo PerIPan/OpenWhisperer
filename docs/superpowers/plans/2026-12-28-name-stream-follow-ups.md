@@ -42,10 +42,15 @@ Lane 2, branch `state-stream`:
 - [x] B4 `GET /v1/events` (step 7), tried with the packaged app on a spare port
 
 Then:
-- [ ] merge both into `next-release`, build, both test targets, all three picture modes
+- [x] merge both into `next-release` (48a54af; one conflict, in the player's queue: both lines
+      kept), build, both test targets, all three picture modes in both glass themes
 - [ ] review on Opus, each finding traced by a second reader; fixes; an independent check
 - [ ] the owner looks at the two layouts and at the glass; his word on the version
-- [ ] website: the demo's recording wave no longer narrows at its new end (as the app since 2.2.1)
+      (page for his laptop: `http://mmini:8200/`, folder `docs/previews/2026-12-28-name-and-glass`,
+      local only; its row is in the laptop ports table)
+- [ ] website: the demo's recording wave no longer narrows at its new end (as the app since 2.2.1).
+      Made and checked, on the local branch `demo-wave-taper` of the website (074b29d). Auto mode
+      blocked its push to the live site's `main`: waits for the owner's yes
 - [ ] hcGUI's session is told what it can use (design step 8)
 - [ ] PR, CI, and at the owner's word: version, tag, DMG, release page, website
 
