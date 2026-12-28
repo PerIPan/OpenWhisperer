@@ -283,8 +283,8 @@ func handsFreeKeywordsFailures() -> [String] {
         }
         // The menubar item opens Settings → Dictation, so it ends in an ellipsis (macOS
         // convention for an item that opens a window) and leads like the others.
-        if !block.menuTitle.hasPrefix("Hands-Free Off") || !block.menuTitle.hasSuffix("…") {
-            failures.append("HandsFreeBlock \(block): menu title must read \"Hands-Free Off ……\", is \(block.menuTitle)")
+        if !block.menuTitle.hasPrefix("Hands-Free Off: ") || !block.menuTitle.hasSuffix("…") {
+            failures.append("HandsFreeBlock \(block): menu title must read \"Hands-Free Off: …\", is \(block.menuTitle)")
         }
     }
     if HandsFreeBlock.onDeviceModelMissing.menuTitle == HandsFreeBlock.onDeviceRecognitionFailing.menuTitle {

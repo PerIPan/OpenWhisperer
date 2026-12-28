@@ -111,7 +111,7 @@ private struct MenuBarMenu: View {
         // Near the top, because it's the one item that is only sometimes there — and the only place
         // most people would ever see it (Settings → General shows it too).
         if let release = updates.available {
-            Button("Update Available — \(release.version)…") { updates.openReleasePage() }
+            Button(release.menuTitle) { updates.openReleasePage() }
             Divider()
         }
 

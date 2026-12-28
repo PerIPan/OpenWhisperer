@@ -95,6 +95,10 @@ func attentionItemFailures() -> [String] {
                   .handsFreeMicrophone, .handsFree(.onDeviceModelMissing), .handsFree(.onDeviceRecognitionFailing)].map(\.menuTitle)
     check("menu titles are distinct", Set(titles).count == titles.count)
     check("menu titles end in an ellipsis: each opens Settings", titles.allSatisfy { $0.hasSuffix("…") })
+    // "What does not work: why", with a colon.
+    check("no menu title has a dash as punctuation", titles.allSatisfy { !$0.contains(" — ") && !$0.contains(" – ") && !$0.contains(" - ") })
+    check("what broke is named before a colon",
+          titles.filter { !$0.hasPrefix("Grant ") }.allSatisfy { $0.contains(" Off: ") || $0.contains(" Not Spoken: ") })
 
     return failures
 }

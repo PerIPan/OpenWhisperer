@@ -68,11 +68,11 @@ public enum AttentionItem: Equatable, Sendable {
         case .accessibility: return "Grant Accessibility Access…"
         case .microphone: return "Grant Microphone Access…"
         case .speechRecognition: return "Grant Speech Recognition Access…"
-        case .speechModel: return "Dictation Off — Speech Model Failed to Load…"
+        case .speechModel: return "Dictation Off: Speech Model Failed to Load…"
         case .handsFree(let block): return block.menuTitle
         case .handsFreeMicrophone: return "Hands-Free Off: No Working Microphone…"
-        case .voiceServer: return "Replies Not Spoken — Voice Server Not Running…"
-        case .voiceModel: return "Replies Not Spoken — Voice Model Not Working…"
+        case .voiceServer: return "Replies Not Spoken: Voice Server Not Running…"
+        case .voiceModel: return "Replies Not Spoken: Voice Model Not Working…"
         }
     }
 }
