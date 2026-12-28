@@ -79,9 +79,11 @@ public struct WaveLevels: Equatable, Sendable {
     /// time, for hours.
     public static let listeningBlocks = 5
     /// The part of the way to a louder and to a quieter block that one bar goes: up at once, down
-    /// softly, or the wave would flicker between syllables.
+    /// more softly, or every short quiet between two syllables would cut the row.
     public static let rise: Float = 0.7
-    public static let fall: Float = 0.25
+    /// By eye. From full to a tenth in 4 bars; 0.25 through 2.2.1, which took 9 (the owner, 28 Dec 2026:
+    /// "can we also get the lines down a bit faster? like they are slow").
+    public static let fall: Float = 0.45
 
     private struct Row: Equatable, Sendable {
         /// All bars, those of the last buffer that are not shown yet included.
