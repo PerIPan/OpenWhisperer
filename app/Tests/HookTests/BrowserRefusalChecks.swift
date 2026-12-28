@@ -22,10 +22,17 @@ func browserRefusalFailures() -> [String] {
     }
     var failures: [String] = []
 
-    // The headers as they came: read anywhere else, or not at all, the rule would decide on nothing.
-    for header in [#"origin: headerValue("origin:")"#, #"host: headerValue("host:")"#, #"fetchSite: headerValue("sec-fetch-site:")"#]
-    where !parse.contains(header) {
-        failures.append("TTSHTTPServer.parse() must have \(header)")
+    // The headers as they came: read anywhere else, changed, or not at all, the rule would decide on nothing.
+    let headers = #"origin: headerValue("origin:"), host: headerValue("host:"), fetchSite: headerValue("sec-fetch-site:"),"#
+    if !parse.contains(headers) {
+        failures.append("TTSHTTPServer.parse() must have \(headers)")
+    }
+    // How a header is found. A browser writes `Origin`, the names above are lowercase: a search that minds
+    // the case finds none, and lets every page in. So does one that takes "null" for no header.
+    let found = "func headerValue(_ name: String) -> String? { lines.dropFirst().first { $0.lowercased().hasPrefix(name) } "
+        + ".map { String($0.dropFirst(name.count)).trimmingCharacters(in: .whitespaces) } }"
+    if !parse.contains(found) || !parse.contains(#"let lines = header.components(separatedBy: "\r\n")"#) {
+        failures.append("TTSHTTPServer.parse() must find a header in the request's lines, whatever its case, and hand on its value as it came: \(found)")
     }
 
     // The refusal is the first thing route() does, with all four values, no path let off, and it ends there.
