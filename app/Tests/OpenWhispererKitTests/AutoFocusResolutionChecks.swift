@@ -60,6 +60,8 @@ func autoFocusResolutionFailures() -> [String] {
         (.notSubmitted(appName: "Mail"), "Typed, not sent: Mail did not come to the front."),
         (.enterNotPressed(appName: "Terminal"), "Not sent: Terminal did not come to the front."),
         (.partlyTyped(appName: "Ghostty"), "Typed only in part: Ghostty is no longer in front."),
+        (.typingNotAllowed, "Not typed: Open Whisperer is not allowed under Accessibility in System Settings."),
+        (.typingFailed, "Typing failed: macOS made no key event."),
         (.nothingHeard, "Nothing heard."),
         (.partMissing, "Not typed: a part of the dictation could not be transcribed."),
         (.endMissing, "Typed, not sent: the last part could not be transcribed."),
@@ -79,7 +81,7 @@ func autoFocusResolutionFailures() -> [String] {
     // leaves no text to find.
     let place = " It is in Recent Dictations, in the menu bar."
     for (refusal, message) in lines {
-        let untyped = message.hasPrefix("Not typed") || message.hasPrefix("Typed only in part")
+        let untyped = message.hasPrefix("Not typed") || message.hasPrefix("Typed only in part") || message.hasPrefix("Typing failed")
         if refusal.status() != message + (untyped ? place : "") {
             failures.append("DeliveryRefusal.\(refusal): status is \(refusal.status().debugDescription)")
         }

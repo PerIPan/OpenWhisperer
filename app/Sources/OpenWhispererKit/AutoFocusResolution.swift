@@ -89,6 +89,12 @@ public enum DeliveryRefusal: Equatable {
     /// The target left the front while the text was being typed. The rest was not typed, and
     /// Return was not pressed.
     case partlyTyped(appName: String)
+    /// Open Whisperer may not post keys: it is not allowed under Accessibility (after an update,
+    /// for example). Nothing typed.
+    case typingNotAllowed
+    /// macOS made no key event though Open Whisperer is allowed. Not seen so far; the text may be
+    /// in the app in part.
+    case typingFailed
     /// The recording held no speech, or the speech model found none.
     case nothingHeard
     /// A part before the end could not be transcribed. Nothing typed: the hole would not show.
@@ -123,6 +129,8 @@ public enum DeliveryRefusal: Equatable {
         case .notSubmitted(let name): return "Typed, not sent: \(name) did not come to the front."
         case .enterNotPressed(let name): return "Not sent: \(name) did not come to the front."
         case .partlyTyped(let name): return "Typed only in part: \(name) is no longer in front."
+        case .typingNotAllowed: return "Not typed: Open Whisperer is not allowed under Accessibility in System Settings."
+        case .typingFailed: return "Typing failed: macOS made no key event."
         case .nothingHeard: return "Nothing heard."
         case .partMissing: return "Not typed: a part of the dictation could not be transcribed."
         case .endMissing: return "Typed, not sent: the last part could not be transcribed."
@@ -154,7 +162,7 @@ public enum DeliveryRefusal: Equatable {
     public func status(kept: Bool = true) -> String {
         switch self {
         case .focusAppNotOpen, .targetQuit, .notInFront, .partlyTyped, .partMissing, .otherKeyPressed,
-             .recordingTooLong:
+             .recordingTooLong, .typingNotAllowed, .typingFailed:
             return kept ? message + " " + Self.whereKept : message
         case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped,
              .lastNotFinished, .notTranscribed, .transcriptionTimedOut, .handsFreeLeft:

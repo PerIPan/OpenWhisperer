@@ -1590,7 +1590,7 @@ class DictationManager: ObservableObject {
                 case .stopped(let keys):
                     self.refuse(DeliveryRoute.refusal(of: keys, appName: targetName, targetAlive: Self.isAlive(pid)))
                 case .failed:
-                    self.showProblem("Typing failed — grant Accessibility permission in System Settings")
+                    self.refuse(AXIsProcessTrusted() ? .typingFailed : .typingNotAllowed)
                 }
                 // Not in the prompt as it was dictated, so no prompt can claim it.
                 Self.voiceTurns.remove(text)

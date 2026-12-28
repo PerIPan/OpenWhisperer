@@ -209,7 +209,7 @@ private func newestDictationFailures(insert: String, code: String, sources: URL)
     let whole = #"if pid != 0 && insertViaAccessibility\(text, pid: pid\) \{[^{}]*\bcompletion\(true\)\s+return\s*\}"#
     let arms = #"switch result \{\s*case \.typed:\s+completion\(true\)\s+return\s+"#
         + #"case \.stopped\(let keys\):\s+self\.refuse\([^\n]*\)\s+"#
-        + #"case \.failed:\s+self\.showProblem\("[^"\n]*Accessibility[^"\n]*"\)\s*\}\s*"#
+        + #"case \.failed:\s+self\.refuse\(AXIsProcessTrusted\(\) \? \.typingFailed : \.typingNotAllowed\)\s*\}\s*"#
         + #"Self\.voiceTurns\.remove\(text\)\s+self\.refreshSpeakArmed\(\)\s+completion\(false\)\s*\}"#
     if !matches(whole, in: typing) || !matches(arms, in: typing)
         || count("completion(true)", in: typing) != 2 || count("completion(false)", in: typing) != 1 || count("completion(", in: typing) != 3 {
