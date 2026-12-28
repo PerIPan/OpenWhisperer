@@ -1,0 +1,63 @@
+# After 2.2.1: who speaks, the stream, and what was left over
+
+Started 28 Dec 2026, 16:15, as the owner set on 26 Dec ("resume with all the follow-up actions").
+The version number is his call: nothing here bumps it, and nothing is released without his word.
+
+## What the owner said after using 2.2.1 on his laptop (28 Dec)
+- "glass windows is great, it could be slightly more see-through, but is great"
+- Speech Recognition after the update: "no it did not ask, only the 2 standard ones"
+- The line "Microphone: … frames per buffer" in the events log: not read yet (told where it is)
+
+## Design
+`docs/superpowers/specs/2026-12-26-state-stream-and-speaker-name-design.md`, accepted on 26 Dec
+("ok great"). Its build steps 1 to 7 are the tracks below; step 8 is hcGUI's own.
+Its five questions, and what is taken until he says otherwise:
+1. Which layout for the name: both are drawn as pictures and he looks. Built meanwhile: the
+   recommended one (name in the row, the wave a quarter lower, the window keeps its size).
+2. hcGUI sends the name of the terminal in view too: hcGUI 1.4.0 already sends `from` with every
+   text (its session, 26 Dec). Taken: yes.
+3. Names in Wave only. Taken: yes (the recommendation). To ask: does he use another style?
+4. The stream: taken yes, after the name. "No" drops steps 5 to 7 before the release.
+5. When: the release after 2.2.1. Answered.
+
+## Two lanes, each a worktree under `~/dev/.wt/openwhisperer/`
+Lane 1, branch `speaker-name`:
+- [ ] A1 left-overs and the glass
+  - the windows a little more see-through (the wash in `OWSurfaces.swift`; cards and plates carry
+    the text and stay), before and after as pictures
+  - `--render-windows` and `--render-overlay` at two pixels per point, as `--render-screenshots`
+  - `scripts/screenshots.sh`: an unknown theme is refused before any picture is written
+  - the unused `init(connected:isOpen:)` of `IntegrationsCard`
+  - the README says when hcGUI speaks although Claude Code is connected (both programs' hooks
+    installed, a dictated prompt changed by hand); the comment in `SpectrumGate.swift`; the Kit's
+    type list in AGENTS.md; what the owner has now seen on a display
+- [ ] A2 the name: Kit (`SpeakerName`, `OverlaySpeaker`, the request, the queue) and both layouts
+      drawn at 180 for the owner (design steps 1 and 2)
+- [ ] A3 the name wired: `play`, the player, the overlay, the log rule, README, AGENTS.md (step 3)
+
+Lane 2, branch `state-stream`:
+- [ ] B1 browsers refused on every GET (step 4)
+- [ ] B2 `dictation` in `/v1/state`, nine keys (step 5); README no longer says "the voice"
+- [ ] B3 the readers in the Kit (step 6)
+- [ ] B4 `GET /v1/events` (step 7), tried with the packaged app on a spare port
+
+Then:
+- [ ] merge both into `next-release`, build, both test targets, all three picture modes
+- [ ] review on Opus, each finding traced by a second reader; fixes; an independent check
+- [ ] the owner looks at the two layouts and at the glass; his word on the version
+- [ ] website: the demo's recording wave no longer narrows at its new end (as the app since 2.2.1)
+- [ ] hcGUI's session is told what it can use (design step 8)
+- [ ] PR, CI, and at the owner's word: version, tag, DMG, release page, website
+
+## Seen by hcGUI's session in 2.2.1, judged here
+- `recording` turns true only once the microphone is open: stays (AGENTS.md's rule for the one
+  writer of that value); the stream's first line of a dictation is the same moment.
+- `play` answers when the text is queued, and stopping one text starts the next: both by design.
+- A short name spoken as its own first line can be skipped as too short: ends when hcGUI stops
+  sending the name as a line, which reading `from` makes possible.
+
+## Unresolved questions
+- Which of the two layouts for the name?
+- Is "slightly more see-through" met by the new wash, seen on the laptop?
+- Does he use LED Bars, Graph or Curtain?
+- Which version number, and when?
