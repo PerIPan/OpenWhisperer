@@ -173,7 +173,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// else is open: the overlay is a window too, so `flag` says nothing here.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         logMenuBarIcon()
-        SettingsWindow.show(tab: SettingsWindow.preferredTab(for: self), appDelegate: self)
+        SettingsWindow.show(appDelegate: self)
         return false
     }
 

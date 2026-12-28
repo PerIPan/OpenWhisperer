@@ -41,6 +41,36 @@ func menuBarFailures() -> [String] {
         failures.append("the menu and the icon must each read the selected voice once and pass it on")
     }
 
+    // MARK: The windows' shortcuts
+
+    // Without `.commands` the app's main menu has neither, and both keys do nothing in its windows.
+    let commands = code("AppCommands.swift")
+    if !app.contains(".commands { AppCommands { SettingsWindow.show(appDelegate: appDelegate) } }") {
+        failures.append("OpenWhispererApp must add AppCommands to its scene, opening Settings as the menu does")
+    }
+    // As the red button does. close() would leave out windowShouldClose, and a window that has no
+    // red button (the overlay, a question) must stay.
+    if commands.range(of: #"Button\("Close"\) \{ NSApp\.keyWindow\?\.performClose\(nil\) \}\s*\.keyboardShortcut\("w", modifiers: \.command\)"#,
+                      options: .regularExpression) == nil {
+        failures.append("Command-W must send performClose to the key window")
+    }
+    // A File menu brings AppKit's own Close All (Option-Command-W), which may take the overlay too.
+    if commands.components(separatedBy: "CommandGroup(").count - 1 != 1 || !commands.contains("CommandGroup(replacing: .appSettings)")
+        || commands.contains("CommandMenu") {
+        failures.append("AppCommands must keep to the app's own menu (.appSettings)")
+    }
+
+    // MARK: The tab Settings opens on
+
+    // An open window keeps its tab unless something needs the user.
+    let settings = code("Settings/SettingsWindow.swift")
+    if !settings.contains("if let tab { existing.selection?.tab = tab }")
+        || !settings.contains("show(tab: first?.settingsTab, appDelegate: appDelegate)")
+        || app.components(separatedBy: "SettingsWindow.show(appDelegate: appDelegate)").count - 1 != 2
+        || !code("AppDelegate.swift").contains("SettingsWindow.show(appDelegate: self)") {
+        failures.append("Settings…, Command-comma and opening the app again must keep the tab of an open Settings window unless something needs the user")
+    }
+
     // MARK: Hands-Free without a microphone
 
     // It comes and goes by itself, so the value the list reads must publish its changes.

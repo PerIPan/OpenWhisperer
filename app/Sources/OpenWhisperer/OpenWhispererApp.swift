@@ -75,6 +75,7 @@ struct OpenWhispererApp: App {
                               server: appDelegate.serverManager,
                               accessibility: appDelegate.accessibilityManager)
         }
+        .commands { AppCommands { SettingsWindow.show(appDelegate: appDelegate) } }
     }
 }
 
@@ -127,11 +128,9 @@ private struct MenuBarMenu: View {
             Divider()
         }
 
-        Button("Settings…") {
-            SettingsWindow.show(tab: SettingsWindow.preferredTab(for: appDelegate),
-                                appDelegate: appDelegate)
-        }
-        .keyboardShortcut(",", modifiers: .command)
+        // The shortcut works while this menu is open; `AppCommands` has it for the app's windows.
+        Button("Settings…") { SettingsWindow.show(appDelegate: appDelegate) }
+            .keyboardShortcut(",", modifiers: .command)
 
         Toggle("Show Overlay", isOn: Binding(
             get: { overlay.isVisible },
