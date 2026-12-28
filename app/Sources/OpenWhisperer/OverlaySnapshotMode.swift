@@ -140,6 +140,9 @@ enum OverlaySnapshotMode {
             Scene(name: "29-hands-free-from", recorder: .listening, speaking: true, from: "atlas", mode: .handsFree,
                   levels: speech.map { $0 * 0.2 }),
             Scene(name: "30-themed-from", face: .themed, speaking: true, from: "atlas"),
+            // The wave stands higher with a name under it, and the grip lies over its top: at the moment
+            // when the crest passes there.
+            Scene(name: "31-hovered-from", speaking: true, from: "atlas", hovered: true, moment: 11.83),
         ]
     }
 

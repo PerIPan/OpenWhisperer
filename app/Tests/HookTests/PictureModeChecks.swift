@@ -162,6 +162,13 @@ func pictureModeFailures() -> [String] {
         failures.append("SnapshotDrawing.actAsOnADisplay must answer every window's backingScaleFactor with the pictures' own scale")
     }
 
+    // The number of overlay pictures, where it is written.
+    let scenes = (code["OverlaySnapshotMode.swift"] ?? "").components(separatedBy: "Scene(name: \"").count - 1
+    for (file, words) in ["README.md": "draws the overlay in \(scenes) states", "AGENTS.md": "builds the real window for \(scenes) scenes"]
+    where (try? String(contentsOf: Hook.repoRoot.appendingPathComponent(file), encoding: .utf8))?.contains(words) != true {
+        failures.append("\(file) must say how many pictures --render-overlay draws: \"\(words)\"")
+    }
+
     // 3. Every window the app makes is in the pictures.
     let made = code.values.reduce(0) { $0 + $1.components(separatedBy: " NSWindow(").count - 1 }
     let drawn = mode.components(separatedBy: ".make(").count - 1 - (mode.components(separatedBy: "scene.make(").count - 1)

@@ -40,7 +40,9 @@ func speakerLineFailures() -> [String] {
     if count("if let callerName { nameLine(callerName) }") != 1 || count("nameLine(") != 2 {
         failures.append("OverlayTopRow must draw the name whenever there is one to show, in one place: if let callerName { nameLine(callerName) }")
     }
-    if !overlay.contains("var stillMoment: Double? { staging == nil ? nil :") {
+    // Nothing is staged there: `stage` alone sets it.
+    if !overlay.contains("var stillMoment: Double? { staging?.moment }") || count("staging = ") != 1
+        || functionBody(named: "stage", in: overlay)?.contains("staging = ") != true {
         failures.append("TranscriptionOverlay.stillMoment must be nil in the running app: the speaking wave stands still in a picture only")
     }
     if overlay.contains("nameUnderWave"), !overlay.contains("var nameUnderWave: Bool { staging?.nameUnderWave ?? false }") {
