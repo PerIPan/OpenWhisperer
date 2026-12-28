@@ -22,7 +22,8 @@ func owThemeFailures() -> [String] {
             failures.append("OWTheme.parse(\(raw ?? "nil")) should fall back to the default")
         }
     }
-    // The owner, 28 Dec 2026, asked "Want me to make Auto Glass the default in 2.3.0?": "yes please".
+    // The owner was asked on 28 Dec 2026 "Want me to make Auto Glass the default in 2.3.0?" and
+    // said "yes please".
     // It leads the picker too, before the two themes it is made of.
     if OWTheme.default != .autoGlass {
         failures.append("OWTheme.default must be .autoGlass (owner, 28 Dec 2026: \"yes please\")")

@@ -21,7 +21,7 @@ Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [C
 <p align="center">
   <img src="docs/screenshots/overlay.png" width="312" alt="The overlay in Light Glass during a dictation: the badge, the wave and the dictated text">
 </p>
-<p align="center"><sub>Settings and the overlay in Light Glass. The default theme is Auto Glass: Light Glass or Dark Glass, as the Mac is set. Drawn by the app itself with <code>scripts/screenshots.sh</code>, not taken from a display: the backdrop and the blur of the glass are stand-ins drawn by code.</sub></p>
+<p align="center"><sub>Settings and the overlay in Light Glass, drawn by the app itself with <code>scripts/screenshots.sh</code>, not taken from a display: the backdrop and the blur of the glass are stand-ins drawn by code. The default theme is Auto Glass: Light Glass or Dark Glass, as the Mac is set.</sub></p>
 
 ## What It Does
 
