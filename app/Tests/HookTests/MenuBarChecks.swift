@@ -46,6 +46,23 @@ func menuBarFailures() -> [String] {
         failures.append("the overlay's menu item must take its title from OverlayPresence.menuTitle(activeOnly:)")
     }
 
+    // The README lists the menu from top to bottom, by the names it shows. The two lines whose
+    // words change with what they are about are described there.
+    let menu = app.range(of: "struct MenuBarMenu").flatMap { start in
+        app.range(of: "struct MenuBarStatusIcon", range: start.upperBound..<app.endIndex).map { app[start.lowerBound..<$0.lowerBound] }
+    }.map(String.init) ?? ""
+    let described = ["Text(loading)": "What still loads", "Button(release.menuTitle)": "**Update Available**",
+                     "Button(item.menuTitle)": "What needs attention", "Toggle(OverlayPresence.menuTitle(": "**Show Overlay**"]
+    let shown = captures(#"((?:Button|Toggle|Menu)\("[^"]+"|Text\(loading\)|Button\(release\.menuTitle\)|Button\(item\.menuTitle\)|Toggle\(OverlayPresence\.menuTitle\()"#, in: menu)
+        .map { $0[0] }.map { found in described[found] ?? "**\(found.components(separatedBy: "\"")[1])**" }
+        .filter { $0 != "**Clear**" }   // inside Recent Dictations
+    let readme = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("README.md"), encoding: .utf8)) ?? ""
+    let listed = readme.components(separatedBy: "A click on the icon in the menu bar opens a menu. From top to bottom:\n").dropFirst().first?
+        .components(separatedBy: "\n\n")[0].components(separatedBy: "\n") ?? []
+    if shown.count < 11 || shown.count != listed.count || !zip(shown, listed).allSatisfy({ $1.hasPrefix("- " + $0) }) {
+        failures.append("README.md must list the menu's items in the menu's order, by the names it shows: \(shown), found \(listed)")
+    }
+
     // MARK: The speaker
 
     let arming = functionBody(named: "refreshSpeakArmed", in: code("DictationManager.swift")) ?? ""

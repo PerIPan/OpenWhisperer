@@ -117,7 +117,7 @@ private func appSourceCode() -> [String: String] {
 }
 
 /// The capture groups of every match of `pattern`.
-private func captures(_ pattern: String, in text: String) -> [[String]] {
+func captures(_ pattern: String, in text: String) -> [[String]] {
     let regex = try! NSRegularExpression(pattern: pattern)
     return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
         (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text).map { String(text[$0]) } }
