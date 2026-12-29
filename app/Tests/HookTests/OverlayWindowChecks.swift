@@ -114,8 +114,11 @@ func overlayWindowFailures() -> [String] {
     if overlay.contains("viewDidChangeEffectiveAppearance") {
         failures.append("TranscriptionOverlay.swift: a view must not be what tells the overlay of another look (viewDidChangeEffectiveAppearance): in the glass it is not told. The window is watched (lookWatch)")
     }
+    if count(#"\blookWatch = "#, in: overlay) != 2 || !build.contains("makeFace(holding: hostingView, in: w.effectiveAppearance)") {
+        failures.append("TranscriptionOverlay: the face is made in its window's look, and the watch begins in buildWindow and ends in letGo, nowhere else")
+    }
     let face = functionBody(named: "repaintFace", in: overlay) ?? ""
-    for line in ["let appearance = window.effectiveAppearance\n", "OWGlass.repaint(glass, in: appearance)"] where !face.contains(line) {
+    for line in ["guard let window else { return }\n        let appearance = window.effectiveAppearance\n", "if drawnFace == .glass, let glass = glassView ?? effectView { OWGlass.repaint(glass, in: appearance) }"] where !face.contains(line) {
         failures.append("TranscriptionOverlay.repaintFace must hold \"\(line.trimmingCharacters(in: .newlines))\": the glass and what stands in it take the window's look")
     }
 

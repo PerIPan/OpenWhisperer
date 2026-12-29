@@ -181,8 +181,17 @@ private func glassLookFailures(in code: [String: String], count: (String, String
             failures.append("\(name) gives a view or a window a look of its own — ThemeManager gives it to the windows, OWGlass to what stands in the glass")
         }
     }
+    // Without a condition: a repaint that is skipped once leaves the old look for good.
+    if count(#"^\s*if #available\(macOS 26\.0, \*\), let glass = view as\? NSGlassEffectView \{\s+glass\.tintColor = [^\n]+\s+glass\.contentView\?\.appearance = appearance\s+\}"#, repaint) != 1 {
+        failures.append("OWGlass.repaint must set the tint and the look first and without a condition")
+    }
+    for (name, text) in code where count(#"\bOWGlass\.system\("#, text) != (["OWBackdrop.swift", "TranscriptionOverlay.swift"].contains(name) ? 1 : 0) {
+        failures.append("\(name) makes the system's glass — only the backdrop and the overlay may, which repaint it")
+    }
     let backdrop = code["OWBackdrop.swift"] ?? ""
-    if functionBody(named: "viewDidChangeEffectiveAppearance", in: backdrop)?.contains("repaintGlass()") != true
+    let told = (functionBody(named: "viewDidChangeEffectiveAppearance", in: backdrop) ?? "").split(whereSeparator: \.isNewline)
+        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    if told != ["super.viewDidChangeEffectiveAppearance()", "repaintGlass()"]
         || functionBody(named: "repaintGlass", in: backdrop)?.contains("if let glass { OWGlass.repaint(glass, in: effectiveAppearance) }") != true {
         failures.append("OWBackdropView must repaint its glass when its own look changes: the fills in the glass do not hear of it")
     }

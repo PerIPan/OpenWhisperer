@@ -11,7 +11,7 @@ import OpenWhispererKit
 ///
 /// **What stands in the glass has the look of its window.** The system's glass gives the view it
 /// keeps its content in an appearance of its own, and by default it may choose light or dark by what
-/// is behind the window (its debug text: `adaptiveAppearance=on`). The tint and the window's title
+/// is behind the window (its debug text, read on macOS 27.2: `adaptiveAppearance=on`). The tint and the window's title
 /// are not in there and would stay as they are: in Auto Glass on a light Mac, over a dark window, a
 /// black title on a near-black plate. AppKit has no public switch for it (headers of 26.5 and 27.2).
 /// So the content stands in a view with the window's appearance, which wins over the glass's. That
