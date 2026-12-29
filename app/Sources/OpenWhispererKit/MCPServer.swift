@@ -204,7 +204,9 @@ public struct MCPServer {
         return nil
     }
 
+    /// The id is the caller's: one like -1e309 was read as minus infinity, and to write that raises an
+    /// Objective-C exception, which `try?` does not catch and which ends the app.
     private static func encode(_ obj: [String: Any]) -> Data {
-        (try? JSONSerialization.data(withJSONObject: obj)) ?? Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"Internal error"}}"#.utf8)
+        (JSONSerialization.isValidJSONObject(obj) ? try? JSONSerialization.data(withJSONObject: obj) : nil) ?? Data(#"{"jsonrpc":"2.0","id":null,"error":{"code":-32603,"message":"Internal error"}}"#.utf8)
     }
 }

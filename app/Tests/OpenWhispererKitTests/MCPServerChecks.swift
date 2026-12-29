@@ -286,5 +286,26 @@ func mcpServerFailures() -> [String] {
         failures.append("list_voices tool: expected .json outcome")
     }
 
+    // An id that is no finite number: JSONSerialization reads -1e309 as minus infinity, and raises an
+    // Objective-C exception when it is to write one. `try?` does not catch that, so one such request ended
+    // the whole app. Without the guard in `encode` this check does not fail: it ends the test runner.
+    for id in ["-1e309", "[-1e400]", #"{"a":[-1e400]}"#] {
+        for method in ["ping", "no/such/method"] {
+            guard case let .json(data) = req(#"{"jsonrpc":"2.0","id":\#(id),"method":"\#(method)"}"#), let r = decode(data),
+                  r["id"] is NSNull, ((r["error"] as? [String: Any])?["code"] as? Int) == -32603 else {
+                failures.append("\(method) with the id \(id): expected the answer \"Internal error\" (-32603) with the id null")
+                continue
+            }
+        }
+    }
+    // Every other id comes back as it was sent, a very large one too.
+    for id in ["0", "-7", "1.5", #""x""#, "null", "true", "123456789012345678901234567890", "-1e308", #"["a",1]"#] {
+        guard case let .json(data) = req(#"{"jsonrpc":"2.0","id":\#(id),"method":"ping"}"#), let r = decode(data), r["result"] != nil,
+              let sent = decode(Data(#"{"id":\#(id)}"#.utf8))?["id"] as? NSObject, sent.isEqual(r["id"]) else {
+            failures.append("ping with the id \(id): the id must come back as it was sent")
+            continue
+        }
+    }
+
     return failures
 }
