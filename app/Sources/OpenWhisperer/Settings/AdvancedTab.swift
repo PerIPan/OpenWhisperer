@@ -221,7 +221,7 @@ struct AdvancedTab: View {
         for loc in ModelStorage.removedEngineLocations {
             let bytes = ModelStorage.size(of: loc.url)
             total += bytes
-            if bytes > 0 { lines.append("•  \(loc.name) — \(ModelStorage.format(bytes))") }
+            if bytes > 0 { lines.append("•  \(loc.name): \(ModelStorage.format(bytes))") }
         }
         guard total > 0 else {
             oldVoiceFilesBytes = 0
@@ -269,7 +269,7 @@ struct AdvancedTab: View {
         if dictationManager.sttFailed {
             return dictationManager.translateToEnglish
                 ? "The translation model couldn't be loaded, so dictation is unavailable. Turn this off to go back to the normal speech model, or retry from the model row above."
-                : "The speech model couldn't be loaded — dictation is unavailable until it succeeds."
+                : "The speech model couldn't be loaded. Dictation is unavailable until it can be."
         }
         if dictationManager.translationDownload != .none {
             // The status is about this download once the normal model works.
@@ -281,8 +281,8 @@ struct AdvancedTab: View {
             return TranslationModelText.gettingReady
         }
         return dictationManager.translateToEnglish
-            ? "Speak any language — it's typed out in English. Uses a larger speech model, so dictation takes about twice as long, and the spoken language is detected automatically (your Dictation → Language choice is ignored while this is on)."
-            : "Off — transcripts stay in the language you speak."
+            ? "Speak any language: it is typed in English. Uses a larger speech model, so dictation takes about twice as long, and the spoken language is detected automatically (your Dictation → Language choice is ignored while this is on)."
+            : "Off: transcripts stay in the language you speak."
     }
 
     private func probeServer() {

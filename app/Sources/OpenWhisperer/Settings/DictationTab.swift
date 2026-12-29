@@ -41,7 +41,7 @@ struct DictationTab: View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 OWCardHeader(title: "How you talk", icon: "mic.fill",
-                             help: "How you start dictation — Hold-to-Talk, Press-to-Talk, or Hands-Free — plus the trigger key and how the app listens.")
+                             help: "How you start dictation (Hold-to-Talk, Press-to-Talk or Hands-Free), the trigger key, and how the app listens.")
 
                 OWPickerRow(label: "Mode", labelWidth: 74) {
                     OWMenuPicker(selection: Binding(get: { dictationManager.interactionMode },
@@ -71,12 +71,13 @@ struct DictationTab: View {
                         .foregroundColor(OWColor.warn)
                 } else {
                     let now = status
+                    let colour = now.colour(recorder: dictationManager.recorderState.inOverlay,
+                                            reading: dictationManager.ttsPlaying)
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(color(of: now.dot))
+                            .fill(OWColor.token(colour))
                             .frame(width: 7, height: 7)
-                            .shadow(color: color(of: now.dot).opacity(0.5),
-                                    radius: now.dot == .live || now.dot == .recording ? 3 : 0)
+                            .shadow(color: OWColor.token(colour).opacity(0.5), radius: colour == \.warn ? 0 : 3)
                             .frame(width: 16)
                         Text(now.label)
                             .font(OWFont.body(11))
@@ -108,7 +109,7 @@ struct DictationTab: View {
                         }
 
                         if !dictationManager.keywordDetector.permissionGranted {
-                            Text("Hands-Free needs Speech Recognition — grant it in General.")
+                            Text("Hands-Free needs Speech Recognition. Grant it in General.")
                                 .font(OWFont.caption())
                                 .foregroundColor(OWColor.warn)
                         }
@@ -151,7 +152,8 @@ struct DictationTab: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "speaker.wave.2.fill")
                                     .font(.system(size: 9))
-                                    .foregroundColor(OWColor.accentDeep)
+                                    // The colour of a reply read aloud, as the overlay's wave has it.
+                                    .foregroundColor(OWColor.token(OverlayWaveState.speaking.colour))
                                 Text("Say \"hold on\" to interrupt the reply")
                                     .font(OWFont.caption())
                                     .foregroundColor(OWColor.inkSoft)
@@ -421,30 +423,14 @@ struct DictationTab: View {
     }
 
     private var status: DictationStatus {
-        let recorder: OverlayBadge.Recorder
-        switch dictationManager.recorderState {
-        case .idle: recorder = .idle
-        case .recording: recorder = .recording
-        case .uploading: recorder = .transcribing
-        case .listening: recorder = .listening
-        }
-        return DictationStatus.current(
-            recorder: recorder,
+        DictationStatus.current(
+            recorder: dictationManager.recorderState.inOverlay,
             handsFreeOff: dictationManager.handsFreeBlock != nil || dictationManager.handsFreeNeedsMicrophone,
             calibrating: dictationManager.isCalibrating,
             playing: dictationManager.ttsPlaying,
             speechFailed: dictationManager.sttFailed,
             speechReady: dictationManager.sttModelReady,
             replyCanBeSpoken: dictationManager.speakArmed && !dictationManager.repliesMuted)
-    }
-
-    private func color(of dot: DictationStatus.Dot) -> Color {
-        switch dot {
-        case .live: return OWColor.live
-        case .recording: return OWColor.recording
-        case .playing: return OWColor.accentDeep
-        case .waiting: return OWColor.warn
-        }
     }
 
     private func saveFocusApp() {

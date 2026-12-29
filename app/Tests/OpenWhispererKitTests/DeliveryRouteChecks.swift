@@ -4,8 +4,8 @@ import OpenWhispererKit
 /// front. Each row fails when the guard it stands for is taken out.
 func deliveryRouteFailures() -> [String] {
     var failures: [String] = []
-    let terminal: Int32 = 10, focus: Int32 = 20, other: Int32 = 30, quit: Int32 = 99
-    let isAlive: (Int32) -> Bool = { [terminal, focus, other].contains($0) }
+    let terminal: Int32 = 10, focus: Int32 = 20, other: Int32 = 30, own: Int32 = 40, quit: Int32 = 99
+    let isAlive: (Int32) -> Bool = { [terminal, focus, other, own].contains($0) }
     let missing = AutoFocusResolution.notRunning(.name("Ghostty"))
     let notOpen = DeliveryRoute.refuse(.focusAppNotOpen(appName: "«Ghostty»"))
     let name: (FocusTarget) -> String = { if case .name(let name) = $0 { return "«\(name)»" } else { return "?" } }
@@ -22,8 +22,15 @@ func deliveryRouteFailures() -> [String] {
         ("App Focus app not open, nothing captured", missing, 0, notOpen),
     ]
     for (what, resolution, captured, expected) in routes {
-        let got = DeliveryRoute.decide(focus: resolution, captured: captured, isAlive: isAlive, appName: name)
-        if got != expected { failures.append("DeliveryRoute.decide, \(what): \(got); expected \(expected)") }
+        // Another app is in front, or macOS names none: that changes nothing.
+        for front in [terminal, other, nil] {
+            let got = DeliveryRoute.decide(focus: resolution, captured: captured, front: front, own: own, isAlive: isAlive, appName: name)
+            if got != expected { failures.append("DeliveryRoute.decide, \(what), \(front.map(String.init) ?? "no app") in front: \(got); expected \(expected)") }
+        }
+        // A window of Open Whisperer is: a dictation without a target would go into it.
+        let toOwn = DeliveryRoute.decide(focus: resolution, captured: captured, front: own, own: own, isAlive: isAlive, appName: name)
+        let refused = expected == .deliver(to: 0) ? .refuse(.noAppToTypeInto) : expected
+        if toOwn != refused { failures.append("DeliveryRoute.decide, \(what), Open Whisperer in front: \(toOwn); expected \(refused)") }
     }
 
     let keys: [(String, Int32, Int32?, Bool)] = [

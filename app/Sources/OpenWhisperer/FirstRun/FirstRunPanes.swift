@@ -37,7 +37,7 @@ struct FirstRunPermissionsPane: View {
 
                 if !accessibilityManager.isGranted || !dictationManager.recorder.micPermission {
                     OWInternalDivider()
-                    Text("You can grant these later in Settings → General — dictation just won't work until you do.")
+                    Text("You can grant these later in Settings → General. Dictation won't work until you do.")
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.warn)
                         .fixedSize(horizontal: false, vertical: true)
@@ -97,7 +97,7 @@ struct FirstRunDictatePane: View {
 
                 // Sets the expectation the roster's tiers exist to set, without dragging the
                 // full three-tier explanation into first run.
-                Text("English by default. Pinning the language you actually speak beats Auto-detect — detection costs a decoder pass and is least reliable on short clips.")
+                Text("English by default. Pinning the language you actually speak beats Auto-detect: detection costs a decoder pass and is least reliable on short clips.")
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -155,7 +155,7 @@ struct FirstRunVoicePane: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Play a sample")
-                        .help("Hear this voice read a fixed sample in its own language. It previews the voice, not the persona — a persona changes the words the model writes, not how the voice sounds.")
+                        .help("Hear this voice read a fixed sample in its own language. It previews the voice, not the persona: a persona changes the words the model writes, not how the voice sounds.")
                     }
                 }
                 .onChange(of: selectedVoice) { _, newValue in
@@ -331,7 +331,7 @@ struct FirstRunAgentPane: View {
     private func nextStep(for platform: Platform) -> String? {
         switch platform {
         case .claudeCode: return "Start a new Claude Code session to pick up the hook."
-        case .codexCLI: return "Codex skips untrusted hooks — approve the Open Whisperer hook once when Codex prompts you, or dictated turns stay silent."
+        case .codexCLI: return "Codex skips untrusted hooks. Approve the Open Whisperer hook once when Codex prompts you, or dictated turns stay silent."
         case .pi: return "Run /reload in Pi to load the extension."
         case .antigravity: return "Start a new agy session to pick up the hook."
         }

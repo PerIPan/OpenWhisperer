@@ -339,14 +339,6 @@ actor SpeechTranscriber {
         return Transcript(pieces: decoded.map(\.text))
     }
 
-    private struct DecodedPart {
-        /// Nil when the part failed.
-        var text: String?
-        var error: Error?
-        /// The model stopped for want of room, not at the end of the speech.
-        var reachedLimit = false
-    }
-
     /// One result per part, in order; each part fits the model's window.
     private static func decode(_ parts: [[Float]], with wk: WhisperKit,
                                options: DecodingOptions) async -> [DecodedPart] {

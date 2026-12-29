@@ -135,9 +135,9 @@ guessed. The line says that there is a new note; the reader looks into the folde
   it leaves later while the server's queue checks the language of a long text, or while the reader's
   line before it is still under way. And it is not promised to be read by then: typing waits for nobody.
 - `recording:false` never comes with its dictation missing. If `recording` went true and false and
-  `dictation` is not null and the same as before, nothing was typed (a bare "send" still presses Enter).
-  With `dictation` null nothing follows from it: a note that could not be written leaves it null while
-  the text is typed all the same (DM:1453).
+  `dictation` is not null and the same as before, nothing was typed (a bare trigger word such
+  as "send" still presses Enter). With `dictation` null nothing follows from it: a note that could not
+  be written leaves it null while the text is typed all the same (DM:1453).
 - Whoever reads a line and then asks `/v1/state` sees that state or a newer one.
 - Changes that fall together make one line. A value that goes there and back at once may make none.
 - `submits`, `focus` and a settings file changed by hand are right in every line, but send none by

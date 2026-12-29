@@ -36,7 +36,7 @@ struct GeneralTab: View {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    .help("Lets the app type dictated text into the focused app — the clipboard is never touched.")
+                    .help("Lets the app type dictated text into the focused app. The clipboard is never touched.")
 
                     OWPermissionRow(label: "Microphone", granted: dictationManager.recorder.micPermission) {
                         dictationManager.recorder.openMicSettings()
@@ -138,6 +138,13 @@ struct GeneralTab: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// The pane's name as macOS shows it: Apple's Mac User Guide has "Login Items" for macOS 14 and
+    /// "Login Items & Extensions" for macOS 15 and later.
+    private static var loginItemsPane: String {
+        if #available(macOS 15, *) { return "Login Items & Extensions" }
+        return "Login Items"
+    }
+
     /// Set-once preference, so it sits last — below Permissions, which is the tab's
     /// actionable content (a missing grant breaks dictation outright).
     private var startupCard: some View {
@@ -154,7 +161,7 @@ struct GeneralTab: View {
                 ))
                 if loginItem == .requiresApproval {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("Not on yet: macOS asks for your approval. Turn Open Whisperer on under Login Items in System Settings.")
+                        Text("Not on yet: macOS asks for your approval. Turn Open Whisperer on in System Settings, General, \(Self.loginItemsPane).")
                             .font(OWFont.caption(11))
                             .foregroundColor(OWColor.warn)
                             .fixedSize(horizontal: false, vertical: true)
@@ -213,7 +220,7 @@ struct GeneralTab: View {
                         Text("Open Whisperer")
                             .font(OWFont.title(17))
                             .foregroundColor(OWColor.ink)
-                        Text("Voice mode for your coding agent — dictation in, spoken replies out. Everything runs on this Mac; nothing you say or type leaves it.")
+                        Text("Voice mode for your coding agent: dictation in, spoken replies out. Everything runs on this Mac; nothing you say or type leaves it.")
                             .font(OWFont.caption(11))
                             .foregroundColor(OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
@@ -244,10 +251,10 @@ struct GeneralTab: View {
                 // copy in this card has already shipped stale once.
                 engineRow(icon: "waveform",
                           title: "Speech to text",
-                          detail: "\(dictationManager.speechModel.displayName) — on this Mac, \(SettingsData.supportedLanguages.count) languages")
+                          detail: "\(dictationManager.speechModel.displayName): on this Mac, \(SettingsData.supportedLanguages.count) languages")
                 engineRow(icon: "speaker.wave.2",
                           title: "Text to speech",
-                          detail: "Pocket TTS — \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
+                          detail: "Pocket TTS: \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
 
                 OWInternalDivider()
 

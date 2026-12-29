@@ -50,6 +50,7 @@ failures += defaultModeFailures()
 failures += overlayInfoTipFailures()
 failures += jqBundleFailures()
 failures += bundledLicencesFailures()
+failures += appWordsFailures()
 
 if failures.isEmpty {
     print("✅ HookTests: all checks passed")

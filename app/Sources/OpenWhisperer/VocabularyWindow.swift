@@ -55,7 +55,7 @@ private struct VocabularyEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("One term per line. Transcripts are fuzzy-corrected against these — handy for names, jargon, and product names the model mishears.")
+            Text("One term per line. Transcripts are fuzzy-corrected against these. Handy for names, jargon, and product names the model mishears.")
                 .font(.callout)
                 .foregroundStyle(OWColor.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)

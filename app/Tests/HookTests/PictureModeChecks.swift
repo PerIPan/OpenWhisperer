@@ -173,6 +173,14 @@ func pictureModeFailures() -> [String] {
         failures.append("SnapshotDrawing.actAsOnADisplay must answer every window's backingScaleFactor with the pictures' own scale")
     }
 
+    // A message in the overlay's pictures is one the app shows: a refusal of the Kit, or the overlay's own words.
+    let overlayWords = code["TranscriptionOverlay.swift"] ?? ""
+    let messages = captures(#"\bmessage: (.+?)(?:, messageIsError: true)?\)?,?\n"#, in: code["OverlaySnapshotMode.swift"] ?? "").map { $0[0] }
+    if messages.isEmpty { failures.append("OverlaySnapshotMode.swift stages no message") }
+    for message in messages where !message.hasPrefix("DeliveryRefusal.") && !overlayWords.contains("?? " + message) {
+        failures.append("OverlaySnapshotMode.swift stages a message the overlay never shows: \(message)")
+    }
+
     // The number of overlay pictures, where it is written.
     let scenes = (code["OverlaySnapshotMode.swift"] ?? "").components(separatedBy: "Scene(name: \"").count - 1
     for (file, words) in ["README.md": "draws the overlay in \(scenes) states", "AGENTS.md": "builds the real window for \(scenes) scenes"]

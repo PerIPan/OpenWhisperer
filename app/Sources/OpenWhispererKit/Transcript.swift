@@ -1,5 +1,24 @@
 import Foundation
 
+/// One part of a dictation, as the speech model decoded it.
+public struct DecodedPart: Sendable, PrintsNoText {
+    /// Nil when the part failed.
+    public let text: String?
+    public let error: Error?
+    /// The model stopped for want of room, not at the end of the speech.
+    public let reachedLimit: Bool
+
+    public var description: String {
+        "part of a dictation: " + (text.map { "\($0.count) characters" } ?? "failed") + (reachedLimit ? ", at the model's limit" : "")
+    }
+
+    public init(text: String? = nil, error: Error? = nil, reachedLimit: Bool = false) {
+        self.text = text
+        self.error = error
+        self.reachedLimit = reachedLimit
+    }
+}
+
 /// What the pieces of one dictation add up to.
 ///
 /// A piece the speech model failed on used to vanish without a word. A text with a hole in it

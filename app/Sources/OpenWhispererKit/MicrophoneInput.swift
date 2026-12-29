@@ -4,7 +4,7 @@ import Foundation
 public enum MicrophoneInput {
     public static let notConnected = "No microphone is connected."
     /// macOS does not let the app use it: never asked, refused, or taken back with an update.
-    public static let notAllowed = "Not recording: Open Whisperer is not allowed under Microphone in System Settings."
+    public static let notAllowed = "Not recording: Open Whisperer is not allowed in System Settings, Privacy & Security, Microphone."
     /// Settings → Dictation, under the way out of `AttentionItem.handsFreeMicrophone`.
     public static let handsFreeWaits = "Hands-Free has no working microphone. It listens again by itself when one is connected, or chosen as the input under Sound in System Settings."
 

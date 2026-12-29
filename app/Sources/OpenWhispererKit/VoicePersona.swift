@@ -174,7 +174,7 @@ public enum VoicePersona {
     }
 
     public static func summary(of persona: Persona) -> String {
-        "\(persona.article.capitalized) \(persona.name) persona — \(persona.descriptor)."
+        "\(persona.article.capitalized) \(persona.name) persona: \(persona.descriptor)."
     }
 
     /// One sentence for Settings, phrased so the trade is legible at a glance: what changes
@@ -193,7 +193,7 @@ public enum VoicePersona {
         let lead = overridden
             ? "Spoken replies take on \(persona.article) \(persona.name) persona, chosen over the voice's own"
             : "Spoken replies take on \(persona.article) \(persona.name) persona"
-        return "\(lead) — \(persona.descriptor). "
+        return "\(lead): \(persona.descriptor). "
             + "Tone only: it never changes what gets done, or your on-screen reply."
     }
 }

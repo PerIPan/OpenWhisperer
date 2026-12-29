@@ -20,6 +20,7 @@ func callerNameFailures() -> [String] {
     let handOver = "TTSPlaybackState.shared.setCallerName(now.current?.callerName)"
     let toPlayer = "playback.play(text: input, voice: voice, callerName: request.callerName)"
     let overlay = "TranscriptionOverlay.swift"
+    let keeps = "DispatchQueue.main.async { if self.callerName != name { self.callerName = name } }"
     let way: [String: [String]] = [
         "TTSHTTPServer.swift": [toPlayer],
         "TTSPlaybackController.swift": [
@@ -29,8 +30,8 @@ func callerNameFailures() -> [String] {
         ],
         "TTSPlaybackState.swift": [
             "@Published private(set) var callerName: String?",
-            "func setCallerName(_ name: String?)",
-            "if self.callerName != name { self.callerName = name }",
+            "func setCallerName(_ name: String?) {",
+            keeps,
         ],
         // It keeps the name for as long as the text is read, and writes other things to files.
         overlay: [
@@ -47,7 +48,7 @@ func callerNameFailures() -> [String] {
             "OverlaySpeaker.shown(callerName: callerName, style: analyzerStyle, reading: isTTSPlaying,",
             "return OverlaySpeaker.state(badge, callerName: shownCallerName)",
             // The line itself.
-            "let callerName: String\n",
+            "let callerName: String ",
             "Text(verbatim: callerName)",
             // LED Bars: the line, and the pause bar that makes way for it.
             "if overlay.interactionMode == .handsFree, overlay.shownCallerName == nil {",
@@ -68,21 +69,26 @@ func callerNameFailures() -> [String] {
         return found
     }
 
-    // Each of these once, and nothing else.
+    // Each of these once, and nothing else. Where a line ends does not matter.
     for file in way.keys where !sources.contains(where: { $0.name == file }) { failures.append("\(file) not found") }
     for source in sources {
-        var rest = source.code
+        var rest = oneSpaced(source.code)
         for use in way[source.name] ?? [] {
             guard let found = rest.range(of: use) else {
                 failures.append("\(source.name) must \(source.name == overlay ? "take and show" : "hand on") who speaks with: \(use)")
                 continue
             }
-            rest.removeSubrange(found)
+            rest.replaceSubrange(found, with: "…")
         }
-        for line in rest.components(separatedBy: "\n") where line.range(of: "callerName", options: .caseInsensitive) != nil {
+        for use in captures(#"((?i:.{0,60}callerName.{0,60}))"#, in: rest) {
             failures.append("\(source.name) uses the name of who speaks in a place of its own; it goes from /v1/audio/play to the overlay and is "
-                + "never stored, answered or read aloud: \(line.trimmingCharacters(in: .whitespaces))")
+                + "never stored, answered or read aloud: … \(use[0]) …")
         }
+    }
+    // Where it is kept it is called `name`, which the lines above do not look for.
+    let body = functionBody(named: "setCallerName", in: code("TTSPlaybackState.swift")).map(oneSpaced)?.trimmingCharacters(in: .whitespaces)
+    if body != keeps {
+        failures.append("TTSPlaybackState.setCallerName() must keep the name and do nothing else with it, not even in a log line or a file: \(keeps)")
     }
 
     // From `/v1/audio/play` alone.

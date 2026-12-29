@@ -100,7 +100,7 @@ class AudioRecorder: ObservableObject {
                                        sampleRate: 16000,
                                        channels: 1,
                                        interleaved: true) else {
-            fatalError("AVAudioFormat failed for PCM Int16 16kHz mono — unsupported platform")
+            fatalError("AVAudioFormat failed for PCM Int16 16kHz mono: unsupported platform")
         }
         return fmt
     }()
@@ -285,7 +285,7 @@ class AudioRecorder: ObservableObject {
 
         guard let conv = AVAudioConverter(from: hwFormat, to: targetFormat) else {
             os_log(.error, log: audioLog, "AVAudioConverter init failed (hwFormat=%{public}@)", "\(hwFormat)")
-            return "Could not configure microphone input — unsupported audio format"
+            return "Could not configure microphone input: unsupported audio format"
         }
         self.engine = engine
         openInput = (Self.defaultInputDevice(), input)
@@ -353,7 +353,7 @@ class AudioRecorder: ObservableObject {
         } catch {
             os_log(.error, log: audioLog, "AVAudioEngine start failed: %{public}@", error.localizedDescription)
             closeEngine()
-            return "Microphone failed to start — check input device and Microphone permission"
+            return "Microphone failed to start. Check the input device and the Microphone permission."
         }
     }
 

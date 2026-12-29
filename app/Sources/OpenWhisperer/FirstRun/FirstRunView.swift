@@ -104,7 +104,7 @@ struct FirstRunView: View {
                 .buttonStyle(.plain)
                 .font(OWFont.caption(11))
                 .foregroundColor(OWColor.inkSoft)
-                .help("Close setup. Everything here is also in Settings, and you can reopen this from the menubar.")
+                .help("Close setup. Everything here is also in Settings, and you can reopen this from the menu bar.")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
