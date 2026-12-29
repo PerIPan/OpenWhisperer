@@ -28,6 +28,8 @@ func printsNoTextFailures() -> [String] {
         ("MCPOutcome.speak", MCPServer().handle(call), ["9 characters"]),
         ("MCPOutcome.notSpoken", MCPServer().handle(call, notSpoken: { _, _ in "no" }), ["9 characters"]),
         ("Transcript", Transcript(text: text, missing: .end), ["9 characters", "end"]),
+        ("DecodedPart", DecodedPart(text: text, reachedLimit: true), ["9 characters", "at the model's limit"]),
+        ("DecodedPart, failed", DecodedPart(error: CancellationError()), ["failed"]),
         ("TranscriptHistoryBuffer", history, ["dictations: 1"]),
     ]
     struct Holder { let value: Any }
