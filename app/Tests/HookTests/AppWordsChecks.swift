@@ -20,7 +20,7 @@ func appWordsFailures() -> [String] {
             if words.range(of: "[—–]", options: .regularExpression) != nil {
                 failures.append("\(name) shows a dash: write a colon, a full stop or \"and\": \(words)")
             }
-            if name != "OverlaySnapshotMode.swift", words.range(of: #"\b[Mm]enubar\b"#, options: .regularExpression) != nil {
+            if words.range(of: #"\b[Mm]enubar\b"#, options: .regularExpression) != nil {
                 failures.append("\(name) says \"menubar\", which macOS writes \"menu bar\": \(words)")
             }
         }
