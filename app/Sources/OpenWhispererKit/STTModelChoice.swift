@@ -80,7 +80,7 @@ public enum STTModelChoice: String, Sendable, Equatable, CaseIterable {
 
     /// How far the download is, from 0 to 1: the bytes that are here against all of them. WhisperKit
     /// counts files instead, each alike. Two large files hold more than 98% of the bytes, so its
-    /// figure ran up over the small ones and then stood still for minutes.
+    /// figure ran up over the small ones and then almost stood still for minutes.
     ///
     /// At most 0.99 until the downloader says that it is over: should the published files change
     /// their size, the figure is a little off, and still never says "done" too early.
