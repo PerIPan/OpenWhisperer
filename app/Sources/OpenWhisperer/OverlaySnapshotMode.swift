@@ -40,10 +40,13 @@ enum OverlaySnapshotMode {
                 // Each scene's window and views are freed before the next is made.
                 autoreleasepool {
                     let name = "\(form.name)-\(scene.name)"
-                    var bare = scene
-                    bare.from = nil
-                    let without = scene.from == nil ? nil : overlay.stage(bare, screen: screen)
-                        .map { (size: $0.size, drawing: SnapshotDrawing.bitmap(of: $0.content)) }
+                    @MainActor func drawn(from name: String?) -> (size: NSSize, drawing: NSBitmapImageRep?)? {
+                        var other = scene
+                        other.from = name
+                        return overlay.stage(other, screen: screen).map { ($0.size, SnapshotDrawing.bitmap(of: $0.content)) }
+                    }
+                    let without = scene.from == nil ? nil : drawn(from: nil)
+                    let renamed = scene.from == nil || scene.hidesName ? nil : drawn(from: "someone else")
                     guard let staged = overlay.stage(scene, screen: screen) else {
                         report.append("\(name): no window")
                         failed = true
@@ -81,6 +84,12 @@ enum OverlaySnapshotMode {
                             line += scene.hidesName ? " A NAME CHANGES THE PICTURE" : " THE NAME CHANGES WHAT STANDS ABOVE IT"
                             failed = true
                         }
+                    }
+                    // The line can take its place and show nothing: another name gives another picture.
+                    if let renamed, SnapshotDrawing.isSame(renamed.drawing, SnapshotDrawing.bitmap(of: staged.content),
+                                                           fromTheTop: size.height) {
+                        line += " THE NAME IS NOT DRAWN"
+                        failed = true
                     }
                     let file = out.appendingPathComponent("\(name).png")
                     if let png = picture(of: staged), (try? png.write(to: file)) != nil {

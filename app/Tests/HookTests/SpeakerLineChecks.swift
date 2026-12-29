@@ -17,7 +17,9 @@ import Foundation
 ///   lasted, and that a reply which a recording has only paused still counts as read.
 /// - **It is drawn whenever there is one,** under no other condition: once under the wave, once under the
 ///   bars, and there outside of what is drawn again for the sound. `--render-overlay` compares each
-///   scene that has a name with the same one without, and only in the states it draws.
+///   scene that has a name with the same one without and with another name, and only in the states it
+///   draws. So the statement is held here with what stands before it: a condition around it, or a
+///   modifier on the line that hides it in some state, fails.
 /// - **A recording hides it with the overlay's own patience** (`appearDelayForRecording`): with Ctrl as
 ///   the key, every Ctrl+C is a recording for a moment.
 /// - **What only a picture may have stays out of the running app:** a wave, a sound and a pause that
@@ -49,17 +51,27 @@ func speakerLineFailures() -> [String] {
     }
     // The whole of it: the arguments are the rule, and nothing may be put around the answer. That the
     // name is read nowhere else is `callerNameFailures`' to hold: it lists every line that has it.
-    let shown = #"var shownCallerName: String\? \{\s*OverlaySpeaker\.shown\(callerName: callerName, style: analyzerStyle, reading: isTTSPlaying,"#
-        + #"\s+recordingFor: recordingFor, hasMessage: statusText != nil\)\s*\}"#
-    if matches(shown, in: overlay) != 1 {
+    let shown = "var shownCallerName: String? { OverlaySpeaker.shown(callerName: callerName, style: analyzerStyle, reading: isTTSPlaying, "
+        + "recordingFor: recordingFor, hasMessage: statusText != nil) }"
+    if !oneSpaced(overlay).contains(shown) {
         failures.append("the overlay's callerName may be read by OverlaySpeaker.shown alone, which is told of the style, of a recording and of a message: it says when a name shows")
     }
-    // Defined once, and drawn once under the wave and once under the bars, for every name that shows.
-    let drawn = #"if let callerName = overlay\.shownCallerName \{\s*OverlaySpeakerLine\(callerName: callerName, "#
-    let places = ["under the wave (OverlayTopRow)": block(after: "struct OverlayTopRow: View", in: overlay) ?? "",
-                  "under the bars (analyzerLayout)": functionBody(named: "analyzerLayout", in: overlay) ?? ""]
-    for (place, code) in places.sorted(by: { $0.key < $1.key }) where matches(drawn, in: code) != 1 {
-        failures.append("the overlay must draw the name whenever there is one to show, in one place \(place): if let callerName = overlay.shownCallerName { OverlaySpeakerLine(…) }")
+    // Defined once, and drawn once under the wave and once under the bars, for every name that shows: from
+    // the last modifier of what stands above it to the end of the stack both are in.
+    let underWave = #".frame(height: OverlayMetrics.waveHeight) .frame(maxWidth: .infinity) "#
+        + #"if let callerName = overlay.shownCallerName { "#
+        + #"OverlaySpeakerLine(callerName: callerName, ink: OWColor.ink, plate: textPlateColor) } }"#
+    let underBars = #"} .frame(height: overlay.barsHeight.map { max($0 - edge * 2, 0) }) "#
+        + #"if let callerName = overlay.shownCallerName { "#
+        + #"OverlaySpeakerLine(callerName: callerName, ink: colour(\.ink), "#
+        + #"plate: plated ? .clear : colour(\.page).opacity(overlay.plate(OverlayMetrics.textPlate))) "#
+        + #".padding(.horizontal, OverlayMetrics.edge - edge) .padding(.top, OverlayMetrics.nameGap) "#
+        + #".frame(maxWidth: .infinity, alignment: .leading) .reportsHeight(NameHeightKey.self) } }"#
+    let places = [("under the wave (OverlayTopRow)", block(after: "struct OverlayTopRow: View", in: overlay), underWave),
+                  ("under the bars (analyzerLayout)", functionBody(named: "analyzerLayout", in: overlay), underBars)]
+    for (place, code, drawn) in places where oneSpaced(code ?? "").components(separatedBy: drawn).count != 2 {
+        failures.append("the overlay must draw the name whenever there is one to show, in one place \(place), under no other condition and with nothing on the line "
+            + "that could hide it. If you changed its look, write the new code into this check: \(drawn)")
     }
     if count("OverlaySpeakerLine(") != 2 {
         failures.append("the name is drawn in two places, under the wave and under the bars, never in both at once: \(count("OverlaySpeakerLine(")) found")
