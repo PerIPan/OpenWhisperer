@@ -68,14 +68,12 @@ Then:
 - [x] the owner looks at the two layouts and at the glass; his word on the version
       (page for his laptop: `http://mmini:8200/`, folder `docs/previews/2026-12-28-name-and-glass`,
       local only; its row is in the laptop ports table)
-- [ ] website: the demo's recording wave no longer narrows at its new end (as the app since 2.2.1).
-      Made and checked, on the local branch `demo-wave-taper` of the website (074b29d). Auto mode
-      blocked its push to the live site's `main`: waits for the owner's yes
-- [ ] hcGUI's session is told what it can use (design step 8)
-- [ ] before the release, after the owner's word on glass and layout: draw `docs/screenshots` again
-      with `scripts/screenshots.sh` (they show 2.2.1's wash and Integrations text), copy them to
-      the website (eight copies and the webp), tell the SEO session
-- [ ] PR, CI, and at the owner's word: version, tag, DMG, release page, website
+- [x] website: the demo's recording wave no longer narrows at its new end (as the app since 2.2.1).
+      Live since 29 Dec with the site's 2.3.0 update (074b29d)
+- [x] hcGUI's session is told what it can use (design step 8), 29 Dec
+- [x] `docs/screenshots` drawn again with `scripts/screenshots.sh` from the 2.3.0 build, copied to
+      the website (eight copies and the webp), the SEO session told
+- [x] PR #67, CI, version, tag, DMG, release page, website: see "2.3.0 is out" at the end
 
 ## The owner's answers and new points (28 Dec 2026, evening): this is release 2.3.0
 His words, after the page with the pictures: "really nice"; "under the wave, atlas speaks, version
@@ -137,14 +135,20 @@ Beside it:
       a second reader per area who tried to refute. 21 findings, none critical, none refuted;
       nothing new in 2.3.0 loses or misplaces text. Every finding with both readers' reasons:
       `docs/previews/2026-12-28-name-and-glass/swift-review/findings.md` (local only)
-- [ ] its fixes, in the worktrees `review-model` and `review-typing`, each with an independent
-      check: the translation model's download (an untick could end the app or leave a file that
+- [x] its fixes, each with an independent check: the translation model's download (an untick could end the app or leave a file that
       no later download could finish; the percent counted files; a model with small files missing
       counted as downloaded); typed keys carried a held modifier; the app's own keys counted as
       "another key"; text and Return could go into the app's own open menu; a microphone with
-      three or more channels recorded silence; Hands-Free switched on during a reply measured the
-      reply as the room; one `POST /mcp` with an id too large ended the app; two lines of
-      AGENTS.md's contract for other programs
+      three or more channels recorded silence; one `POST /mcp` with the id `-1e309` ended the app;
+      two lines of AGENTS.md's contract for other programs.
+      Not built: Hands-Free switched on during a reply measures the reply as the room. The narrow
+      fix the review proposed was run against the real functions with stand-ins and is worse than
+      today in three cases; a better form is written into AGENTS.md as a known gap, to try with a
+      microphone first.
+      Found by the check of the typing fixes and repaired before the merge (21fa74f): with typed
+      keys carrying no modifier, the release poll read "released" for a held trigger; it now asks
+      the hardware's state too. That call never returns without a graphical login (measured on
+      the build Mac), and had not run on a real Mac when 2.3.0 went out
 - not changed in 2.3.0, written into AGENTS.md as known gaps (the second reader: these fixes
   change how the target is judged and need a real Mac first; both are older than 2.2.1, found
   by reading, not reproduced): text and Return can go to Spotlight or another app's open menu
@@ -153,11 +157,10 @@ Beside it:
 - later: the last 100 ms before the key's release (measure first), a race on the player's
   output-change closure, "Delete downloaded models" during the download, the flags after
   untick, dictate and tick within one preparation
-- [ ] 2.3.0 in both keys of Info.plist, README "What's New", the pictures drawn again
-- [ ] hcGUI's session told: `from` shows as "atlas speaks" from 2.3.0, the stream, `dictation`
-- [ ] at his go (given, see below): tag, DMG, release page, website (changelog, links, pictures).
-      The demo's wave by state is made and checked on the website's local branch
-      `demo-wave-taper` (11bcf60); it goes live with the 2.3.0 download, not before
+- [x] 2.3.0 in both keys of Info.plist, README "What's New", the pictures drawn again
+- [x] hcGUI's session told: `from` shows as "atlas speaks" from 2.3.0, the stream, `dictation`
+- [x] at his go: tag, DMG, release page, website (changelog, links, pictures, the demo's wave by
+      state)
 
 ## Seen by hcGUI's session in 2.2.1, judged here
 - `recording` turns true only once the microphone is open: stays (AGENTS.md's rule for the one
@@ -179,13 +182,45 @@ two readers and a third who tried to refute them; nothing tried with a live Pi.
   does not fire for a steered message; Pi's `input` event does). The reports are in
   `docs/previews/2026-12-28-name-and-glass/pi-in-hcgui/` (local only).
 
+## 2.3.0 is out (29 Dec 2026)
+- The owner's go: "you can release when you are done..." (night of 28 to 29 Dec), and on the
+  morning of the 29th "release... design looks good".
+- PR #67, squashed into main as f66eac1; tag v2.3.0; published as Latest at 07:57 UTC.
+- The notes were fact-checked twice against the code (10 of 22 bullets corrected the first time,
+  8 sentences the second), and the last commits were read by an independent reviewer.
+- The DMG is GitHub's build (`release.yml`, third attempt: the first two were cancelled after
+  15 minutes each, "The job was not acquired by Runner of type hosted"). Checked: its sha256
+  equals the workflow's, version 2.3.0 in both keys, linked against the macOS 26.2 SDK as 2.2.1
+  was, seal valid, hooks and Pi's extension equal to the repository's and unchanged since
+  v2.2.1; the released binary drew 158 pictures of its windows and overlay with no fault.
+- **A DMG built on the build Mac is not a release build:** it records `sdk 14.0` (the Command
+  Line Tools' linker with the swapped SDK), and macOS 26 and later judge an app's look by that
+  value. Never upload one to a release.
+- Website: live from 70a1a22 (changelog entry word for word as the README, links, pictures, the
+  demo's wave by state).
+- Not tried anywhere before the release: a real dictation, key, microphone or permission, the
+  menu bar app and its menu, the system's glass on a display, motion, VoiceOver, hcGUI, Pi.
+
+## For the owner's laptop, and a 2.3.1 after it
+Known gaps left as they are, each written into AGENTS.md with its steps:
+- text and Return can go to Spotlight, a launcher or another app's open menu while the target
+  still counts as the app in front;
+- without App Focus, a dictation into an app without a Dock icon goes to the last app that has
+  one;
+- up to 0.1 s of sound before the key's release can be missing;
+- Hands-Free switched on while a reply plays over the speakers can take the reply for the room.
+First things to try: Hold-to-Talk, a long text into a terminal, the trigger pressed again while
+it is typed and held for 2 s (the new release poll); Translate to English ticked and unticked
+ten times during its download; the menu's 14 clicks.
+Small points left by the checks: the App Focus list offers Open Whisperer itself; "It is in
+Recent Dictations" reads as the app; `pi/openwhisperer.ts` still says in a comment that Pi has
+no MCP; the same infinite-number pattern as the MCP id in `HooksJSON`.
+
 ## Unresolved questions
 - "Record Voice & Text" in the menu opens a window that says "In development": leave, hide,
   reword? Left as it is for 2.3.0.
 - A "Stop Speaking" item in the menu? Not added.
 - Dark Glass's red (FF8B80) reads as salmon: stronger? Left.
-- The website's `demo-wave-taper`: told him it goes out with the site's 2.3.0 update unless he
-  says no.
 - Is "slightly more see-through" met, seen on the laptop? (No word against it so far.)
 - On the laptop after the release: the glass under Auto Glass over a dark window, the lines'
   fall, the menu's 14 clicks, the log line "Microphone: … frames per buffer".
