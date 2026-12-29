@@ -1056,9 +1056,9 @@ class DictationManager: ObservableObject {
         dispatchPrecondition(condition: .onQueue(.main))
         uploadWatchdog?.cancel()
         uploadWatchdog = nil
-        // Drop any in-flight transcription so its result can't type into the wrong app (T1.2),
-        // and say so: its words are gone.
-        if activeTranscribeTask != nil { refuse(.handsFreeLeft) }
+        // Drop a recording or an in-flight transcription so its result can't type into the wrong app
+        // (T1.2), and say so: its words are gone.
+        if activeTranscribeTask != nil || recorder.state == .recording { refuse(.handsFreeLeft) }
         activeTranscribeTask?.cancel()
         activeTranscribeTask = nil
         recorder.silenceDetectionEnabled = false

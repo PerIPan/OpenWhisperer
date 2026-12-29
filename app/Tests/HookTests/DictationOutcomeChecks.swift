@@ -31,6 +31,17 @@ func dictationOutcomeFailures() -> [String] {
         failures.append("deactivateHandsFree() must call \(step): what Hands-Free heard is never typed in another mode")
     }
 
+    // Said also while it still records: through 2.2.1 those words were dropped without a line. Before the
+    // engine is stopped, which makes the recorder idle.
+    if let told = leaving.range(of: "if activeTranscribeTask != nil || recorder.state == .recording { refuse(.handsFreeLeft) }"),
+       let cancelled = leaving.range(of: "activeTranscribeTask?.cancel()"), let stopped = leaving.range(of: "recorder.stopEngine()") {
+        if told.lowerBound > cancelled.lowerBound || told.lowerBound > stopped.lowerBound {
+            failures.append("deactivateHandsFree() must say .handsFreeLeft before it cancels the transcription and stops the engine")
+        }
+    } else {
+        failures.append("deactivateHandsFree() must refuse(.handsFreeLeft) for a dictation that is recorded or transcribed: its words are gone")
+    }
+
     // MARK: Another key goes down during a hold
 
     // Early it was a shortcut and the recording is discarded, as #26 needs. Later the words are

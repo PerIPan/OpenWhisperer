@@ -120,8 +120,8 @@ public enum DeliveryRefusal: Equatable {
     case notTranscribed
     /// The transcription ran past its `TranscriptionBudget`.
     case transcriptionTimedOut
-    /// Hands-Free was left, or blocked, while a dictation was transcribed: its text is dropped,
-    /// so that it can't be typed into another app.
+    /// Hands-Free was left, or blocked, while a dictation was recorded or transcribed: its text is
+    /// dropped, so that it can't be typed into another app.
     case handsFreeLeft
 
     public var message: String {
