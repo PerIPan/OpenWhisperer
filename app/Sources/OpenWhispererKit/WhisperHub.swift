@@ -8,6 +8,8 @@ public enum WhisperHub {
     static let checkpoints = STTModelChoice.allCases.map(\.modelName)
     static let modelsPath = "models/argmaxinc/whisperkit-coreml"
     static let tokenizerPath = "models/openai/whisper-large-v3"
+    /// Where the download keeps its unfinished files.
+    static func unfinishedPath(_ checkpoint: String) -> String { "\(modelsPath)/.cache/huggingface/download/\(checkpoint)" }
 
     /// What is ours in `hub`, as paths under it; only what exists. Without one of our checkpoints
     /// nothing is: the tokenizer may be another app's. With another app's checkpoint beside ours
@@ -15,18 +17,16 @@ public enum WhisperHub {
     static func ownPaths(in hub: URL) -> [String] {
         let fm = FileManager.default
         func exists(_ path: String) -> Bool { fm.fileExists(atPath: hub.appendingPathComponent(path).path) }
-        // Where the download keeps its unfinished files.
-        func unfinished(_ checkpoint: String) -> String { "\(modelsPath)/.cache/huggingface/download/\(checkpoint)" }
         let models = hub.appendingPathComponent(modelsPath)
         let present = ((try? fm.contentsOfDirectory(atPath: models.path)) ?? []).filter { name in
             var isFolder: ObjCBool = false
             return !name.hasPrefix(".")
                 && fm.fileExists(atPath: models.appendingPathComponent(name).path, isDirectory: &isFolder) && isFolder.boolValue
         }
-        let ours = checkpoints.filter { present.contains($0) || exists(unfinished($0)) }
+        let ours = checkpoints.filter { present.contains($0) || exists(unfinishedPath($0)) }
         if ours.isEmpty { return [] }
         if present.contains(where: { !checkpoints.contains($0) }) {
-            return ours.flatMap { ["\(modelsPath)/\($0)", unfinished($0)] }.filter(exists)
+            return ours.flatMap { ["\(modelsPath)/\($0)", unfinishedPath($0)] }.filter(exists)
         }
         return [modelsPath, tokenizerPath].filter(exists)
     }

@@ -1,5 +1,6 @@
 import Foundation
 import OpenWhispererKit
+import os
 import WhisperKit
 
 /// In-process Whisper speech-to-text via WhisperKit (CoreML / ANE).
@@ -195,16 +196,38 @@ actor SpeechTranscriber {
     }
 
     /// Fetch a checkpoint's files and nothing more: the resident model stays and goes on working.
-    /// Cancelled, it stops within a moment. What has arrived stays on disk, and the next fetch goes
-    /// on from there. One at a time: two would write into the same unfinished file. It returns only
-    /// with the model on disk: offline, the downloader is content with a part of it.
+    /// What has arrived stays on disk, and the next fetch goes on from there. One at a time: two
+    /// would write into the same unfinished file, so this returns only when nothing writes any more.
+    /// It succeeds only with the model on disk: offline, the downloader is content with a part of it.
+    ///
+    /// Cancelled, it stops at the next piece of a large file (10 MB), not at once. Small files still
+    /// come, and on a dead line it ends when WhisperKit gives up, after about a minute. The cancel
+    /// only raises a flag, because WhisperKit (1.2.0) can't be cancelled between two files: the app
+    /// can crash, or the next file goes on coming by itself (`DownloadStop`). The download cancels
+    /// itself, from its own report. Should a later WhisperKit report from another task, the download
+    /// is not cancelled, and simply finishes.
     static func download(_ choice: STTModelChoice,
                          progress: @escaping @Sendable (Double) -> Void) async throws {
-        _ = try await WhisperKit.download(
-            variant: choice.modelName,
-            downloadBase: hubBase,
-            progressCallback: { progress($0.fractionCompleted) }
-        )
+        let base = hubBase
+        let files = ModelDownloadFiles(of: choice, in: base)
+        let stop = OSAllocatedUnfairLock(initialState: DownloadStop())
+        let fetch = Task {
+            _ = try await WhisperKit.download(
+                variant: choice.modelName,
+                downloadBase: base,
+                progressCallback: { report in
+                    progress(report.fractionCompleted)
+                    if stop.withLock({ $0.isDue(finishedFiles: report.completedUnitCount, fraction: report.fractionCompleted) }) {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
+                }
+            )
+        }
+        let result = await withTaskCancellationHandler { await fetch.result } onCancel: { stop.withLock { $0.ask() } }
+        // Cancelled, WhisperKit returns before its own writer has ended. In a task of its own, because
+        // in this one, which may be cancelled, no sleep would wait.
+        await Task { while files.areBeingWritten { try? await Task.sleep(nanoseconds: 10_000_000) } }.value
+        try result.get()
         guard isModelCached(choice) else { throw TranscriberError.filesMissing }
     }
 
