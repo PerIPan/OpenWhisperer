@@ -1844,6 +1844,10 @@ class DictationManager: ObservableObject {
             down.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
             up.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
         }
+        // A new event carries the modifiers held at that moment. With Ctrl as the trigger key, pressed again
+        // for the next sentence, each piece would arrive as Ctrl with a key, and Return as Ctrl with Return.
+        down.flags = []
+        up.flags = []
         down.post(tap: .cgSessionEventTap)
         up.post(tap: .cgSessionEventTap)
         return .posted

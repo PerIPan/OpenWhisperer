@@ -16,7 +16,8 @@ import Foundation
 /// 3. **Only to its target, or nowhere** (Hakan's rule, 8 Dec 2026). A refusal ends
 ///    `insertText`, and `postKey` is the only place that posts a key event, each one only
 ///    while the target is in front, and only with the Accessibility permission: `post` returns
-///    nothing, so without it a text that went nowhere would count as typed.
+///    nothing, so without it a text that went nowhere would count as typed. No event carries a
+///    modifier the user holds.
 ///    When the typing goes on, where it stops, what the user is told and whether Enter follows is
 ///    decided in the Kit (`DeliveryRoute.type`, `.refusal(after:)`, `DictationDelivery.Plan.next`)
 ///    and tested there; here, that the app asks and hands the answers on as they are
@@ -144,6 +145,15 @@ func dictationInsertFailures() -> [String] {
         if body.components(separatedBy: "\n").map({ $0.trimmingCharacters(in: .whitespaces) }).filter({ !$0.isEmpty }).prefix(2)
             != [guardLine, trusted] {
             failures.append("postKey() must go on with `\(trusted)`, before anything else: `post` returns nothing, so without the permission a text that went nowhere would count as typed")
+        }
+        // macOS gives a new key event the modifiers held at that moment: with Ctrl down for the next
+        // sentence, every piece would arrive as Ctrl with a key, and Return as Ctrl with Return.
+        for event in ["down", "up"] {
+            guard let clear = body.range(of: "\(event).flags = []"), let posted = body.range(of: "\(event)" + post),
+                  clear.lowerBound < posted.lowerBound, body.components(separatedBy: "\(event).flags").count == 2 else {
+                failures.append("postKey() must clear the modifiers (`\(event).flags = []`) before it posts `\(event)`: a key the user holds must not turn typed text or Return into a shortcut")
+                continue
+            }
         }
         let all = swiftFiles(in: sources).reduce(0) { $0 + $1.code.components(separatedBy: post).count - 1 }
         if all != body.components(separatedBy: post).count - 1 {
