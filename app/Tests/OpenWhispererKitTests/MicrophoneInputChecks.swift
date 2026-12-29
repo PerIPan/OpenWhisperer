@@ -11,8 +11,8 @@ func microphoneInputFailures() -> [String] {
     }
 
     // The overlay shows it in place of a recording, so it says that nothing is recorded, and where
-    // to allow it, by the name macOS gives the list.
-    for word in ["Not recording", "Microphone", "System Settings"] where !MicrophoneInput.notAllowed.contains(word) {
+    // to allow it, by the whole path to the list: the pane is under Privacy & Security.
+    for word in ["Not recording", "System Settings, Privacy & Security, Microphone"] where !MicrophoneInput.notAllowed.contains(word) {
         failures.append("MicrophoneInput.notAllowed must say \"\(word)\"")
     }
 

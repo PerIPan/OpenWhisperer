@@ -152,7 +152,8 @@ struct DictationTab: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "speaker.wave.2.fill")
                                     .font(.system(size: 9))
-                                    .foregroundColor(OWColor.accentDeep)
+                                    // The colour of a reply read aloud, as the overlay's wave has it.
+                                    .foregroundColor(OWColor.token(OverlayWaveState.speaking.colour))
                                 Text("Say \"hold on\" to interrupt the reply")
                                     .font(OWFont.caption())
                                     .foregroundColor(OWColor.inkSoft)
