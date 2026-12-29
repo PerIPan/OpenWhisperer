@@ -97,12 +97,28 @@ public enum STTModelChoice: String, Sendable, Equatable, CaseIterable {
         }
     }
 
-    /// Whether `folder` holds the whole model. The downloader moves files in one at a time, so
-    /// the folder itself is there after the first small one; the two large files say more.
-    public static func isDownloaded(in folder: URL) -> Bool {
-        ["AudioEncoder", "TextDecoder"].allSatisfy {
-            FileManager.default.fileExists(
-                atPath: folder.appendingPathComponent("\($0).mlmodelc/weights/weight.bin").path)
+    /// Whether `folder` holds the whole model. The downloader moves files in one at a time, so the
+    /// folder itself is there after the first small one.
+    public func isDownloaded(in folder: URL) -> Bool {
+        neededFiles.allSatisfy { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
+    }
+
+    /// The two rules differ on purpose.
+    /// - **The translating model:** every file its load opens. The normal model works until this one
+    ///   takes its place, and a part of it can't be loaded: without network, dictation would be gone.
+    ///   WhisperKit 1.2.0 loads these three parts (`loadModelComponents`), and all nine files are in
+    ///   the published folder (read on 29 Dec 2026). `config.json` and the others are left out: the
+    ///   load does not read them.
+    /// - **The normal model:** the two large files, as always. More would gain nothing, as no other
+    ///   model works in its place, and an installed copy must never read as not downloaded.
+    private var neededFiles: [String] {
+        switch self {
+        case .fast:
+            return ["AudioEncoder", "TextDecoder"].map { "\($0).mlmodelc/weights/weight.bin" }
+        case .translating:
+            return ["MelSpectrogram", "AudioEncoder", "TextDecoder"].flatMap { part in
+                ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(part).mlmodelc/\($0)" }
+            }
         }
     }
 

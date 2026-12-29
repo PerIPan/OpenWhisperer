@@ -122,24 +122,38 @@ func sttModelChoiceFailures() -> [String] {
         }
     }
 
-    // A half-finished download is not a download.
-    let folder = FileManager.default.temporaryDirectory
-        .appendingPathComponent("ow-model-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: folder) }
-    func add(_ file: String) {
-        let url = folder.appendingPathComponent(file)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: url.path, contents: Data([1]))
+    // A half-finished download is not a download. The files come in any order, so each one that the
+    // translating model's load opens is taken away once: without it, a Retry with no network would
+    // give up the working model for one that can't load.
+    let weights = ["AudioEncoder.mlmodelc/weights/weight.bin", "TextDecoder.mlmodelc/weights/weight.bin"]
+    let opened = ["MelSpectrogram", "AudioEncoder", "TextDecoder"].flatMap { part in
+        ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(part).mlmodelc/\($0)" }
     }
-    for file in ["config.json", "AudioEncoder.mlmodelc/coremldata.bin", "AudioEncoder.mlmodelc/weights/weight.bin"] {
-        add(file)
-        if STTModelChoice.isDownloaded(in: folder) {
-            failures.append("STTModelChoice.isDownloaded: true with nothing after \(file)")
+    func isDownloaded(_ choice: STTModelChoice, _ files: [String]) -> Bool {
+        var result = false
+        withTemporaryFolder { folder in
+            for file in files {
+                let url = folder.appendingPathComponent(file)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data([1]).write(to: url)
+            }
+            result = choice.isDownloaded(in: folder)
         }
+        return result
     }
-    add("TextDecoder.mlmodelc/weights/weight.bin")
-    if !STTModelChoice.isDownloaded(in: folder) {
-        failures.append("STTModelChoice.isDownloaded: false with both weight files there")
+    for missing in opened where isDownloaded(.translating, opened.filter { $0 != missing } + ["config.json"]) {
+        failures.append("STTModelChoice.translating.isDownloaded: true without \(missing)")
+    }
+    // Not the files the load does not open: such a model works, and would be fetched again.
+    if !isDownloaded(.translating, opened) {
+        failures.append("STTModelChoice.translating.isDownloaded: false with all nine files the load opens")
+    }
+    // The normal model's rule never becomes stricter: copies installed long ago are read by it.
+    if !isDownloaded(.fast, weights) {
+        failures.append("STTModelChoice.fast.isDownloaded: false with both weight files there")
+    }
+    for missing in weights where isDownloaded(.fast, opened.filter { $0 != missing } + ["config.json"]) {
+        failures.append("STTModelChoice.fast.isDownloaded: true without \(missing)")
     }
 
     return failures

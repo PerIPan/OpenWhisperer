@@ -110,7 +110,7 @@ actor SpeechTranscriber {
     /// needs to ask the user for a download first. Sizes differ per checkpoint — see
     /// `STTModelChoice.approximateDownloadDescription`.
     static func isModelCached(_ choice: STTModelChoice) -> Bool {
-        STTModelChoice.isDownloaded(in: cachedModelFolder(for: choice))
+        choice.isDownloaded(in: cachedModelFolder(for: choice))
     }
 
     static var isModelCached: Bool { isModelCached(activeChoice) }
