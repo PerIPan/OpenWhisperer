@@ -84,6 +84,11 @@ func dictationCaptureFailures() -> [String] {
     if !watched.contains("isMomentum: !event.momentumPhase.isEmpty") {
         failures.append("HotkeyManager must tell the state machine about momentum: a coasting trackpad must not cancel a dictation")
     }
+    // `postKey` marks what the app types itself; the state machine (Kit, tested) ignores that mark.
+    if watched.range(of: #"case \.keyDown:\s+dispatch\(machine\.otherKeyDown\(mark: event\.cgEvent\?\.getIntegerValueField\(\.eventSourceUserData\) \?\? 0\)\)\s+case "#,
+                     options: .regularExpression) == nil {
+        failures.append("HotkeyManager must hand the state machine the mark of each key: the app's own typing is no shortcut")
+    }
     if watched.range(of: #"case \.upAfterMouse:\s+stopReleasePoll\(\)\s+onKeyUp\?\(\)\s+case "#, options: .regularExpression) == nil {
         failures.append("A release after a late click or scroll must finish hold-to-talk (onKeyUp) and not toggle the other modes")
     }

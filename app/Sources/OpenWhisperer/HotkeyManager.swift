@@ -142,7 +142,7 @@ class HotkeyManager {
             dispatch(machine.keyState(held: pressed, at: time))
 
         case .keyDown:
-            dispatch(machine.otherKeyDown())
+            dispatch(machine.otherKeyDown(mark: event.cgEvent?.getIntegerValueField(.eventSourceUserData) ?? 0))
 
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
             dispatch(machine.mouseDown(at: time))

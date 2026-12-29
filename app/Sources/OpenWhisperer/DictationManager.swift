@@ -1848,6 +1848,9 @@ class DictationManager: ObservableObject {
         // for the next sentence, each piece would arrive as Ctrl with a key, and Return as Ctrl with Return.
         down.flags = []
         up.flags = []
+        // `HotkeyManager` sees them too, and must not take them for keys of the user's.
+        down.setIntegerValueField(.eventSourceUserData, value: HotkeyStateMachine.ownKeyMark)
+        up.setIntegerValueField(.eventSourceUserData, value: HotkeyStateMachine.ownKeyMark)
         down.post(tap: .cgSessionEventTap)
         up.post(tap: .cgSessionEventTap)
         return .posted

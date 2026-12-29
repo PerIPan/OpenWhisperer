@@ -155,6 +155,15 @@ func dictationInsertFailures() -> [String] {
                 continue
             }
         }
+        // The trigger key's monitor sees these events too. Unmarked, they count as the user's: with the key
+        // held they cancelled the line "Not recording" and swallowed a tap of Press-to-Talk.
+        for event in ["down", "up"] {
+            guard let mark = body.range(of: "\(event).setIntegerValueField(.eventSourceUserData, value: HotkeyStateMachine.ownKeyMark)"),
+                  let posted = body.range(of: "\(event)" + post), mark.lowerBound < posted.lowerBound else {
+                failures.append("postKey() must mark `\(event)` with HotkeyStateMachine.ownKeyMark in .eventSourceUserData before it posts it")
+                continue
+            }
+        }
         let all = swiftFiles(in: sources).reduce(0) { $0 + $1.code.components(separatedBy: post).count - 1 }
         if all != body.components(separatedBy: post).count - 1 {
             failures.append("app/Sources must post key events (\(post)) only in DictationManager.postKey(), which checks the app in front first")
