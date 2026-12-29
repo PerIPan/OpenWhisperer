@@ -57,6 +57,33 @@ func translationDownloadFailures() -> [String] {
     if !download.contains("guard isModelCached(choice) else { throw") || download.contains("prepare(") || download.contains("whisperKit") {
         failures.append("SpeechTranscriber.download() must fetch files only, and fail while the model is not whole on disk")
     }
+    // Cancelled between two files, WhisperKit can end the app, or fetch the next file with nobody to
+    // wait for it. So the cancel only raises a flag, the download stops itself from its own report
+    // (`DownloadStop`), and the call returns when nothing writes any more: the next one goes on in
+    // the same file.
+    let steps = download.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    if !inOrder(["let fetch = Task { _ = try await WhisperKit.download(", "progressCallback: { report in",
+                 "if stop.withLock({ $0.isDue(finishedFiles: report.completedUnitCount, fraction: report.fractionCompleted) }) { withUnsafeCurrentTask { $0?.cancel() } }",
+                 "await withTaskCancellationHandler { await fetch.result } onCancel: { stop.withLock { $0.ask() } }",
+                 "await Task { while files.areBeingWritten { ", "try result.get()", "guard isModelCached(choice)"], in: steps)
+        || steps.contains("fetch.cancel()") {
+        failures.append("SpeechTranscriber.download() must stop WhisperKit only from its own report, while a file's bytes arrive, and return when nothing writes into the files any more")
+    }
+    // Before the download, and nowhere else: only here is it certain that no other one writes. A file
+    // left at its full size makes every later download fail.
+    if !inOrder(["files.makeResumable()", "let fetch = Task {"], in: steps) {
+        failures.append("SpeechTranscriber.download() must make the unfinished files resumable before it begins (ModelDownloadFiles.makeResumable)")
+    }
+    // The downloader's own fraction counts files, not bytes: it almost stood still for minutes.
+    if !steps.contains("progress(choice.downloadedFraction( bytesHere: files.bytesHere, isOver: report.completedUnitCount >= report.totalUnitCount))")
+        || steps.contains("progress(report.fractionCompleted)") {
+        failures.append("SpeechTranscriber.download() must report the bytes that are here (STTModelChoice.downloadedFraction), not WhisperKit's count of files")
+    }
+    let downloads = swiftFiles(in: Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer"))
+        .reduce(0) { $0 + $1.code.components(separatedBy: "WhisperKit.download(").count - 1 }
+    if downloads != 1 {
+        failures.append("WhisperKit.download( is called \(downloads) times: only SpeechTranscriber.download() can stop it safely")
+    }
 
     // MARK: Which model
 

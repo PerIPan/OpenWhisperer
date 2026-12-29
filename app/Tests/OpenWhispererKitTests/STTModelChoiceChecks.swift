@@ -104,6 +104,21 @@ func sttModelChoiceFailures() -> [String] {
             """)
     }
 
+    // The percent of a download: of the bytes, and never "done" before the downloader says so.
+    let fractions: [(choice: STTModelChoice, bytes: Int, isOver: Bool, percent: Int)] = [
+        (.translating, 0, false, 0), (.translating, 474_054_393, false, 50), (.translating, 353_908_416, false, 37),
+        (.translating, 948_108_786, false, 99), (.translating, 2_000_000_000, false, 99),
+        (.translating, 948_108_786, true, 100), (.translating, 940_000_000, true, 100),
+        // Not of the "about 1.5 GB" the texts say: that one would be over at 92%.
+        (.fast, 1_500_000_000, false, 91), (.fast, 1_638_464_446, false, 99), (.fast, 1_638_464_446, true, 100),
+    ]
+    for f in fractions {
+        let got = Int(f.choice.downloadedFraction(bytesHere: f.bytes, isOver: f.isOver) * 100)
+        if got != f.percent {
+            failures.append("STTModelChoice.\(f.choice).downloadedFraction(\(f.bytes) bytes, over: \(f.isOver)): \(got)%, expected \(f.percent)%")
+        }
+    }
+
     // Where the audio encoder runs. Wrong on an M6, it fills the disk; wrong on an M1 to M3 with
     // macOS 27, dictation runs on the CPU.
     let units: [(chip: String, macOS: Int, fast: Bool, translating: Bool)] = [
@@ -122,24 +137,38 @@ func sttModelChoiceFailures() -> [String] {
         }
     }
 
-    // A half-finished download is not a download.
-    let folder = FileManager.default.temporaryDirectory
-        .appendingPathComponent("ow-model-\(UUID().uuidString)")
-    defer { try? FileManager.default.removeItem(at: folder) }
-    func add(_ file: String) {
-        let url = folder.appendingPathComponent(file)
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: url.path, contents: Data([1]))
+    // A half-finished download is not a download. The files come in any order, so each one that the
+    // translating model's load opens is taken away once: without it, a Retry with no network would
+    // give up the working model for one that can't load.
+    let weights = ["AudioEncoder.mlmodelc/weights/weight.bin", "TextDecoder.mlmodelc/weights/weight.bin"]
+    let opened = ["MelSpectrogram", "AudioEncoder", "TextDecoder"].flatMap { part in
+        ["coremldata.bin", "model.mil", "weights/weight.bin"].map { "\(part).mlmodelc/\($0)" }
     }
-    for file in ["config.json", "AudioEncoder.mlmodelc/coremldata.bin", "AudioEncoder.mlmodelc/weights/weight.bin"] {
-        add(file)
-        if STTModelChoice.isDownloaded(in: folder) {
-            failures.append("STTModelChoice.isDownloaded: true with nothing after \(file)")
+    func isDownloaded(_ choice: STTModelChoice, _ files: [String]) -> Bool {
+        var result = false
+        withTemporaryFolder { folder in
+            for file in files {
+                let url = folder.appendingPathComponent(file)
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data([1]).write(to: url)
+            }
+            result = choice.isDownloaded(in: folder)
         }
+        return result
     }
-    add("TextDecoder.mlmodelc/weights/weight.bin")
-    if !STTModelChoice.isDownloaded(in: folder) {
-        failures.append("STTModelChoice.isDownloaded: false with both weight files there")
+    for missing in opened where isDownloaded(.translating, opened.filter { $0 != missing } + ["config.json"]) {
+        failures.append("STTModelChoice.translating.isDownloaded: true without \(missing)")
+    }
+    // Not the files the load does not open: such a model works, and would be fetched again.
+    if !isDownloaded(.translating, opened) {
+        failures.append("STTModelChoice.translating.isDownloaded: false with all nine files the load opens")
+    }
+    // The normal model's rule never becomes stricter: copies installed long ago are read by it.
+    if !isDownloaded(.fast, weights) {
+        failures.append("STTModelChoice.fast.isDownloaded: false with both weight files there")
+    }
+    for missing in weights where isDownloaded(.fast, opened.filter { $0 != missing } + ["config.json"]) {
+        failures.append("STTModelChoice.fast.isDownloaded: true without \(missing)")
     }
 
     return failures

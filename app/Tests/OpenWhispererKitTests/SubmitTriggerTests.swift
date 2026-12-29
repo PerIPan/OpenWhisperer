@@ -16,6 +16,8 @@ struct KitTestRunner {
         failures += hookCommandFailures()
         failures += agentSetupFailures()
         failures += whisperHubFailures()
+        failures += downloadStopFailures()
+        failures += modelDownloadFilesFailures()
         failures += voiceMigrationFailures()
         failures += sentenceSplitterFailures()
         failures += appFilterFailures()
