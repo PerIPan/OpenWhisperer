@@ -38,7 +38,7 @@ Who speaks in the overlay, a red and green wave, Auto Glass by default, and dict
 **Overlay**
 - **Who speaks is named under the wave,** "atlas speaks" for example, while a text is read aloud; in the LED Bars style under the bars. The other two styles show no name. The program that sent the text gives it, as hcGUI does since its release 1.4.0; the agents connected in Settings → Agents give none.
 - **In the Wave style, the wave is red while recording and green while a reply is read aloud,** and so is the badge beside it. The wave had one colour for both, and keeps it while Hands-Free waits for "initiate".
-- **The lines fall faster.** Calculated for a microphone that delivers its sound ten times a second: the wave's newest line is down to a tenth of its height in 0.2 seconds (0.3 before), a mark above the LED bars in 0.7 seconds (1.2 before).
+- **The lines fall faster.** Calculated for a microphone that delivers its sound ten times a second: the wave's newest line is down to a tenth of its height in 0.2 seconds (0.3 before), a mark above the LED bars, and the line over the Graph style, in 0.7 seconds (1.2 before).
 - **The wave ends 0.1 seconds after the voice,** and so does "Speaking". Both ran on over about half a second of silence.
 
 **Glass**
@@ -47,7 +47,7 @@ Who speaks in the overlay, a red and green wave, Auto Glass by default, and dict
 
 **Menu and Settings**
 - **The menu's first line says what still loads,** "Downloading the speech model… 42% of about 1.5 GB" for example. The menu did not say what its hourglass waited for, and Settings → Dictation said "Ready".
-- **The percentage of a model's download counts bytes.** It counted files, a small one as much as the largest.
+- **The percentage of a speech model's download counts bytes.** It counted files, a small one as much as the largest.
 - **Hands-Free without a working microphone shows in the menu bar,** as a triangle and a menu item. Only the overlay and Settings → Dictation said it.
 - **The speaker icon no longer shows with the voice server stopped,** nor with **Speak** set to **Only when I'm needed**.
 - **⌘W closes the app's window in front, and ⌘, opens Settings from it.** ⌘W did nothing, and ⌘, needed the menu open.
@@ -55,14 +55,15 @@ Who speaks in the overlay, a red and green wave, Auto Glass by default, and dict
 - **The menu bar icon has a name for VoiceOver,** "Open Whisperer, loading" for example. It had only the symbol's, such as "Duration".
 
 **Dictation**
-- **A microphone allowed in System Settings is used from the next press on,** and a press without that permission says so in the overlay. Before, nothing was recorded or said until a window of the app came to the front.
+- **A microphone allowed in System Settings is used from the next press on,** and a press without that permission says so in the overlay, in Hold-to-Talk once the key is held for half a second. Before, nothing was recorded until a window of the app came to the front, and the overlay said nothing.
 - **In Hands-Free without the Accessibility permission, the overlay says "Not typed" and where the text is.** Before, the text counted as typed and nothing was said. The trigger key does nothing without that permission, as before.
 - **With Settings in front and the last app quit, a dictation is no longer typed into Settings.** The overlay says "Not typed: no app to type into." Before, the text went there, and with Auto-Submit or Hands-Free Return after it.
-- **A text typed key by key no longer goes into Open Whisperer's own open menu.** The app waits up to 1 second for the menu to close, then says "Not typed: a menu or a window of Open Whisperer was in use." Before, letters could pick an item, Quit included.
+- **A text typed key by key, as in terminals, no longer goes into Open Whisperer's own open menu.** The app waits up to 1 second for the menu to close, then says "Not typed: a menu or a window of Open Whisperer was in use." A menu opened in the middle of the text stops it at once: "Typed only in part: a menu or a window of Open Whisperer was in use." Before, letters could select an item there and Return pick it, Quit included. Found by reading the code, not seen happening.
 - **A Ctrl, Option or Command key held while a text is typed key by key no longer changes it.** With Ctrl as the trigger key, pressed again while the last text was still typed, the rest went out as Ctrl with each key, and counted as typed.
 - **A new press while the last text is still typed now says so too:** "Not recording: the last dictation was not finished yet." The app took its own typing for another key: the line did not show in Hold-to-Talk, and a tap in Press-to-Talk did nothing.
 - **Switching away from Hands-Free during a recording says that the words are lost.** It said so only while the text was transcribed.
-- **From an audio input with three or more channels, the first channel is recorded.** Before, every dictation from one ended in "Nothing heard." A microphone on another channel is still not heard.
+- **From an audio input with three or more channels, the first channel is recorded.** Before, such a recording was silent and ended in "Nothing heard." Tried with made-up sound, not with such a device. A microphone on another channel is still not heard.
+- **The overlay's sentences show in its Wave style,** as before. The other three styles show "ERROR", and the sentence is in Settings → Dictation.
 
 **Translate to English**
 - **Dictation goes on while the translation model downloads** (about 948 MB): typed as spoken, not translated, and the overlay says so. Before, it waited for the download and the preparation. The preparation, a few minutes the first time, still holds it up.
@@ -72,12 +73,12 @@ Who speaks in the overlay, a red and green wave, Auto Glass by default, and dict
 
 **For other programs on the same Mac**
 - **`GET /v1/events`** stays open and sends the state as one line, at once and again when a dictation, a spoken text or Mute Spoken Replies changes it. It needs the header `X-OpenWhisperer-Events: 1` (see [The stream of changes](#the-stream-of-changes)).
-- **`GET /v1/state` also tells of the newest dictation:** when it was made, whether Return is planned after it, and whether all of it was typed. The words are not in it.
-- **`POST /v1/audio/play` takes the name of who speaks,** as `from`; it is cut after 32 characters. Shown in the overlay; never spoken, stored or logged.
+- **`GET /v1/state` also tells of the newest dictation:** when its text was ready to be typed, whether Return is planned after it, and whether all of it was handed to the other app. The words are not in it.
+- **`POST /v1/audio/play` takes the name of who speaks,** as `from`; a longer one is cut to 32 characters, the last of them "…". Shown in the overlay; never spoken, stored or logged.
 - **Web browsers are refused on GET too,** tried with Chromium, Firefox and the WebKit of macOS, not with Safari. A page opened from the server's own address could read `GET /v1/state`. Of the addresses in brackets only `[::1]` is answered: a program that calls `http://[::]:8000` now gets 403.
 - **A `POST /mcp` with the id `-1e309` no longer ends the app** and the dictation under way. It is answered with "Internal error".
 
-**Known, not changed:** found by reading the code, not seen happening, and older than this release. When Spotlight, a launcher or another app's open menu has the keyboard just as a dictation is typed key by key, the text and Return can go there, and nothing is said. Without **App Focus**, a dictation into an app without a Dock icon goes to the last app that has one; App Focus set to that app is the way round. Up to 0.1 seconds of sound before the key is released can be missing from the recording. Hands-Free switched on while a reply plays over the speakers can take the reply for the room's noise and cut a dictation off; switching the mode off and on again while no reply plays is the way round.
+**Known, not changed:** found by reading the code, not seen happening, and older than this release. When Spotlight, a launcher or another app's open menu has the keyboard just as a dictation is typed key by key, the text and Return can go there, and nothing is said. After a text put in through Accessibility, Return alone can go there. Without **App Focus**, a dictation into an app without a Dock icon goes to the last app that has one; App Focus set to that app is the way round. Up to 0.1 seconds of sound before the key is released can be missing from the recording. Hands-Free switched on while a reply plays over the speakers can take the reply for the room's noise and cut a dictation off; switching the mode off and on again while no reply plays is the way round.
 
 **After the update:** a copy whose theme was never picked opens in Auto Glass: dark on a Mac set to dark, where 2.0.1 to 2.2.1 opened light; on a Mac set to light it stays light. A theme picked in Settings → General → Themes is kept, Light Glass too. Accessibility and Microphone have to be allowed again, as after every update ([how](#first-launch-on-a-new-mac)). The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
 

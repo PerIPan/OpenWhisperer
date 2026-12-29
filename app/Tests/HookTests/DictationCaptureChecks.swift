@@ -99,18 +99,24 @@ func dictationCaptureFailures() -> [String] {
     // A key the app types has no modifier since 2.3.0, and macOS takes a posted key's flags for the session's:
     // the poll counts the trigger as held while either state says so. Never by the hardware's state alone
     // (a trigger key pressed by a remapping tool is in the session's only).
-    if let poll = watched.range(of: "private func pollRelease() {"),
-       let end = watched.range(of: "\n    }\n", range: poll.upperBound..<watched.endIndex) {
-        let body = String(watched[poll.upperBound..<end.lowerBound])
-        if body.range(of: #"let held = \[CGEventSourceStateID\.combinedSessionState, \.hidSystemState\]\.contains \{"#,
-                      options: .regularExpression) == nil
-            || !body.contains("CGEventSource.flagsState($0)")
-            || !body.contains("machine.poll(held: held)")
-            || body.components(separatedBy: "flagsState(").count - 1 != 1 {
-            failures.append("pollRelease must count the trigger as held when the session's state or the hardware's says so: the app's own typed keys clear the session's")
+    // The whole function, statement by statement (comments are stripped): the key's own family flag, asked of
+    // the session first and of the hardware only then, nothing negated, no way out before it, and the event
+    // handed on. The first cut of this check passed `.contains(.control)`, a `!` before the expression and a
+    // missing `dispatch(event)`.
+    let pollShape = #"^\s*guard machine\.isDown else \{ stopReleasePoll\(\); return \}\s+"#
+        + #"let held = \[CGEventSourceStateID\.combinedSessionState, \.hidSystemState\]\.contains \{\s+"#
+        + #"NSEvent\.ModifierFlags\(rawValue: UInt\(CGEventSource\.flagsState\(\$0\)\.rawValue\)\)\.contains\(pttKey\.familyFlag\)\s+"#
+        + #"\}\s+let event = machine\.poll\(held: held\)\s+if !machine\.isDown \{\s+stopReleasePoll\(\)\s+"#
+        + #"os_log\([\s\S]*?\)\s+\}\s+dispatch\(event\)\s*$"#
+    if let poll = functionBody(named: "pollRelease", in: watched) {
+        if poll.range(of: pollShape, options: .regularExpression) == nil {
+            failures.append("pollRelease must count the trigger as held when the session's state or the hardware's says so (its family flag, the session asked first), and hand the event on: the app's own typed keys clear the session's")
         }
     } else {
         failures.append("HotkeyManager.pollRelease not found")
+    }
+    if watched.components(separatedBy: "startReleasePoll()").count - 1 < 2 {
+        failures.append("A press of the trigger must start the release poll (startReleasePoll): a release under secure input is found by it alone")
     }
     if watched.range(of: #"case \.upAfterMouse:\s+stopReleasePoll\(\)\s+onKeyUp\?\(\)\s+case "#, options: .regularExpression) == nil {
         failures.append("A release after a late click or scroll must finish hold-to-talk (onKeyUp) and not toggle the other modes")
