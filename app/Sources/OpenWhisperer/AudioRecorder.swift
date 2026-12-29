@@ -287,6 +287,9 @@ class AudioRecorder: ObservableObject {
             os_log(.error, log: audioLog, "AVAudioConverter init failed (hwFormat=%{public}@)", "\(hwFormat)")
             return "Could not configure microphone input: unsupported audio format"
         }
+        // The first channel, which `measure` reads too. By itself the converter takes none of an input with
+        // three or more (an audio interface, an aggregate device), and gives zeros without an error.
+        conv.channelMap = [0]
         self.engine = engine
         openInput = (Self.defaultInputDevice(), input)
         bufferRate = BufferRate()

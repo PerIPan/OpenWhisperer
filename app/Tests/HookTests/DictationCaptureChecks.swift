@@ -43,6 +43,13 @@ func dictationCaptureFailures() -> [String] {
     if (uses(of: ".installTap(")["AudioRecorder.swift"] ?? 0) != 1 {
         failures.append("AudioRecorder must install its tap in one place, openEngine()")
     }
+    // By itself the converter takes no channel at all of an input with three or more (channelMap [-1]):
+    // zeros, no error, and a wave that moves, as it is measured on the first channel.
+    if open.range(of: #"guard let conv = AVAudioConverter\(from: hwFormat, to: targetFormat\) else \{[^\n]*\n[^\n]*\n\s*return "[^"\n]*"\s+\}\s+conv\.channelMap = \[0\]\s"#,
+                  options: .regularExpression) == nil || uses(of: ".channelMap") != ["AudioRecorder.swift": 1] {
+        failures.append("openEngine() must take the input's first channel (conv.channelMap = [0]) right after it made the converter: "
+            + "a microphone with three or more channels records silence otherwise")
+    }
     for start in ["startRecording", "startListening", "startBuffering", "resumeListening"] {
         let starting = body(start, "AudioRecorder.swift")
         guard let opened = starting.range(of: "openMicrophone() else { return false }"),
