@@ -81,6 +81,13 @@ func menuBarFailures() -> [String] {
     where !dictationTab.contains(flag) {
         failures.append("the state line of Settings → Dictation must follow the app (\(flag))")
     }
+    // Words and dot are the overlay's: through 2.2.1 the dot was green for listening and gold for speaking.
+    let line = ["DictationStatus.current( recorder: dictationManager.recorderState.inOverlay,",
+                "let colour = now.colour(recorder: dictationManager.recorderState.inOverlay, reading: dictationManager.ttsPlaying) "
+                    + "HStack(spacing: 8) { Circle() .fill(OWColor.token(colour))"]
+    for part in line where !oneSpaced(dictationTab).contains(part) {
+        failures.append("the state line of Settings → Dictation must take its words and its dot's colour from DictationStatus, for the state the overlay has (\(part))")
+    }
     if dictationTab.range(of: #"if dictationManager\.handsFreeNeedsMicrophone \{\s*Text\(MicrophoneInput\.handsFreeWaits\)"#,
                           options: .regularExpression) == nil {
         failures.append("Settings → Dictation must say that Hands-Free waits for a microphone: the menu's item leads there")

@@ -71,12 +71,13 @@ struct DictationTab: View {
                         .foregroundColor(OWColor.warn)
                 } else {
                     let now = status
+                    let colour = now.colour(recorder: dictationManager.recorderState.inOverlay,
+                                            reading: dictationManager.ttsPlaying)
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(color(of: now.dot))
+                            .fill(OWColor.token(colour))
                             .frame(width: 7, height: 7)
-                            .shadow(color: color(of: now.dot).opacity(0.5),
-                                    radius: now.dot == .live || now.dot == .recording ? 3 : 0)
+                            .shadow(color: OWColor.token(colour).opacity(0.5), radius: colour == \.warn ? 0 : 3)
                             .frame(width: 16)
                         Text(now.label)
                             .font(OWFont.body(11))
@@ -421,30 +422,14 @@ struct DictationTab: View {
     }
 
     private var status: DictationStatus {
-        let recorder: OverlayBadge.Recorder
-        switch dictationManager.recorderState {
-        case .idle: recorder = .idle
-        case .recording: recorder = .recording
-        case .uploading: recorder = .transcribing
-        case .listening: recorder = .listening
-        }
-        return DictationStatus.current(
-            recorder: recorder,
+        DictationStatus.current(
+            recorder: dictationManager.recorderState.inOverlay,
             handsFreeOff: dictationManager.handsFreeBlock != nil || dictationManager.handsFreeNeedsMicrophone,
             calibrating: dictationManager.isCalibrating,
             playing: dictationManager.ttsPlaying,
             speechFailed: dictationManager.sttFailed,
             speechReady: dictationManager.sttModelReady,
             replyCanBeSpoken: dictationManager.speakArmed && !dictationManager.repliesMuted)
-    }
-
-    private func color(of dot: DictationStatus.Dot) -> Color {
-        switch dot {
-        case .live: return OWColor.live
-        case .recording: return OWColor.recording
-        case .playing: return OWColor.accentDeep
-        case .waiting: return OWColor.warn
-        }
     }
 
     private func saveFocusApp() {
