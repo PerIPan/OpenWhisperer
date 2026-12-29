@@ -32,10 +32,13 @@ public enum Integration: CaseIterable, Sendable {
     }
 
     /// Which answers it does not speak. The hook of a connected Claude Code claims the dictation, so
-    /// its `speak` call is what is heard and hcGUI stays silent (hcGUI's README says the same).
+    /// its `speak` call is what is heard and hcGUI stays silent (hcGUI's README says the same). It
+    /// claims only the exact words: after any change the note in `voice_turns` stays, and hcGUI, with
+    /// its hooks there, takes it. "Let", not "make": with Auto-Submit it goes by the exact words too.
+    /// "On request" is its key p ("Read aloud"): the last answer to any prompt, a claimed one included.
     public var limit: String {
         switch self {
-        case .hcGUI: return "A Claude Code on this Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on this Mac."
+        case .hcGUI: return "A Claude Code on this Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on this Mac. Those hooks also let hcGUI read a connected Claude Code aloud: on request, and when a dictated prompt was not sent exactly as dictated."
         }
     }
 
@@ -87,6 +90,7 @@ public enum Integration: CaseIterable, Sendable {
     /// What is shown was true at the look and is not kept up to date, so the help says so.
     public static let help = "Programs on this Mac that use Open Whisperer's local server. Nothing is written into their files. "
         + "Connected: the program called in the \(Int(callWindow)) seconds before this tab was opened or \(checkAgain) was pressed. "
+        + "An open stream, a connection on which it is told each change, counts as a call. "
         + allCases.map(\.whenItCalls).joined(separator: " ")
 
     /// The agents' own words.
@@ -101,20 +105,37 @@ public enum Integration: CaseIterable, Sendable {
     }
 }
 
-/// When each integration last called: one time each, in memory only. The server's queue writes it
-/// and the main thread reads it, when the user looks and at no other time.
+/// When each integration last called, and how many streams (`GET /v1/events`) it has open: one time and
+/// one number each, in memory only. The server's queue writes them and the main thread reads them, when
+/// the user looks and at no other time.
 public final class IntegrationCalls: @unchecked Sendable {
     private let lock = NSLock()
     private var lastCalls: [Integration: TimeInterval] = [:]
+    private var openStreams: [Integration: Int] = [:]
 
     public init() {}
 
     /// Does nothing for a caller that sends no name or an unknown one: `GET /v1/state` is asked
-    /// once a second for hours.
-    public func note(userAgent: String?, at now: @autoclosure () -> TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        guard let integration = Integration.named(in: userAgent) else { return }
+    /// once a second for hours. Returns who called, for `streamOpened`.
+    @discardableResult
+    public func note(userAgent: String?, at now: @autoclosure () -> TimeInterval = ProcessInfo.processInfo.systemUptime) -> Integration? {
+        guard let integration = Integration.named(in: userAgent) else { return nil }
         let time = now()
         lock.withLock { lastCalls[integration] = time }
+        return integration
+    }
+
+    /// The caller now reads the stream. It calls once and then only listens, so without this the light
+    /// would go out 10 seconds later, while the program is connected best. Each one ends with
+    /// `streamEnded`, or the light stays on for good.
+    public func streamOpened(by integration: Integration?) {
+        guard let integration else { return }
+        lock.withLock { openStreams[integration, default: 0] += 1 }
+    }
+
+    public func streamEnded(by integration: Integration?) {
+        guard let integration else { return }
+        lock.withLock { openStreams[integration, default: 0] -= 1 }
     }
 
     /// Who is connected at this look.
@@ -122,7 +143,9 @@ public final class IntegrationCalls: @unchecked Sendable {
         lock.withLock {
             // Read under the lock, so that no call noted so far is later than the look.
             let time = now()
-            return Set(Integration.allCases.filter { Integration.isConnected(lastCall: lastCalls[$0], lookedAt: time) })
+            return Set(Integration.allCases.filter {
+                openStreams[$0, default: 0] > 0 || Integration.isConnected(lastCall: lastCalls[$0], lookedAt: time)
+            })
         }
     }
 }

@@ -31,6 +31,17 @@ func dictationOutcomeFailures() -> [String] {
         failures.append("deactivateHandsFree() must call \(step): what Hands-Free heard is never typed in another mode")
     }
 
+    // Said also while it still records: through 2.2.1 those words were dropped without a line. Before the
+    // engine is stopped, which makes the recorder idle.
+    if let told = leaving.range(of: "if activeTranscribeTask != nil || recorder.state == .recording { refuse(.handsFreeLeft) }"),
+       let cancelled = leaving.range(of: "activeTranscribeTask?.cancel()"), let stopped = leaving.range(of: "recorder.stopEngine()") {
+        if told.lowerBound > cancelled.lowerBound || told.lowerBound > stopped.lowerBound {
+            failures.append("deactivateHandsFree() must say .handsFreeLeft before it cancels the transcription and stops the engine")
+        }
+    } else {
+        failures.append("deactivateHandsFree() must refuse(.handsFreeLeft) for a dictation that is recorded or transcribed: its words are gone")
+    }
+
     // MARK: Another key goes down during a hold
 
     // Early it was a shortcut and the recording is discarded, as #26 needs. Later the words are
@@ -148,6 +159,45 @@ func dictationOutcomeFailures() -> [String] {
     }
     for function in ["prepareSTT", "prewarmSTTIfNeeded"] where !body(function).contains("sttStatus = self.failureStatus(") {
         failures.append("\(function)() must say in the model's failure that a dictation was lost with it (failureStatus)")
+    }
+
+    // MARK: The microphone is not allowed
+
+    // Allowed in System Settings with a terminal in front, it was not used until a window of the app
+    // came to the front, and through 2.2.1 the press that recorded nothing said nothing.
+    func file(_ name: String) -> String {
+        let path = Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer/\(name)")
+        return (try? String(contentsOf: path, encoding: .utf8)).map(swiftCodeOnly) ?? ""
+    }
+    let recorder = file("AudioRecorder.swift")
+    if functionBody(named: "openMicrophone", in: recorder)?
+        .range(of: #"^\s*if engine == nil \{ refreshPermission\(\) \}\s*guard micPermission else \{ return notOpened\(MicrophoneInput\.notAllowed\) \}"#,
+               options: .regularExpression) == nil
+        || functionBody(named: "notOpened", in: recorder)?.contains("engineError = problem") != true {
+        failures.append("openMicrophone() must read the permission again and refuse with MicrophoneInput.notAllowed in engineError, which the overlay shows")
+    }
+    if !recorder.contains("didSet { if micPermission, engineError == MicrophoneInput.notAllowed { engineError = nil } }") {
+        failures.append("the line that the microphone is not allowed must go once it is allowed")
+    }
+    // At once in Press-to-Talk. In Hold-to-Talk not before the press is no shortcut any more.
+    if body("showMicrophoneProblem").range(of: #"if problem == MicrophoneInput\.notAllowed, interactionMode == \.holdToTalk \{\s*tellNotRecording\(after: HoldTiming\.dictationFrom, problem\)\s*\} else if [^{]*\{\s*showProblem\(problem\)"#,
+                                           options: .regularExpression) == nil {
+        failures.append("showMicrophoneProblem() must show a problem in the overlay, and after HoldTiming.dictationFrom in Hold-to-Talk when the microphone is not allowed")
+    }
+    // Every 2 s for as long as the app runs: only what is missing is read, and nothing is asked.
+    let look = body("lookForMissingPermissions").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    if look != ["dispatchPrecondition(condition: .onQueue(.main))",
+                "if !recorder.micPermission { recorder.refreshPermission() }",
+                "if interactionMode == .handsFree, !keywordDetector.permissionGranted { keywordDetector.checkPermission() }"] {
+        failures.append("lookForMissingPermissions() must read only a permission that is missing, and Speech Recognition only in Hands-Free")
+    }
+    if functionBody(named: "startPolling", in: file("AccessibilityManager.swift"))?.contains("self.onLook?()") != true
+        || !file("AppDelegate.swift").contains("accessibilityManager.onLook = { [weak self] in self?.dictationManager.lookForMissingPermissions() }") {
+        failures.append("the watch that looks for Accessibility every 2 s must look for the other missing permissions too")
+    }
+    for (name, code) in [("refreshPermission", recorder), ("checkPermission", file("KeywordDetector.swift"))]
+    where functionBody(named: name, in: code)?.contains("request") != false {
+        failures.append("\(name)() must only read the permission: the watch calls it")
     }
     return failures
 }

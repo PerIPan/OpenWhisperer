@@ -22,12 +22,14 @@ func owThemeFailures() -> [String] {
             failures.append("OWTheme.parse(\(raw ?? "nil")) should fall back to the default")
         }
     }
-    // The owner, 26 Dec 2026: "the default should be Light Glass". It leads the picker too.
-    if OWTheme.default != .lightGlass {
-        failures.append("OWTheme.default must be .lightGlass (owner, 26 Dec 2026)")
+    // The owner was asked on 28 Dec 2026 "Want me to make Auto Glass the default in 2.3.0?" and
+    // said "yes please".
+    // It leads the picker too, before the two themes it is made of.
+    if OWTheme.default != .autoGlass {
+        failures.append("OWTheme.default must be .autoGlass (owner, 28 Dec 2026: \"yes please\")")
     }
-    if Array(OWTheme.allCases.prefix(3)) != [.lightGlass, .darkGlass, .autoGlass] {
-        failures.append("the three glass themes must lead OWTheme.allCases, the order of the picker")
+    if Array(OWTheme.allCases.prefix(3)) != [.autoGlass, .lightGlass, .darkGlass] {
+        failures.append("Auto Glass, Light Glass and Dark Glass must lead OWTheme.allCases, in this order: it is the picker's, and the default leads it")
     }
     // `parse` lowercases before it looks a value up: one with a capital is stored and never found.
     for theme in OWTheme.allCases where theme.rawValue != theme.rawValue.lowercased() {
@@ -59,8 +61,8 @@ func owThemeFailures() -> [String] {
         || OWTheme.autoGlass.palettes.dark != OWTheme.darkGlass.palettes.dark {
         failures.append("Auto Glass must be Light Glass on a light Mac and Dark Glass on a dark one")
     }
-    if OWTheme.allCases.filter(\.isGlass) != [.lightGlass, .darkGlass, .autoGlass] {
-        failures.append("Light Glass, Dark Glass and Auto Glass, and no other theme, are glass")
+    if OWTheme.allCases.filter(\.isGlass) != [.autoGlass, .lightGlass, .darkGlass] {
+        failures.append("Auto Glass, Light Glass and Dark Glass, and no other theme, are glass")
     }
 
     // Every palette must be legible: page and ink can't collide, and no token may be left at
@@ -97,17 +99,81 @@ func owThemeFailures() -> [String] {
             for (behind, backdrop) in [("black", UInt32(0x000000)), ("white", UInt32(0xFFFFFF))] {
                 let textPlate = mix(p.page, over: backdrop, OverlayFace.textPlateOpacity)
                 let casing = mix(p.page, over: backdrop, OverlayFace.casingOpacity)
-                let marks: [(String, UInt32, String, UInt32, Double)] = [
+                var marks: [(String, UInt32, String, UInt32, Double)] = [
                     ("ink", p.ink, "the overlay's text plate", textPlate, 4.5),
                     ("accentDeep", p.accentDeep, "the wave's casing", casing, 3),
                     ("inkSoft", p.inkSoft, "the wave's casing", casing, 3),
+                    ("recording", p.recording, "the wave's casing", casing, 3),
+                    ("speaking", p.speaking, "the wave's casing", casing, 3),
                 ]
+                // The same for whatever colour the wave takes, should the rule choose another.
+                marks += OverlayWaveState.allCases.map {
+                    ("the wave in state \($0)", p[keyPath: $0.colour], "its casing", casing, 3)
+                }
                 for (mark, color, place, background, needed) in marks {
                     let ratio = contrastRatio(color, background)
                     if ratio < needed {
                         failures.append(
                             "OWTheme.\(theme.rawValue) [\(name)]: \(mark) on \(place) over \(behind) is "
                                 + "\(String(format: "%.2f", ratio)):1, below \(needed):1")
+                    }
+                }
+            }
+            // The bar that counts the pause of a Hands-Free recording, on its track: under the wave on the
+            // themed face, and on LED Bars, Graph and Curtain. (On glass Wave's track is the casing, above.)
+            let pause = OverlayWaveState.recording.colour
+            if contrastRatio(p[keyPath: pause], p.line) < 3 {
+                failures.append("OWTheme.\(theme.rawValue) [\(name)]: the pause bar on its track is "
+                    + "\(String(format: "%.2f", contrastRatio(p[keyPath: pause], p.line))):1, below 3:1")
+            }
+            // The dot in Settings → Dictation, whatever state it is in.
+            for recorder in [OverlayBadge.Recorder.idle, .recording, .transcribing, .listening] {
+                for reading in [false, true] {
+                    let ratio = contrastRatio(p[keyPath: OverlayBadge.colour(recorder: recorder, reading: reading)], p.surface)
+                    if ratio < 3 {
+                        failures.append("OWTheme.\(theme.rawValue) [\(name)]: the state's sign on a card (\(recorder), reading \(reading)) is "
+                            + "\(String(format: "%.2f", ratio)):1, below 3:1")
+                    }
+                }
+            }
+            // The badge's sign on its disc, and the bars on the themed face at full strength: both are
+            // on the page colour itself. The fading old end of that face's gradient is not held.
+            for (mark, color) in [("recording", p.recording), ("speaking", p.speaking)] where contrastRatio(color, p.page) < 3 {
+                failures.append("OWTheme.\(theme.rawValue) [\(name)]: \(mark) on the page, as the badge and the themed face's bars have it, is "
+                    + "\(String(format: "%.2f", contrastRatio(color, p.page))):1, below 3:1")
+            }
+            // The green of the wave is the theme's own: `live` wherever that is enough for thin bars, and
+            // elsewhere the same green, no deeper than it has to be.
+            let worst = [UInt32(0x000000), 0xFFFFFF].map { mix(p.page, over: $0, OverlayFace.casingOpacity) }
+            func least(_ color: UInt32) -> Double { worst.map { contrastRatio(color, $0) }.min() ?? 0 }
+            if least(p.live) >= 3 ? p.speaking != p.live : (least(p.speaking) > 3.15 || abs(hue(p.speaking) - hue(p.live)) > 3) {
+                failures.append("OWTheme.\(theme.rawValue) [\(name)]: speaking must be live where live reaches 3:1 on the wave's casing "
+                    + "(\(String(format: "%.2f", least(p.live)))), and elsewhere live's own green, at most 3.15:1 "
+                    + "(\(String(format: "%.2f", least(p.speaking))), \(Int(hue(p.live))) and \(Int(hue(p.speaking))) degrees)")
+            }
+        }
+    }
+
+    // Who speaks, under the bars of LED Bars: a light line on the dark plate the style keeps on glass, in
+    // every theme, and on the filled face the ink of what that face is filled with.
+    for theme in OWTheme.allCases {
+        for face in OverlayFace.allCases {
+            let ground = face.ground(theme: theme)
+            for (name, p) in [("light", ground.light), ("dark", ground.dark)] {
+                let at = "LED Bars in \(theme.rawValue) [\(name)], \(face.rawValue)"
+                let isLight = relativeLuminance(p.page) > 0.55
+                if isLight, face == .glass || theme == .cream {
+                    failures.append("\(at): the ground must be dark, the bars' colours were made for it")
+                }
+                if face == .themed, theme != .cream, p != (name == "light" ? theme.palettes.light : theme.palettes.dark) {
+                    failures.append("\(at): the filled face must have the theme's own page")
+                }
+                let opacity = face == .glass ? OverlayFace.analyzerPlateOpacity : OverlayFace.filledOpacity(lightPage: isLight)
+                // Solid with Increase Contrast or Reduce Transparency.
+                for (behind, backdrop, drawn) in [("black", UInt32(0x000000), opacity), ("white", 0xFFFFFF, opacity), ("nothing", 0, 1)] {
+                    let ratio = contrastRatio(p.ink, mix(p.page, over: backdrop, drawn))
+                    if ratio < 4.5 {
+                        failures.append("\(at): the name's ink over \(behind) is \(String(format: "%.2f", ratio)):1, below the 4.5:1 needed for text")
                     }
                 }
             }
@@ -252,6 +318,15 @@ private func textPairs(_ p: OWPalette, card: UInt32, page: UInt32) -> [(name: St
         ("recording", p.recording, "page", page),
     ]
     return pairs.map { (name: "\($0.0) on \($0.2)", ratio: contrastRatio($0.1, $0.3)) }
+}
+
+/// The hue of a 0xRRGGBB colour, in degrees.
+private func hue(_ hex: UInt32) -> Double {
+    let r = Double((hex >> 16) & 0xFF), g = Double((hex >> 8) & 0xFF), b = Double(hex & 0xFF)
+    let high = max(r, g, b), spread = high - min(r, g, b)
+    guard spread > 0 else { return 0 }
+    let sixth = high == r ? (g - b) / spread : high == g ? 2 + (b - r) / spread : 4 + (r - g) / spread
+    return (sixth * 60 + 360).truncatingRemainder(dividingBy: 360)
 }
 
 /// `color` drawn at `opacity` over an opaque `background`, as 0xRRGGBB.

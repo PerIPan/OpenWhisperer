@@ -26,16 +26,22 @@ enum Diagnostics {
         lines.append("")
 
         lines.append("— Speech model (WhisperKit) —")
-        lines.append("Active: \(SpeechTranscriber.activeChoice.displayName) (\(SpeechTranscriber.modelName))")
+        let model = dictation.speechModel
+        lines.append("Active: \(model.displayName) (\(model.modelName))")
         lines.append("Translate to English: \(SpeechTranscriber.activeChoice.canTranslate ? "on" : "off")")
-        lines.append("Cached on disk: \(SpeechTranscriber.isModelCached ? "yes" : "no")")
+        switch dictation.translationDownload {
+        case .none: break
+        case .running: lines.append("Translation model: downloading, dictation is not translated yet")
+        case .failed: lines.append("Translation model: NOT downloaded, dictation is not translated")
+        }
+        lines.append("Cached on disk: \(SpeechTranscriber.isModelCached(model) ? "yes" : "no")")
         lines.append("Ready: \(dictation.sttModelReady ? "yes" : "no")\(dictation.sttFailed ? " (FAILED)" : "")")
         if let status = dictation.sttStatus { lines.append("Status: \(status)") }
         if let error = dictation.error { lines.append("Last error: \(error)") }
         lines.append("")
 
         lines.append("— Voice (Pocket TTS, the only engine) —")
-        lines.append("Program bundled: \(PocketSpeaker.program != nil ? "yes" : "no (not a packaged app — nothing is spoken)")")
+        lines.append("Program bundled: \(PocketSpeaker.program != nil ? "yes" : "no (not a packaged app: nothing is spoken)")")
         let onDisk = PocketTTS.models.filter {
             FileManager.default.fileExists(atPath: PocketSpeaker.weights($0).path)
         }.map(\.name)
@@ -58,7 +64,7 @@ enum Diagnostics {
         if !server.lastError.isEmpty { lines.append("Server's last error: \(server.lastError)") }
         let oldVoiceFiles = ModelStorage.removedEnginesSize()
         if oldVoiceFiles > 0 {
-            lines.append("Kokoro and Supertonic-3 files: \(ModelStorage.format(oldVoiceFiles)) in ~/.cache/fluidaudio/Models, unused — Settings → Advanced → Remove old voice files deletes them")
+            lines.append("Kokoro and Supertonic-3 files: \(ModelStorage.format(oldVoiceFiles)) in ~/.cache/fluidaudio/Models, unused. Settings → Advanced → Remove old voice files deletes them")
         }
         lines.append("")
 
@@ -101,7 +107,7 @@ enum Diagnostics {
     /// Last lines of a log file, size-capped so a huge log can't bloat the report.
     private static func logTail(name: String, url: URL, lines maxLines: Int = 15) -> String {
         guard let handle = try? FileHandle(forReadingFrom: url) else {
-            return "— \(name) — (not present)"
+            return "— \(name) (not present) —"
         }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0

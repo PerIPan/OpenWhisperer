@@ -36,7 +36,7 @@ struct AgentsTab: View {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
                     OWCardHeader(title: "Persona", icon: "theatermasks",
-                                 help: "A light national character the model is told to adopt when it writes a spoken reply. Tone only — it never changes what gets done, and never changes how the voice sounds. Applies to every connected agent; override per project with OW_TTS_PERSONA.")
+                                 help: "A light national character the model is told to adopt when it writes a spoken reply. Tone only: it never changes what gets done, and never changes how the voice sounds. Applies to every connected agent; override per project with OW_TTS_PERSONA.")
 
                     OWPickerRow(label: "Persona", labelWidth: 74) {
                         OWMenuPicker(selection: $selectedPersona,
@@ -195,7 +195,7 @@ struct AgentsTab: View {
         case .claudeCode:
             return "Start a new Claude Code session to pick up the hook."
         case .codexCLI:
-            return "Codex skips untrusted hooks — approve the Open Whisperer hook once when Codex prompts you."
+            return "Codex skips untrusted hooks. Approve the Open Whisperer hook once when Codex prompts you."
         case .pi:
             return "Run /reload in Pi to load the extension."
         case .antigravity:

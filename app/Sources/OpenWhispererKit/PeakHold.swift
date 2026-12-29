@@ -9,7 +9,10 @@ public struct PeakHold {
     private let holdSeconds: Double
     private let fallPerSecond: Float
 
-    public init(holdSeconds: Double = 0.5, fallPerSecond: Float = 1.5) {
+    /// By eye, in LED Bars and Graph: from the top to a tenth in 0.55 s. Through 2.2.1 a mark stood for 0.5 s
+    /// and fell 1.5 a second, 1.1 s in all (the owner, 28 Dec 2026: "can we also get the lines down a bit
+    /// faster? like they are slow"). It must stand longer than the quiet between two syllables, 0.1 to 0.2 s.
+    public init(holdSeconds: Double = 0.25, fallPerSecond: Float = 3) {
         self.holdSeconds = holdSeconds
         self.fallPerSecond = fallPerSecond
     }

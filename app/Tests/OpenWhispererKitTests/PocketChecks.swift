@@ -288,6 +288,19 @@ func pocketFailures() -> [String] {
     if let s = try? PocketWAV.samples(fromWAV: Data(header() + pcm([0, 0, 0])), gainDB: 0) {
         check(s.count == 3, "WAV: silence stays silence")
     }
+    // A text's last clip ends with its sound: 0.1 s of the quiet after it is kept, the quiet inside it all.
+    let voiced = (0..<4_800).map { Float(sin(Double($0) * 0.2)) * 0.5 }
+    let breath = (0..<11_040).map { Float(sin(Double($0) * 0.2)) * 0.002 }   // 0.46 s at −57 dBFS, what Pocket leaves
+    let spoken = voiced + breath + voiced
+    let ended = PocketWAV.endingWithSound(spoken + breath)
+    check(abs(ended.count - spoken.count - 2_400) <= 240 && ended.starts(with: spoken),
+          "WAV: the last clip ends 0.1 s after its sound (got \(ended.count - spoken.count) samples)")
+    // A soft end of a word, −48 dBFS, is sound.
+    let soft = voiced + (0..<4_800).map { Float(sin(Double($0) * 0.2)) * 0.0056 }
+    check(PocketWAV.endingWithSound(soft + breath).starts(with: soft), "WAV: a word's soft end is kept")
+    check(PocketWAV.endingWithSound(spoken) == spoken, "WAV: a clip that ends on a sound stays whole")
+    check(PocketWAV.endingWithSound(breath) == breath && PocketWAV.endingWithSound([]).isEmpty
+          && PocketWAV.endingWithSound([0, 0, 0]).count == 3, "WAV: a clip with no sound stays whole")
     for (name, bad) in [("44.1 kHz", header(rate: 44_100)), ("stereo", header(channels: 2)),
                         ("float", header(format: 3)), ("8-bit", header(bits: 8))] {
         check((try? PocketWAV.samples(fromWAV: Data(bad + pcm([1, 2])), gainDB: 0)) == nil, "WAV: \(name) refused")

@@ -44,5 +44,52 @@ func peakHoldFailures() -> [String] {
     peaks = hold.update(bands: [0, 0], at: 3.1)
     expect(peaks == [0, 0], "quietResets", "got \(peaks)")
 
+    // MARK: How fast a mark goes down (LED Bars, and Graph's line)
+
+    // From the end of a loud sound, as it is drawn: the bar jumps down with the next 100 ms of sound, its
+    // mark stands for a moment and falls. Through 2.2.1, calculated: half 0.97 s, a tenth 1.23 s (the owner,
+    // 28 Dec 2026: "can we also get the lines down a bit faster? like they are slow").
+    let falling = markFalling(PeakHold())
+    expect(falling.bar < 0.2, "bar", "the bar itself is down after \(falling.bar) s")
+    expect(falling.half < 0.6 && falling.tenth < 0.72, "falls.fast", "half \(falling.half) s, a tenth \(falling.tenth) s")
+    // It stands longer than the quiet between two syllables, 100 to 200 ms, or it would go up and down
+    // with every one of them and mark nothing.
+    var standing = PeakHold()
+    _ = standing.update(bands: [0.9], at: 0)
+    expect(standing.update(bands: [0.05], at: 0.2) == [0.9], "stands", "a mark must stand through 200 ms of quiet")
+
     return failures
+}
+
+/// Seconds from the end of a loud sound until its bar is down, and until the mark above it is at half
+/// its height and at a tenth. The sound comes 100 ms at a time and is drawn 30 times a second, as in LED
+/// Bars; averaged over the end's place in a buffer and a frame. The room is still heard: with nothing
+/// at all in any band the marks go at once.
+func markFalling(_ new: PeakHold) -> (bar: Double, half: Double, tenth: Double) {
+    let frame = 1.0 / 30, bufferSeconds = 0.1, room: Float = 0.05
+    var sums = (bar: 0.0, half: 0.0, tenth: 0.0), runs = 0.0
+    for place in 0..<10 {
+        for phase in 0..<10 {
+            var hold = new
+            let end = 2 + (Double(place) + 0.5) / 10 * bufferSeconds
+            var tick = (Double(phase) + 0.5) / 10 * frame
+            var found: (bar: Double?, half: Double?, tenth: Double?)
+            while found.bar == nil || found.half == nil || found.tenth == nil, tick < 30 {
+                // The buffer drawn now is the last one that is full; one that holds some of the sound is loud.
+                let loud = (tick / bufferSeconds).rounded(.down) * bufferSeconds - bufferSeconds < end - 1e-9
+                let mark = hold.update(bands: [loud ? 1 : room], at: tick)[0]
+                if tick >= end {
+                    if found.bar == nil, !loud { found.bar = tick - end }
+                    if found.half == nil, mark <= 0.5 { found.half = tick - end }
+                    if found.tenth == nil, mark <= 0.1 { found.tenth = tick - end }
+                }
+                tick += frame
+            }
+            sums.bar += found.bar ?? 30
+            sums.half += found.half ?? 30
+            sums.tenth += found.tenth ?? 30
+            runs += 1
+        }
+    }
+    return (sums.bar / runs, sums.half / runs, sums.tenth / runs)
 }

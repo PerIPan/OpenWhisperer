@@ -52,7 +52,7 @@ enum ConfigManager {
             OpenWhisperer adds voice to Claude Code in two pieces. "Connect" writes
             both; to do it by hand:
 
-            1) UserPromptSubmit hook (in ~/.claude/settings.json) — nudges Claude to
+            1) UserPromptSubmit hook (in ~/.claude/settings.json). It nudges Claude to
                speak a summary first on dictated turns:
 
                {
@@ -63,7 +63,7 @@ enum ConfigManager {
                  }
                }
 
-            2) The `speak` MCP tool (in ~/.claude.json) — lets Claude play that summary:
+            2) The `speak` MCP tool (in ~/.claude.json). It lets Claude play that summary:
 
                claude mcp add --scope user --transport http \\
                  OpenWhisperer \(mcpURL)
@@ -89,7 +89,7 @@ enum ConfigManager {
                url = "\(mcpURL)"
 
             2) UserPromptSubmit hook (in ~/.codex/hooks.json, merged with any hooks
-               already there) — nudges Codex to speak a summary first on dictated turns:
+               already there). It nudges Codex to speak a summary first on dictated turns:
 
                {
                  "hooks": {
@@ -102,7 +102,7 @@ enum ConfigManager {
             Older versions put the hook inline in config.toml; Codex warns when a
             layer has both, so "Connect" moves it over.
 
-            IMPORTANT — hook trust: Codex silently ignores untrusted hooks. The
+            IMPORTANT, hook trust: Codex silently ignores untrusted hooks. The
             first time you run `codex` after this, approve trusting the
             OpenWhisperer hook when prompted, or the spoken summary won't fire.
 
@@ -112,15 +112,18 @@ enum ConfigManager {
         window.show()
     }
 
-    // MARK: - Pi: extension (no MCP)
+    // MARK: - Pi: extension
 
     static func showPiInstructions() {
         let window = InstructionWindow(
-            title: "Step 1: Pi voice (extension — no MCP)",
+            title: "Step 1: Pi voice (extension)",
             instructions: """
-            Pi has no MCP. "Connect" copies one extension into Pi's extensions
-            folder; it registers an `openwhisperer_speak` tool and a per-turn
-            voice nudge, talking to OpenWhisperer's local TTS server over HTTP.
+            "Connect" copies one extension into Pi's extensions folder. It
+            registers an `openwhisperer_speak` tool and a per-turn voice nudge,
+            and talks to OpenWhisperer's local TTS server over HTTP.
+
+            Pi can use MCP tools since its release 0.99.0. An extension is used
+            all the same: it knows when a prompt was dictated, an MCP tool does not.
 
             To do it by hand, copy the extension:
 
@@ -156,8 +159,8 @@ enum ConfigManager {
             OpenWhisperer adds voice to Antigravity CLI (agy) in two pieces. "Connect"
             writes both; to do it by hand:
 
-            1) The `speak` MCP tool (in ~/.gemini/config/mcp_config.json) — reuses
-               the same endpoint Claude/Codex/Pi talk to, over agy's SSE transport:
+            1) The `speak` MCP tool (in ~/.gemini/config/mcp_config.json). It uses
+               the endpoint Claude and Codex talk to, over agy's SSE transport:
 
                {
                  "mcpServers": {
@@ -165,7 +168,7 @@ enum ConfigManager {
                  }
                }
 
-            2) The PreInvocation hook (in ~/.gemini/config/hooks.json) — nudges the
+            2) The PreInvocation hook (in ~/.gemini/config/hooks.json). It nudges the
                model to speak a summary first on dictated turns:
 
                {

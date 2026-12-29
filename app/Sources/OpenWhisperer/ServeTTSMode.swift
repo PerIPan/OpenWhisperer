@@ -22,15 +22,15 @@ enum ServeTTSMode {
                 case .success:
                     FileHandle.standardError.write(Data("serve-tts: native TTS serving on http://127.0.0.1:\(port)\n".utf8))
                 case .failure(let error):
-                    FileHandle.standardError.write(Data("serve-tts: failed to bind :\(port) — \(error)\n".utf8))
+                    FileHandle.standardError.write(Data("serve-tts: failed to bind :\(port): \(error)\n".utf8))
                     exit(1)
                 }
             }, died: { error in
-                FileHandle.standardError.write(Data("serve-tts: the server stopped by itself on :\(port) — \(error)\n".utf8))
+                FileHandle.standardError.write(Data("serve-tts: the server stopped by itself on :\(port): \(error)\n".utf8))
                 exit(1)
             })
         } catch {
-            FileHandle.standardError.write(Data("serve-tts: failed to bind :\(port) — \(error)\n".utf8))
+            FileHandle.standardError.write(Data("serve-tts: failed to bind :\(port): \(error)\n".utf8))
             exit(1)
         }
         RunLoop.main.run()

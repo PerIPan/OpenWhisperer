@@ -6,12 +6,21 @@ import OpenWhispererKit
 /// glass on macOS 26 and later, a blur of what is behind the window before.
 ///
 /// Its colours are resolved when they are set, in the appearance given. Whoever holds the glass
-/// calls `repaint` when the theme or that appearance changes.
+/// calls `repaint` when the theme or that appearance changes, and hears of it from outside the
+/// glass: from the window, or from a view the glass is in, never from the content.
+///
+/// **What stands in the glass has the look of its window.** The system's glass gives the view it
+/// keeps its content in an appearance of its own, and by default it may choose light or dark by what
+/// is behind the window (its debug text, read on macOS 27.2: `adaptiveAppearance=on`). The tint and the window's title
+/// are not in there and would stay as they are: in Auto Glass on a light Mac, over a dark window, a
+/// black title on a near-black plate. AppKit has no public switch for it (headers of 26.5 and 27.2).
+/// So the content stands in a view with the window's appearance, which wins over the glass's. That
+/// the glass does switch behind a view this large was not seen: the build Mac has no display.
 enum OWGlass {
     /// THE SWITCH FOR THE WINDOWS. True: the system's glass, as the overlay has it. False: the
-    /// blur, on every macOS. For after the first look on a display: Apple keeps its glass for
-    /// controls and names blurs for whole windows, and a whole window of it has not been seen.
-    /// The overlay does not read this.
+    /// blur, on every macOS. Apple keeps its glass for controls and names blurs for whole windows.
+    /// The owner used 2.2.1's windows on a display and called them great (28 Dec 2026); which of the
+    /// two his Mac drew was not asked. The overlay does not read this.
     static let windowsUseSystemGlass = true
 
     /// By eye: the tint of the system's glass, the theme's page colour. Too clear: +0.10; too
@@ -19,16 +28,22 @@ enum OWGlass {
     static let tintLight: CGFloat = 0.20
     static let tintDark: CGFloat = 0.35
 
-    /// The system's glass with `content` filling it. Nil before macOS 26.
+    /// The system's glass with `content` filling it. Nil before macOS 26. `appearance` is the one of
+    /// the window it goes into.
     static func system(holding content: NSView, cornerRadius: CGFloat, in appearance: NSAppearance) -> NSView? {
         guard #available(macOS 26.0, *) else { return nil }
         let glass = NSGlassEffectView()
         glass.style = .regular   // not .clear: without frost, text behind competes with ours
         glass.cornerRadius = cornerRadius
-        glass.tintColor = tint(in: appearance)
-        glass.contentView = content
+        // The window's look is given to this view (`repaint`), not to `content`: taken out of the
+        // glass, for a solid theme, `content` follows its window again by itself.
+        let holder = NSView()
+        holder.addSubview(content)
+        pin(content, to: holder)
+        glass.contentView = holder
         // The header promises the content sits inside the glass, not that it fills it.
-        if content.isDescendant(of: glass) { pin(content, to: glass) }
+        if holder.isDescendant(of: glass) { pin(holder, to: glass) }
+        repaint(glass, in: appearance)
         return glass
     }
 
@@ -47,10 +62,13 @@ enum OWGlass {
         return effect
     }
 
-    /// Set the colours of a glass made here again: the theme or the appearance changed.
+    /// Set the look of a glass made here, its colours and the appearance of what stands in it: at the
+    /// start, and again when the theme or the window's appearance changed. Both in this one place, so
+    /// that they are never of two looks.
     static func repaint(_ view: NSView, in appearance: NSAppearance) {
         if #available(macOS 26.0, *), let glass = view as? NSGlassEffectView {
             glass.tintColor = tint(in: appearance)
+            glass.contentView?.appearance = appearance
         } else if let effect = view as? NSVisualEffectView {
             effect.material = standInMaterial(in: appearance)
         }
@@ -59,8 +77,12 @@ enum OWGlass {
     /// The page colour of the theme in force, in this appearance.
     static func page(in appearance: NSAppearance) -> UInt32 {
         let palettes = ThemeManager.activePalettes
-        let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        return dark ? palettes.dark.page : palettes.light.page
+        return isDark(appearance) ? palettes.dark.page : palettes.light.page
+    }
+
+    /// Whether a window with this appearance is a dark one.
+    static func isDark(_ appearance: NSAppearance) -> Bool {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
     }
 
     /// The glass's tint. For looks only: how the system weighs a tint's alpha is not documented,

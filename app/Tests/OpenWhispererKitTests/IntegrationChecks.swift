@@ -53,6 +53,27 @@ func integrationFailures() -> [String] {
     calls.note(userAgent: "curl/8.7.1", at: clock())
     check("an unknown caller costs no reading of the clock", clockReads == 0)
 
+    // An open stream counts as a call, for as long as it is open. A reader that connects again opens the
+    // new one before the old one has ended, or after.
+    let streams = IntegrationCalls()
+    check("note says who called", streams.note(userAgent: "hcGUI/1.5.0", at: 100) == .hcGUI
+          && streams.note(userAgent: "curl/8.7.1", at: 100) == nil && streams.note(userAgent: nil, at: 100) == nil)
+    streams.streamOpened(by: nil)
+    check("a stream of nobody known counts for nobody", streams.connected(at: 200) == [])
+    streams.streamOpened(by: .hcGUI)
+    check("an open stream counts, however long ago the call was", streams.connected(at: 5000) == [.hcGUI])
+    streams.streamOpened(by: .hcGUI)
+    streams.streamEnded(by: .hcGUI)
+    check("one of two streams has ended", streams.connected(at: 5000) == [.hcGUI])
+    streams.streamEnded(by: nil)
+    check("the end of a stream of nobody known counts for nobody", streams.connected(at: 5000) == [.hcGUI])
+    streams.streamEnded(by: .hcGUI)
+    check("the last stream has ended", streams.connected(at: 5000) == [])
+    streams.streamOpened(by: .hcGUI)
+    check("a stream after that counts again", streams.connected(at: 5000) == [.hcGUI])
+    streams.streamEnded(by: .hcGUI)
+    check("a call just before is still one when its stream has ended", streams.connected(at: 110) == [.hcGUI])
+
     // A row can't be drawn without these.
     for integration in Integration.allCases {
         for text in [integration.name, integration.whatItIs, integration.withOpenWhisperer, integration.limit, integration.whenItCalls]
@@ -77,6 +98,10 @@ func integrationFailures() -> [String] {
     check("hcGUI's limit names the Claude Code it does not speak for, whose voice is heard, and the way out",
           limit.contains("A Claude Code on this Mac that is connected above") && limit.contains("not by hcGUI")
           && limit.contains("in the voice of Settings → Voice") && limit.contains("Disconnect leaves it to hcGUI"))
+    // Its key p reads the last answer to any prompt. And the hook claims a prompt only when it is exactly
+    // the dictated words: hcGUI can take the rest.
+    check("hcGUI's limit names both exceptions, with hcGUI's hooks there too: on request, and a dictated prompt that was changed",
+          limit.contains("Those hooks also let hcGUI read a connected Claude Code aloud: on request, and when a dictated prompt was not sent exactly as dictated."))
     let when = Integration.hcGUI.whenItCalls
     check("hcGUI calls while its voice is on, and not only then",
           when.contains("once a second while its voice is on") && !when.contains("only"))
@@ -88,6 +113,7 @@ func integrationFailures() -> [String] {
           && Integration.statusText(isConnected: false) == "Not connected")
     check("a closed section names who is connected", Integration.summary(of: [.hcGUI]) == "hcGUI connected")
     check("a closed section says nothing of nobody", Integration.summary(of: []) == nil)
+    check("the help says that an open stream counts", Integration.help.contains("An open stream, a connection on which it is told each change, counts as a call."))
     check("the help names the window and the look", Integration.help.contains("\(Int(Integration.callWindow)) seconds")
           && Integration.help.contains(Integration.checkAgain))
     return failures

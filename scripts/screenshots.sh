@@ -2,13 +2,17 @@
 # Draws the pictures for the README and the website: builds the app, and has it draw its own Settings
 # window and overlay into PNG files (`--render-screenshots`). Works on a Mac without a display.
 #
-#   scripts/screenshots.sh <folder> [theme]     theme: lightglass (default), darkglass, champagne, …
+#   scripts/screenshots.sh <folder> [theme]     theme: lightglass, darkglass, champagne, …
+#
+# With no theme named the pictures are in Light Glass, as those in the README are. That is this script's
+# own choice, not the app's default: the default, Auto Glass (autoglass), follows the Mac, and such a
+# theme gives every picture twice, light and dark.
 #
 # The app is run from a folder shaped like its bundle, where its fonts, its logo and its hooks are, and
 # with a home folder made for it, so that no setting of this Mac is read or changed.
 set -euo pipefail
 
-fail() { echo "screenshots.sh: $1" >&2; exit 1; }
+fail() { echo "screenshots.sh: $*" >&2; exit 1; }
 
 [ $# -ge 1 ] && [ $# -le 2 ] && [ -n "$1" ] || fail "usage: scripts/screenshots.sh <folder> [theme]"
 OUT="$1"; THEME="${2:-lightglass}"
@@ -27,6 +31,17 @@ while :; do
 done
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+
+# The app takes its default for a theme it does not know, so an unknown one ends here, before anything
+# is built or drawn. The names are the app's own: the cases of OWTheme, as they are written there.
+THEMES="$(awk '/^public enum OWTheme: String/ { on = 1; next }
+    on && $1 != "case" { exit }
+    on { gsub(/"/, "", $NF); print $NF }' "$ROOT/app/Sources/OpenWhispererKit/OWTheme.swift")"
+[ -n "$THEMES" ] || fail "the app's themes could not be read from OWTheme.swift"
+known=
+for name in $THEMES; do [ "$name" != "$THEME" ] || known=1; done
+[ -n "$known" ] || fail "there is no theme \"$THEME\"; choose one of:" $THEMES
+
 . "$ROOT/app/sdk-select.sh"
 ow_use_buildable_sdk || exit 1
 (cd "$ROOT/app" && swift build)
@@ -45,6 +60,5 @@ mkdir -p "$STAND_IN_HOME/Library/Application Support/OpenWhisperer"
 printf '%s' "$THEME" > "$STAND_IN_HOME/Library/Application Support/OpenWhisperer/ui_theme"
 
 CFFIXED_USER_HOME="$STAND_IN_HOME" "$APP/MacOS/OpenWhisperer" --render-screenshots "$OUT"
-# The app takes its default for a name it does not know.
-grep -qx "theme: $THEME" "$OUT/screenshots.txt" || fail "there is no theme \"$THEME\"; the pictures are in another one"
+grep -qx "theme: $THEME" "$OUT/screenshots.txt" || fail "the app did not take the theme \"$THEME\"; the pictures are in another one"
 echo "Pictures in $OUT"

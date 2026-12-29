@@ -55,6 +55,23 @@ public enum OverlayFace: String, CaseIterable, Equatable {
     /// On glass, the opacity of the casing of the page colour around the wave's bars and the
     /// grip: 3:1 or more for the bars, same check.
     public static let casingOpacity: Double = 0.86
+    /// By eye: the dark plate LED Bars, Graph and Curtain keep on glass (their colours were made for a
+    /// dark face; on plain glass they failed on 17 Jul 2026).
+    public static let analyzerPlateOpacity: Double = 0.90
+
+    /// The filled face's opacity, over a blur. A light page needs to sit almost opaquely: the blur is a
+    /// dark material in both appearances, so at the original 0.75 it dominated and every light theme
+    /// came out the same muddy grey rather than its own colour.
+    public static func filledOpacity(lightPage: Bool) -> Double { lightPage ? 0.94 : 0.75 }
+
+    /// What LED Bars, Graph and Curtain stand on, in a light window and in a dark one: `page` is the
+    /// ground, and `ink` is what a line of text takes there (`OWThemeChecks`: 4.5:1). On glass that is
+    /// their dark plate, in every theme. The filled face has the theme's own page, but Cream keeps its
+    /// historic smoked-dark instrument face in both appearances.
+    public func ground(theme: OWTheme) -> (light: OWPalette, dark: OWPalette) {
+        let smoked = OWTheme.cream.palettes.dark
+        return self == .glass || theme == .cream ? (smoked, smoked) : theme.palettes
+    }
 }
 
 /// Whether the overlay is on screen.
@@ -68,6 +85,12 @@ public enum OverlayPresence {
     /// That time in words, for both explanations that name it: "8 to 20 seconds".
     static let lingerRange = "\(Int(linger(characters: 0))) to \(Int(linger(characters: .max))) seconds"
 
+    /// The menubar item that switches the overlay on and off. With "Show only while active" on, its
+    /// checkmark stands beside an overlay that is mostly not there, so the title says when it is.
+    public static func menuTitle(activeOnly: Bool) -> String {
+        activeOnly ? "Show Overlay While Active" : "Show Overlay"
+    }
+
     /// "Show only while active", in Settings; the explanation is behind the info icon next to it.
     public static let activeOnlyLabel = "Show only while active"
     public static let activeOnlyExplanation = "Hidden at rest. Shown while recording, transcribing and reading aloud, "
@@ -76,7 +99,8 @@ public enum OverlayPresence {
     /// Seconds it stays after the pointer left it, when the time above ran out under the pointer.
     public static let lingerAfterHover: TimeInterval = 3
     /// A recording shows the overlay only after this long, so a shortcut with the trigger key
-    /// (Ctrl+C with Ctrl as the key starts and cancels a recording) does not flash it.
+    /// (Ctrl+C with Ctrl as the key starts and cancels a recording) does not flash it. It takes the
+    /// name of who speaks away after the same time, for the same key (`OverlaySpeaker.shown`).
     public static let appearDelayForRecording: TimeInterval = 0.2
     /// Seconds it stays after a reply ended, and after a transcription that typed nothing.
     public static let graceAfterReply: TimeInterval = 1.5
@@ -201,9 +225,10 @@ public enum OverlayPlacement {
     /// Distance from the screen's edges where the overlay first appears.
     public static let margin: Double = 20
 
-    /// Which edge stays put while the overlay grows for text: the one nearer its edge of the
-    /// screen. At the bottom of the screen it grows upward; parked under the menu bar it grows
-    /// downward, where growing upward would put the wave behind the bar.
+    /// Which edge stays put while the overlay grows, for text or for the line that says who
+    /// speaks: the one nearer its edge of the screen. At the bottom of the screen it grows upward;
+    /// parked under the menu bar it grows downward, where growing upward would put the wave behind the
+    /// bar.
     public static func growsDown(_ frame: Rect, in visible: Rect) -> Bool {
         (visible.maxY - frame.maxY) < (frame.y - visible.y)
     }

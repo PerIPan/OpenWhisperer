@@ -7,11 +7,17 @@ import Foundation
 /// a program can stop its own words and never another agent's.
 ///
 /// `TTSHTTPServer` keeps a second one, for the WAVs that `POST /v1/audio/speech` makes.
-public struct ReplyQueue: Sendable {
-    public struct Item: Sendable, Equatable {
+public struct ReplyQueue: Sendable, PrintsNoText {
+    public struct Item: Sendable, Equatable, PrintsNoText {
         public let id: String
         public let text: String
         public let voice: String
+        /// Who speaks, when the program that sent the text said so (`SpeakerName`).
+        public let callerName: String?
+
+        public var description: String {
+            "text \(id) (\(text.count) characters, \(callerName == nil ? "no name" : "with a name"))"
+        }
     }
 
     /// Where a text was when it was removed.
@@ -34,16 +40,20 @@ public struct ReplyQueue: Sendable {
 
     public init() {}
 
+    public var description: String {
+        "now \(current?.description ?? "nothing"), \(waiting.count) waiting"
+    }
+
     /// Nothing is spoken and nothing waits.
     public var isIdle: Bool { current == nil && waiting.isEmpty }
     public var isFull: Bool { waiting.count >= Self.maxWaiting }
 
     /// Queue `text` behind the others. Returns its id, or nil when the queue is full.
-    public mutating func add(text: String, voice: String) -> String? {
+    public mutating func add(text: String, voice: String, callerName: String? = nil) -> String? {
         guard !isFull else { return nil }
         // Not a running number: a program can still hold an id from before the app was started
         // again, and that must not name somebody else's text.
-        let item = Item(id: UUID().uuidString, text: text, voice: voice)
+        let item = Item(id: UUID().uuidString, text: text, voice: voice, callerName: callerName)
         waiting.append(item)
         return item.id
     }

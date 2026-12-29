@@ -50,6 +50,10 @@ func mcpServerFailures() -> [String] {
         if props?["voice"] == nil { failures.append("tools/list: speak missing voice property") }
         // Pocket TTS has no speed (3 Nov 2026: the only engine), so the tool offers none.
         if props?["speed"] != nil { failures.append("tools/list: speak still offers speed, which nothing applies") }
+        // Nor who speaks (`from` of `/v1/audio/play`): asked for a name, a model would invent one.
+        if props.map({ Set($0.keys) }) != ["text", "voice"] {
+            failures.append("tools/list: speak takes a text and a voice only, got \(props?.keys.sorted() ?? [])")
+        }
         // A model reading the schema must not be pointed at ids of removed engines.
         let voiceDescription = (props?["voice"] as? [String: Any])?["description"] as? String ?? ""
         for dead in ["Kokoro", "supertonic", "af_heart", "bf_emma"] where voiceDescription.contains(dead) {
@@ -93,6 +97,15 @@ func mcpServerFailures() -> [String] {
         } else { failures.append("tools/call: response not decodable") }
     default:
         failures.append("tools/call(speak): expected .speak outcome")
+    }
+
+    // A client that sends `from` all the same: it is no part of what is said or answered.
+    if case let .speak(response, text, voice) = req(#"{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello there","from":"atlas"}}}"#) {
+        if text != "hello there" || voice != nil || String(decoding: response, as: UTF8.self).contains("atlas") {
+            failures.append("tools/call: `from` must be ignored, got text \(text.debugDescription), voice \(voice ?? "nil"), answer \(String(decoding: response, as: UTF8.self))")
+        }
+    } else {
+        failures.append("tools/call(with from): expected .speak outcome")
     }
 
     // Muted (#51): speak plays nothing and TELLS the model, so it neither retries nor claims
@@ -271,6 +284,27 @@ func mcpServerFailures() -> [String] {
         } else { failures.append("list_voices tool: invalid response shape") }
     default:
         failures.append("list_voices tool: expected .json outcome")
+    }
+
+    // An id that is no finite number: JSONSerialization reads -1e309 as minus infinity, and raises an
+    // Objective-C exception when it is to write one. `try?` does not catch that, so one such request ended
+    // the whole app. Without the guard in `encode` this check does not fail: it ends the test runner.
+    for id in ["-1e309", "[-1e400]", #"{"a":[-1e400]}"#] {
+        for method in ["ping", "no/such/method"] {
+            guard case let .json(data) = req(#"{"jsonrpc":"2.0","id":\#(id),"method":"\#(method)"}"#), let r = decode(data),
+                  r["id"] is NSNull, ((r["error"] as? [String: Any])?["code"] as? Int) == -32603 else {
+                failures.append("\(method) with the id \(id): expected the answer \"Internal error\" (-32603) with the id null")
+                continue
+            }
+        }
+    }
+    // Every other id comes back as it was sent, a very large one too.
+    for id in ["0", "-7", "1.5", #""x""#, "null", "true", "123456789012345678901234567890", "-1e308", #"["a",1]"#] {
+        guard case let .json(data) = req(#"{"jsonrpc":"2.0","id":\#(id),"method":"ping"}"#), let r = decode(data), r["result"] != nil,
+              let sent = decode(Data(#"{"id":\#(id)}"#.utf8))?["id"] as? NSObject, sent.isEqual(r["id"]) else {
+            failures.append("ping with the id \(id): the id must come back as it was sent")
+            continue
+        }
     }
 
     return failures

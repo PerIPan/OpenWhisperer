@@ -121,14 +121,14 @@ enum ModelStorage {
             ("Whisper STT model", WhisperHub.size(in: Paths.whisperHubFolder)),
             ("Whisper STT model in Documents/huggingface, where other apps may use it too", WhisperHub.size(in: sharedWhisperHub)),
         ] + locations.map { ($0.name, size(of: $0.url)) }
-        let lines = sizes.filter { $0.1 > 0 }.map { "•  \($0.0) — \(format($0.1))" }
+        let lines = sizes.filter { $0.1 > 0 }.map { "•  \($0.0): \(format($0.1))" }
         return (lines, sizes.reduce(0) { $0 + $1.1 })
     }
 
     /// Human-readable confirmation body: what gets removed + how much space it frees.
     static func confirmationMessage() -> String {
         let (lines, total) = breakdown()
-        guard total > 0 else { return "No downloaded models were found — nothing to delete." }
+        guard total > 0 else { return "No downloaded models were found. Nothing to delete." }
         return OldVoiceFiles.deleteModelsMessage(lines: lines, freed: format(total), removedEngines: removedEnginesOnDisk())
     }
 

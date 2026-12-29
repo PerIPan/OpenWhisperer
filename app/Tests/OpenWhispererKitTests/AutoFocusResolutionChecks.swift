@@ -56,10 +56,23 @@ func autoFocusResolutionFailures() -> [String] {
     let lines: [(DeliveryRefusal, String)] = [
         (.focusAppNotOpen(appName: "Ghostty"), "Not typed: Ghostty is not open (App Focus)."),
         (.targetQuit, "Not typed: the app you dictated into has quit."),
+        (.noAppToTypeInto, "Not typed: no app to type into."),
         (.notInFront(appName: "iTerm2"), "Not typed: iTerm2 did not come to the front."),
         (.notSubmitted(appName: "Mail"), "Typed, not sent: Mail did not come to the front."),
         (.enterNotPressed(appName: "Terminal"), "Not sent: Terminal did not come to the front."),
         (.partlyTyped(appName: "Ghostty"), "Typed only in part: Ghostty is no longer in front."),
+        // Not "did not come to the front": it was in front, with a menu of Open Whisperer open over it.
+        (.openWhispererInUse(.firstText), "Not typed: a menu or a window of Open Whisperer was in use."),
+        (.openWhispererInUse(.moreText), "Typed only in part: a menu or a window of Open Whisperer was in use."),
+        (.openWhispererInUse(.enter(afterText: true)), "Typed, not sent: a menu or a window of Open Whisperer was in use."),
+        (.openWhispererInUse(.enter(afterText: false)), "Not sent: a menu or a window of Open Whisperer was in use."),
+        // The list of apps is under Privacy & Security; the Accessibility in the sidebar has none.
+        (.typingNotAllowed(inPart: false),
+         "Not typed: Open Whisperer is not allowed in System Settings, Privacy & Security, Accessibility."),
+        (.typingNotAllowed(inPart: true),
+         "Typed only in part: Open Whisperer is no longer allowed in System Settings, Privacy & Security, Accessibility."),
+        (.typingFailed(inPart: false), "Not typed: macOS made no key event."),
+        (.typingFailed(inPart: true), "Typed only in part: macOS made no key event for the rest."),
         (.nothingHeard, "Nothing heard."),
         (.partMissing, "Not typed: a part of the dictation could not be transcribed."),
         (.endMissing, "Typed, not sent: the last part could not be transcribed."),

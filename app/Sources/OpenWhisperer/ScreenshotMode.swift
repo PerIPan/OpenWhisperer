@@ -29,7 +29,8 @@ enum ScreenshotMode {
         let home = SnapshotHome.enter(mode: "render-screenshots", settings: [
             "stt_vocabulary": "Open Whisperer\nPocket TTS\nWhisperKit\n",
         ])
-        actAsOnADisplay()
+        SnapshotDrawing.actAsOnADisplay()
+        drawTitlebarsAsActive()
         let app = StagedApp()
         app.stage(.ready)
         // Connected by the app itself, in the agents' files of this home folder.
@@ -45,10 +46,9 @@ enum ScreenshotMode {
         var report = ["theme: \(theme.rawValue)"]
         var failed = false
         func save(_ png: Data?, as name: String, _ size: NSSize, faults: [String] = []) {
-            var line = "\(name).png: \(WindowSnapshotMode.measure(size))"
+            var line = "\(name).png: \(SnapshotDrawing.measure(size))"
             if let png, (try? png.write(to: out.appendingPathComponent("\(name).png"))) != nil {
-                let pixels = NSBitmapImageRep(data: png)
-                line += ", picture \(pixels?.pixelsWide ?? 0)x\(pixels?.pixelsHigh ?? 0) px, \(png.count / 1024) KB"
+                line += ", \(SnapshotDrawing.pixels(of: png)), \(png.count / 1024) KB"
             } else {
                 line += ", NOT WRITTEN"
                 failed = true
@@ -80,7 +80,8 @@ enum ScreenshotMode {
             }
             autoreleasepool {
                 let staged = TranscriptionOverlay.shared.stage(overlay, screen: OverlaySnapshotMode.screen)
-                save(staged.flatMap(picture), as: "overlay" + suffix, staged?.size ?? .zero)
+                save(staged.flatMap(picture), as: overlay.name + suffix, staged?.size ?? .zero,
+                     faults: SnapshotDrawing.blur(of: staged?.content).map { [$0] } ?? [])
             }
         }
         let listing = report.joined(separator: "\n") + "\n"
@@ -113,8 +114,7 @@ enum ScreenshotMode {
 
     /// The next dictation is being recorded while the text of the last one is still in view, as it is
     /// for some seconds in the app's own settings. Wider than the overlay starts out (180), as if
-    /// dragged: the sentence stands on one line. Not "Speaking": that wave is drawn by the clock,
-    /// so every picture of it would be another one.
+    /// dragged: the sentence stands on one line.
     private static let overlay = TranscriptionOverlay.Scene(
         name: "overlay", width: 240, recorder: .recording, texts: ["Get me the project summary."],
         newestIsFresh: true, levels: OverlaySnapshotMode.speech)
@@ -136,21 +136,14 @@ enum ScreenshotMode {
 
     // MARK: - Drawing
 
-    /// Two answers a window gets from a display and from the user, given for them, before any window
-    /// is made: it is on a display with two pixels per point (without a display the answer is one,
-    /// and every text is drawn at half the picture's sharpness), and a window with a titlebar is the
-    /// active one. AppKit then draws its own active titlebar. Its second question is not a public one:
-    /// should a macOS stop asking it, the titlebar is drawn grey, as that of a window behind another.
+    /// An answer a window gets from the user, given for it before any window is made: a window with a
+    /// titlebar is the active one. AppKit then draws its own active titlebar. The question is not a
+    /// public one: should a macOS stop asking it, the titlebar is drawn grey, as that of a window
+    /// behind another.
     @MainActor
-    private static func actAsOnADisplay() {
-        func answer(_ question: Selector, _ block: Any) {
-            guard let method = class_getInstanceMethod(NSWindow.self, question) else { return }
-            method_setImplementation(method, imp_implementationWithBlock(block))
-        }
-        let pixels: @convention(block) (NSWindow) -> CGFloat = { _ in SnapshotDrawing.scale }
+    private static func drawTitlebarsAsActive() {
         let isActive: @convention(block) (NSWindow) -> Bool = { $0.styleMask.contains(.titled) }
-        answer(#selector(getter: NSWindow.backingScaleFactor), pixels)
-        answer(NSSelectorFromString("hasKeyAppearance"), isActive)
+        SnapshotDrawing.answer(NSSelectorFromString("hasKeyAppearance"), isActive)
     }
 
     @MainActor

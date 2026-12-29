@@ -17,7 +17,6 @@ struct GeneralTab: View {
     @State private var loginItemError: String?
     private static let loginItemQueue = DispatchQueue(label: "com.openwhisperer.login-item", qos: .userInitiated)
     @State private var diagnosticsCopied = false
-    @State private var selectedMode: InteractionMode = .holdToTalk
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -37,7 +36,7 @@ struct GeneralTab: View {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    .help("Lets the app type dictated text into the focused app — the clipboard is never touched.")
+                    .help("Lets the app type dictated text into the focused app. The clipboard is never touched.")
 
                     OWPermissionRow(label: "Microphone", granted: dictationManager.recorder.micPermission) {
                         dictationManager.recorder.openMicSettings()
@@ -45,7 +44,7 @@ struct GeneralTab: View {
                     .help("Lets the app record your microphone to capture dictation.")
 
                     // Hands-free only — don't nag for a grant the current mode never uses.
-                    if selectedMode == .handsFree {
+                    if dictationManager.interactionMode == .handsFree {
                         OWPermissionRow(label: "Speech Recognition",
                                         granted: dictationManager.keywordDetector.permissionGranted) {
                             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition") {
@@ -66,13 +65,12 @@ struct GeneralTab: View {
         }
         // Version now lives in the tab bar (right of the tabs), so no footer here.
         .onAppear {
-            selectedMode = InteractionMode.load()
             // Re-read mic/speech authorization on every appearance so a grant (or
             // revocation) made in System Settings shows up without relaunching.
             // Accessibility has its own continuous poll. Speech only in hands-free —
             // otherwise we'd re-request a permission that mode never uses.
             dictationManager.recorder.checkPermission()
-            if selectedMode == .handsFree {
+            if dictationManager.interactionMode == .handsFree {
                 dictationManager.keywordDetector.checkPermission()
             }
             updateLoginItem()
@@ -140,6 +138,13 @@ struct GeneralTab: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// The pane's name as macOS shows it: Apple's Mac User Guide has "Login Items" for macOS 14 and
+    /// "Login Items & Extensions" for macOS 15 and later.
+    private static var loginItemsPane: String {
+        if #available(macOS 15, *) { return "Login Items & Extensions" }
+        return "Login Items"
+    }
+
     /// Set-once preference, so it sits last — below Permissions, which is the tab's
     /// actionable content (a missing grant breaks dictation outright).
     private var startupCard: some View {
@@ -156,7 +161,7 @@ struct GeneralTab: View {
                 ))
                 if loginItem == .requiresApproval {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("Not on yet: macOS asks for your approval. Turn Open Whisperer on under Login Items in System Settings.")
+                        Text("Not on yet: macOS asks for your approval. Turn Open Whisperer on in System Settings, General, \(Self.loginItemsPane).")
                             .font(OWFont.caption(11))
                             .foregroundColor(OWColor.warn)
                             .fixedSize(horizontal: false, vertical: true)
@@ -193,7 +198,7 @@ struct GeneralTab: View {
     /// Speech Recognition is hands-free-only, so it counts toward "all granted" only in
     /// that mode — otherwise a hold-to-talk user who never granted it reads as incomplete.
     private var allPermissionsGranted: Bool {
-        let speechNeeded = selectedMode == .handsFree
+        let speechNeeded = dictationManager.interactionMode == .handsFree
         return accessibilityManager.isGranted
             && dictationManager.recorder.micPermission
             && (!speechNeeded || dictationManager.keywordDetector.permissionGranted)
@@ -215,7 +220,7 @@ struct GeneralTab: View {
                         Text("Open Whisperer")
                             .font(OWFont.title(17))
                             .foregroundColor(OWColor.ink)
-                        Text("Voice mode for your coding agent — dictation in, spoken replies out. Everything runs on this Mac; nothing you say or type leaves it.")
+                        Text("Voice mode for your coding agent: dictation in, spoken replies out. Everything runs on this Mac; nothing you say or type leaves it.")
                             .font(OWFont.caption(11))
                             .foregroundColor(OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
@@ -246,10 +251,10 @@ struct GeneralTab: View {
                 // copy in this card has already shipped stale once.
                 engineRow(icon: "waveform",
                           title: "Speech to text",
-                          detail: "\(SpeechTranscriber.activeChoice.displayName) — on this Mac, \(SettingsData.supportedLanguages.count) languages")
+                          detail: "\(dictationManager.speechModel.displayName): on this Mac, \(SettingsData.supportedLanguages.count) languages")
                 engineRow(icon: "speaker.wave.2",
                           title: "Text to speech",
-                          detail: "Pocket TTS — \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
+                          detail: "Pocket TTS: \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
 
                 OWInternalDivider()
 
@@ -283,7 +288,9 @@ struct GeneralTab: View {
 
     @ViewBuilder
     private var modelLoadingBanner: some View {
-        let sttLoading = !dictationManager.sttModelReady && !dictationManager.sttFailed
+        // The translation model's files are on their way too, while the normal model works.
+        let sttLoading = !dictationManager.sttFailed
+            && (!dictationManager.sttModelReady || dictationManager.translationDownload == .running)
         // The server is up as soon as its port is bound; replies are spoken only once the selected
         // voice's model is ready (owner, 3 Nov 2026: no other voice stands in meanwhile).
         let ttsLoading = serverManager.status == .starting || serverManager.voiceState().isWorking
@@ -302,6 +309,16 @@ struct GeneralTab: View {
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
+                    if dictationManager.translateToEnglish {
+                        Text(TranslationModelText.failedNote)
+                            .font(OWFont.caption(11))
+                            .foregroundColor(OWColor.inkSoft)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(action: { TranslateToggle.request(false, on: dictationManager) }) {
+                            Label(TranslationModelText.switchOff, systemImage: "arrow.uturn.backward").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(OWRowButtonStyle())
+                    }
                     HStack(spacing: 6) {
                         Button(action: { dictationManager.retrySTT() }) {
                             Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)

@@ -30,6 +30,14 @@ public struct OverlaySize: Equatable {
         return OverlaySize(width: w, height: h)
     }
 
+    /// The size after the user has dragged an edge: the width the window now has, and a height that is
+    /// changed by as much as the drag changed the window's. Never the window's own height: LED Bars is a
+    /// line higher while it says who speaks, a name can come or go during the drag, and stored it would
+    /// make the overlay higher for good. With Wave the height is not the user's: `change` is 0 then.
+    public func dragged(toWidth width: Double, heightBy change: Double) -> OverlaySize {
+        OverlaySize(width: width, height: height + change)
+    }
+
     /// The canonical pref-file representation.
     public var fileValue: String { "\(Int(width))x\(Int(height))" }
 }

@@ -6,6 +6,7 @@ import Foundation
 ///   system's white text on white cards, as first-run setup did through 2.1.1.
 /// - Every titled window has the backdrop, and only `ThemeManager` makes one see-through, only
 ///   while the backdrop draws glass in it: `windowGlassFailures`.
+/// - What stands in the system's glass has the look of its window, given in one place: `glassLookFailures`.
 /// - The logo is drawn by `OWAppLogo`, which cuts off the white corners of the icon file.
 /// - The trigger key is stored in one place, which also puts it in force. Through 2.1.1 two pickers
 ///   stored it and neither did, so the new key worked only after a restart.
@@ -47,6 +48,7 @@ func appWindowFailures() -> [String] {
     }
     if windows == 0 { failures.append("no window found in app/Sources/OpenWhisperer — the window check reads nothing") }
     failures += windowGlassFailures(in: code, count: count)
+    failures += glassLookFailures(in: code, count: count)
 
     if code["SettingsControls.swift"]?.contains(".clipShape(RoundedRectangle(cornerRadius: side * 0.2237, style: .continuous))") != true {
         failures.append("OWAppLogo must cut the icon to the shape macOS gives it: the file has white corners")
@@ -147,6 +149,51 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
     }
     if count(#"\.isOpaque\s*="#, manager) != 1 || count(#"\.titlebarAppearsTransparent\s*="#, manager) != 1 {
         failures.append("ThemeManager must decide in one place, paintGround, whether a window is see-through")
+    }
+    return failures
+}
+
+/// The system's glass gives its content a look of its own, light or dark, and may choose it by what is
+/// behind the window. Auto Glass has a palette for each, so its plates would turn dark on a light tint,
+/// under a window's title that stays black. What keeps that away: `OWGlass` alone gives a look to what
+/// stands in the glass, the window's, in the call that sets the tint; and it is asked to again by one
+/// that stands outside the glass and hears of every change, the backdrop here and the overlay's window
+/// in `overlayWindowFailures`.
+private func glassLookFailures(in code: [String: String], count: (String, String) -> Int) -> [String] {
+    var failures: [String] = []
+    let glass = code["OWGlass.swift"] ?? ""
+    let repaint = functionBody(named: "repaint", in: glass) ?? ""
+    for line in ["glass.tintColor = tint(in: appearance)\n", "glass.contentView?.appearance = appearance\n"] where !repaint.contains(line) {
+        failures.append("OWGlass.repaint must hold \"\(line.dropLast())\": the tint and what stands in the glass are of one look, the window's")
+    }
+    for (pattern, what) in [(#"\.tintColor\s*=[^=]"#, "the glass's tint"), (#"\.appearance\s*=[^=]"#, "the look of what stands in the glass")]
+    where count(pattern, glass) != 1 {
+        failures.append("OWGlass must set \(what) in one place, repaint (\(count(pattern, glass)) found)")
+    }
+    let system = functionBody(named: "system", in: glass) ?? ""
+    for line in ["holder.addSubview(content)\n", "glass.contentView = holder\n", "repaint(glass, in: appearance)\n"] where !system.contains(line) {
+        failures.append("OWGlass.system must hold \"\(line.dropLast())\": a view of its own carries the look from the start, or the content keeps a stale one when it leaves the glass for a solid theme")
+    }
+    // The picture modes choose light or dark for a theme that follows the Mac, as the Mac does.
+    let mayGiveALook = ["OWGlass.swift", "ThemeManager.swift", "OverlaySnapshotMode.swift", "WindowSnapshotMode.swift", "ScreenshotMode.swift"]
+    for (name, text) in code where !mayGiveALook.contains(name) {
+        if count(#"\.appearance\s*=[^=]|\.preferredColorScheme\(|\.colorScheme\(|\.environment\(\s*\\\.colorScheme\b"#, text) > 0 {
+            failures.append("\(name) gives a view or a window a look of its own — ThemeManager gives it to the windows, OWGlass to what stands in the glass")
+        }
+    }
+    // Without a condition: a repaint that is skipped once leaves the old look for good.
+    if count(#"^\s*if #available\(macOS 26\.0, \*\), let glass = view as\? NSGlassEffectView \{\s+glass\.tintColor = [^\n]+\s+glass\.contentView\?\.appearance = appearance\s+\}"#, repaint) != 1 {
+        failures.append("OWGlass.repaint must set the tint and the look first and without a condition")
+    }
+    for (name, text) in code where count(#"\bOWGlass\.system\("#, text) != (["OWBackdrop.swift", "TranscriptionOverlay.swift"].contains(name) ? 1 : 0) {
+        failures.append("\(name) makes the system's glass — only the backdrop and the overlay may, which repaint it")
+    }
+    let backdrop = code["OWBackdrop.swift"] ?? ""
+    let told = (functionBody(named: "viewDidChangeEffectiveAppearance", in: backdrop) ?? "").split(whereSeparator: \.isNewline)
+        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    if told != ["super.viewDidChangeEffectiveAppearance()", "repaintGlass()"]
+        || functionBody(named: "repaintGlass", in: backdrop)?.contains("if let glass { OWGlass.repaint(glass, in: effectiveAppearance) }") != true {
+        failures.append("OWBackdropView must repaint its glass when its own look changes: the fills in the glass do not hear of it")
     }
     return failures
 }

@@ -1,5 +1,6 @@
 import Foundation
 import OpenWhispererKit
+import os
 import WhisperKit
 
 /// In-process Whisper speech-to-text via WhisperKit (CoreML / ANE).
@@ -10,9 +11,11 @@ import WhisperKit
 actor SpeechTranscriber {
     enum TranscriberError: LocalizedError {
         case loadFailed(String)
+        case filesMissing
         var errorDescription: String? {
             switch self {
             case .loadFailed(let why): return "Speech model failed to load: \(why)"
+            case .filesMissing: return "Not all files of the speech model were downloaded."
             }
         }
     }
@@ -107,7 +110,7 @@ actor SpeechTranscriber {
     /// needs to ask the user for a download first. Sizes differ per checkpoint — see
     /// `STTModelChoice.approximateDownloadDescription`.
     static func isModelCached(_ choice: STTModelChoice) -> Bool {
-        STTModelChoice.isDownloaded(in: cachedModelFolder(for: choice))
+        choice.isDownloaded(in: cachedModelFolder(for: choice))
     }
 
     static var isModelCached: Bool { isModelCached(activeChoice) }
@@ -192,6 +195,44 @@ actor SpeechTranscriber {
         }
     }
 
+    /// Fetch a checkpoint's files and nothing more: the resident model stays and goes on working.
+    /// What has arrived stays on disk, and the next fetch goes on from there. One at a time: two
+    /// would write into the same unfinished file, so this returns only when nothing writes any more.
+    /// It succeeds only with the model on disk: offline, the downloader is content with a part of it.
+    ///
+    /// Cancelled, it stops at the next piece of a large file (10 MB), not at once. Small files still
+    /// come, and on a dead line it ends when WhisperKit gives up: after about 20 s in the middle of a
+    /// file, up to a minute between two. The cancel only raises a flag, because WhisperKit (1.2.0)
+    /// can't be cancelled between two files: the app can crash, or the next file goes on coming by
+    /// itself (`DownloadStop`). The download cancels itself, from its own report. Should a later
+    /// WhisperKit report from another task, the download is not cancelled, and simply finishes.
+    static func download(_ choice: STTModelChoice,
+                         progress: @escaping @Sendable (Double) -> Void) async throws {
+        let base = hubBase
+        let files = ModelDownloadFiles(of: choice, in: base)
+        files.makeResumable()
+        let stop = OSAllocatedUnfairLock(initialState: DownloadStop())
+        let fetch = Task {
+            _ = try await WhisperKit.download(
+                variant: choice.modelName,
+                downloadBase: base,
+                progressCallback: { report in
+                    progress(choice.downloadedFraction(
+                        bytesHere: files.bytesHere, isOver: report.completedUnitCount >= report.totalUnitCount))
+                    if stop.withLock({ $0.isDue(finishedFiles: report.completedUnitCount, fraction: report.fractionCompleted) }) {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
+                }
+            )
+        }
+        let result = await withTaskCancellationHandler { await fetch.result } onCancel: { stop.withLock { $0.ask() } }
+        // Cancelled, WhisperKit returns before its own writer has ended. In a task of its own, because
+        // in this one, which may be cancelled, no sleep would wait.
+        await Task { while files.areBeingWritten { try? await Task.sleep(nanoseconds: 10_000_000) } }.value
+        try result.get()
+        guard isModelCached(choice) else { throw TranscriberError.filesMissing }
+    }
+
     /// Whether this Mac must run the checkpoint's audio encoder on the GPU
     /// (`STTModelChoice.encoderNeedsGPU` says why).
     private static func encoderNeedsGPU(_ choice: STTModelChoice) -> Bool {
@@ -237,11 +278,7 @@ actor SpeechTranscriber {
             // the tokenizer still comes from the normal load, so on failure we just
             // fall through and let the load-time download surface its own error.
             do {
-                _ = try await WhisperKit.download(
-                    variant: modelName,
-                    downloadBase: hubBase,
-                    progressCallback: { progress($0.fractionCompleted) }
-                )
+                try await download(choice, progress: progress)
             } catch {
                 NSLog("SpeechTranscriber: pre-download failed (\(error)); falling back to load-time download")
             }
@@ -325,14 +362,6 @@ actor SpeechTranscriber {
             NSLog("SpeechTranscriber: \(cut) of \(decoded.count) parts end at the model's token limit; text may be missing there")
         }
         return Transcript(pieces: decoded.map(\.text))
-    }
-
-    private struct DecodedPart {
-        /// Nil when the part failed.
-        var text: String?
-        var error: Error?
-        /// The model stopped for want of room, not at the end of the speech.
-        var reachedLimit = false
     }
 
     /// One result per part, in order; each part fits the model's window.

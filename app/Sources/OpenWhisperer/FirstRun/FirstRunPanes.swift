@@ -37,7 +37,7 @@ struct FirstRunPermissionsPane: View {
 
                 if !accessibilityManager.isGranted || !dictationManager.recorder.micPermission {
                     OWInternalDivider()
-                    Text("You can grant these later in Settings → General — dictation just won't work until you do.")
+                    Text("You can grant these later in Settings → General. Dictation won't work until you do.")
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.warn)
                         .fixedSize(horizontal: false, vertical: true)
@@ -52,7 +52,6 @@ struct FirstRunPermissionsPane: View {
 struct FirstRunDictatePane: View {
     @EnvironmentObject var dictationManager: DictationManager
 
-    @State private var selectedMode: InteractionMode = .holdToTalk
     @State private var selectedPTTKey = PTTKey.ctrl
     @State private var selectedLanguage = "en"
 
@@ -60,22 +59,19 @@ struct FirstRunDictatePane: View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 OWPickerRow(label: "Mode", labelWidth: 78) {
-                    OWMenuPicker(selection: $selectedMode,
+                    OWMenuPicker(selection: Binding(get: { dictationManager.interactionMode },
+                                                    set: { dictationManager.choose($0) }),
                                  options: InteractionMode.allCases.map { (id: $0, label: $0.label) })
                         .frame(maxWidth: .infinity)
                 }
-                .onChange(of: selectedMode) { _, newValue in
-                    newValue.save()
-                    dictationManager.interactionMode = newValue
-                }
 
-                Text(selectedMode.description)
+                Text(dictationManager.interactionMode.description)
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
-                if selectedMode != .handsFree {
+                if dictationManager.interactionMode != .handsFree {
                     OWPickerRow(label: "Trigger key", labelWidth: 78) {
                         OWMenuPicker(selection: Binding(get: { selectedPTTKey },
                                                         set: { selectedPTTKey = $0; TriggerKey.choose($0) }),
@@ -101,7 +97,7 @@ struct FirstRunDictatePane: View {
 
                 // Sets the expectation the roster's tiers exist to set, without dragging the
                 // full three-tier explanation into first run.
-                Text("English by default. Pinning the language you actually speak beats Auto-detect — detection costs a decoder pass and is least reliable on short clips.")
+                Text("English by default. Pinning the language you actually speak beats Auto-detect: detection costs a decoder pass and is least reliable on short clips.")
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -111,7 +107,6 @@ struct FirstRunDictatePane: View {
     }
 
     private func load() {
-        selectedMode = InteractionMode.load()
         selectedPTTKey = TriggerKey.stored
         // Membership-checked like `DictationTab.load()`: an unrecognized code from a stale
         // `stt_language` would otherwise show as a raw string in the picker's label instead
@@ -160,7 +155,7 @@ struct FirstRunVoicePane: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Play a sample")
-                        .help("Hear this voice read a fixed sample in its own language. It previews the voice, not the persona — a persona changes the words the model writes, not how the voice sounds.")
+                        .help("Hear this voice read a fixed sample in its own language. It previews the voice, not the persona: a persona changes the words the model writes, not how the voice sounds.")
                     }
                 }
                 .onChange(of: selectedVoice) { _, newValue in
@@ -336,7 +331,7 @@ struct FirstRunAgentPane: View {
     private func nextStep(for platform: Platform) -> String? {
         switch platform {
         case .claudeCode: return "Start a new Claude Code session to pick up the hook."
-        case .codexCLI: return "Codex skips untrusted hooks — approve the Open Whisperer hook once when Codex prompts you, or dictated turns stay silent."
+        case .codexCLI: return "Codex skips untrusted hooks. Approve the Open Whisperer hook once when Codex prompts you, or dictated turns stay silent."
         case .pi: return "Run /reload in Pi to load the extension."
         case .antigravity: return "Start a new agy session to pick up the hook."
         }

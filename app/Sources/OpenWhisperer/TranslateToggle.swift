@@ -3,7 +3,8 @@ import OpenWhispererKit
 
 /// The one place "Translate to English" is turned on or off.
 ///
-/// Two surfaces offer it — the menubar dropdown and Settings → Advanced — and both must ask
+/// Two surfaces offer it — the menubar dropdown and Settings → Advanced (a third, the banner of a
+/// failed model in General, only switches it off) — and both must ask
 /// for the same consent before the same ~948 MB download, so the flow lives here rather than
 /// being written twice.
 ///
@@ -35,15 +36,8 @@ enum TranslateToggle {
         let alert = NSAlert()
         ThemeManager.styleAlert(alert)
         alert.alertStyle = .informational
-        alert.messageText = "Download the translation model?"
-        alert.informativeText = """
-            Translating needs a different speech model — the fast one used by default cannot \
-            translate at all.
-
-            One-time download of \(STTModelChoice.translating.approximateDownloadDescription), \
-            then a few minutes to compile it for the Neural Engine. Dictation is unavailable \
-            while it prepares.
-            """
+        alert.messageText = TranslationModelText.question
+        alert.informativeText = TranslationModelText.explanation
         alert.addButton(withTitle: "Download")
         alert.addButton(withTitle: "Cancel")
         NSApp.activate(ignoringOtherApps: true)

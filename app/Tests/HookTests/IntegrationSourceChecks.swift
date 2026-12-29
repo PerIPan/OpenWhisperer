@@ -50,8 +50,19 @@ func integrationSourceFailures() -> [String] {
     } else {
         failures.append("TTSHTTPServer.route() must check the caller, then have \(note), then answer")
     }
-    if !server.contains(#"userAgent: headerValue("user-agent:")"#) {
-        failures.append("TTSHTTPServer.parse() must read the User-Agent as it reads Origin and Host")
+
+    // A program that reads the stream calls once and then only listens: its open stream counts. Each one
+    // that is counted ends where its connection is taken out, or the light stays on for good.
+    if !(functionBody(named: "route", in: server) ?? "").contains("let caller = Self.\(note)")
+        || !(functionBody(named: "openStream", in: server) ?? "").contains("Self.integrationCalls.streamOpened(by: caller)")
+        || functionBody(named: "endStream", in: server)?.range(
+            of: #"guard let \(conn, caller\) = streams\.removeValue\(forKey: id\) else \{ return \}[\s\S]*Self\.integrationCalls\.streamEnded\(by: caller\)"#,
+            options: .regularExpression) == nil {
+        failures.append("TTSHTTPServer must count a stream for the caller that note() named, and end it once, with its connection")
+    }
+    for call in ["streamOpened(by: ", "streamEnded(by: "] {
+        let calls = code.values.reduce(0) { $0 + count("integrationCalls.\(call)", in: $1) }
+        if calls != 1 { failures.append("integrationCalls.\(call)…) must be called in one place, found \(calls)") }
     }
 
     // The header goes to that one place: not to a log, not to a file.
@@ -82,8 +93,14 @@ func integrationSourceFailures() -> [String] {
     let readme = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("README.md"), encoding: .utf8)) ?? ""
     // Only "this Mac" is not the README's: it can be read on another one.
     let limit = Integration.hcGUI.limit.replacingOccurrences(of: "on this Mac", with: "on the same Mac")
-    for sentence in [Integration.hcGUI.withOpenWhisperer, limit, Integration.hcGUI.whenItCalls] where !readme.contains(sentence) {
-        failures.append("README.md must say of hcGUI word for word what the app says: \"\(sentence)\"")
+    // Only where the README describes the section: a release note of old says one of them too, and never changes.
+    guard let start = readme.range(of: "The tab ends with **Integrations**"),
+          let end = readme.range(of: "**Advanced**", range: start.upperBound..<readme.endIndex) else {
+        return failures + ["README.md must describe Integrations, from \"The tab ends with **Integrations**\" to \"**Advanced**\""]
+    }
+    for sentence in [Integration.hcGUI.withOpenWhisperer, limit, Integration.hcGUI.whenItCalls]
+    where !readme[start.lowerBound..<end.lowerBound].contains(sentence) {
+        failures.append("README.md must say of hcGUI word for word what the app says, where it describes Integrations: \"\(sentence)\"")
     }
     return failures
 }

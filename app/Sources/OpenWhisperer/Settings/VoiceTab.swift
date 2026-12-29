@@ -45,7 +45,7 @@ struct VoiceTab: View {
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Play a sample")
-                            .help("Hear this voice read a fixed sample in its own language. It previews the voice, not the persona — a persona changes the words the model writes, not how the voice sounds.")
+                            .help("Hear this voice read a fixed sample in its own language. It previews the voice, not the persona: a persona changes the words the model writes, not how the voice sounds.")
                         }
                     }
                     .onChange(of: selectedVoice) { _, newValue in
@@ -116,14 +116,14 @@ struct VoiceTab: View {
                                  help: """
                                  How much of a reply is spoken, and on which turns.
 
-                                 Length — Terse: one short sentence. Normal: one sentence. \
+                                 Length. Terse: one short sentence. Normal: one sentence. \
                                  Rich: a sentence or two. Full: a spoken paragraph that \
                                  explains the reasoning, not just the outcome.
 
-                                 Speak — Only when I dictate: typed turns stay silent. \
+                                 Speak. Only when I dictate: typed turns stay silent. \
                                  On every turn: every reply is spoken. Only when I'm needed: \
-                                 speaks only when the turn ends on you — a question, a blocked \
-                                 step, an approval, or a failure — and stays silent when work \
+                                 speaks only when the turn ends on you (a question, a blocked \
+                                 step, an approval or a failure) and stays silent when work \
                                  simply succeeded.
                                  """)
 

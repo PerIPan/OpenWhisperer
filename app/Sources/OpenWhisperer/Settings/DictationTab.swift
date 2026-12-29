@@ -8,7 +8,6 @@ struct DictationTab: View {
     @ObservedObject private var overlay = TranscriptionOverlay.shared
 
     // How you talk
-    @State private var selectedMode: InteractionMode = .holdToTalk
     @State private var selectedPTTKey = PTTKey.ctrl
     @State private var silenceThreshold: Int = 3
     @State private var overlayStyle: OverlayStyle = .defaultStyle
@@ -42,19 +41,16 @@ struct DictationTab: View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 OWCardHeader(title: "How you talk", icon: "mic.fill",
-                             help: "How you start dictation — Hold-to-Talk, Press-to-Talk, or Hands-Free — plus the trigger key and how the app listens.")
+                             help: "How you start dictation (Hold-to-Talk, Press-to-Talk or Hands-Free), the trigger key, and how the app listens.")
 
                 OWPickerRow(label: "Mode", labelWidth: 74) {
-                    OWMenuPicker(selection: $selectedMode,
+                    OWMenuPicker(selection: Binding(get: { dictationManager.interactionMode },
+                                                    set: { dictationManager.choose($0) }),
                                  options: InteractionMode.allCases.map { (id: $0, label: $0.label) })
                         .frame(maxWidth: .infinity)
                 }
-                .onChange(of: selectedMode) { _, newValue in
-                    newValue.save()
-                    dictationManager.interactionMode = newValue
-                }
 
-                Text(selectedMode.description)
+                Text(dictationManager.interactionMode.description)
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -74,17 +70,20 @@ struct DictationTab: View {
                         .font(OWFont.caption())
                         .foregroundColor(OWColor.warn)
                 } else {
+                    let now = status
+                    let colour = now.colour(recorder: dictationManager.recorderState.inOverlay,
+                                            reading: dictationManager.ttsPlaying)
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(stateColor)
+                            .fill(OWColor.token(colour))
                             .frame(width: 7, height: 7)
-                            .shadow(color: stateColor.opacity(0.5), radius: stateGlows ? 3 : 0)
+                            .shadow(color: OWColor.token(colour).opacity(0.5), radius: colour == \.warn ? 0 : 3)
                             .frame(width: 16)
-                        Text(stateLabel)
+                        Text(now.label)
                             .font(OWFont.body(11))
                             .foregroundColor(OWColor.ink)
                         Spacer()
-                        if selectedMode != .handsFree {
+                        if dictationManager.interactionMode != .handsFree {
                             OWMenuPicker(selection: Binding(get: { selectedPTTKey },
                                                             set: { selectedPTTKey = $0; TriggerKey.choose($0) }),
                                          options: PTTKey.allCases.map { (id: $0, label: $0.label) })
@@ -92,7 +91,7 @@ struct DictationTab: View {
                         }
                     }
 
-                    if selectedMode == .handsFree {
+                    if dictationManager.interactionMode == .handsFree {
                         HStack(spacing: 8) {
                             Image(systemName: "speaker.slash")
                                 .font(.system(size: 11))
@@ -110,7 +109,7 @@ struct DictationTab: View {
                         }
 
                         if !dictationManager.keywordDetector.permissionGranted {
-                            Text("Hands-Free needs Speech Recognition — grant it in General.")
+                            Text("Hands-Free needs Speech Recognition. Grant it in General.")
                                 .font(OWFont.caption())
                                 .foregroundColor(OWColor.warn)
                         }
@@ -134,6 +133,13 @@ struct DictationTab: View {
                                 Spacer()
                             }
                         }
+                        if dictationManager.handsFreeNeedsMicrophone {
+                            Text(MicrophoneInput.handsFreeWaits)
+                                .font(OWFont.caption(11))
+                                .foregroundColor(OWColor.warn)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         if dictationManager.isCalibrating {
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.small)
@@ -146,7 +152,8 @@ struct DictationTab: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "speaker.wave.2.fill")
                                     .font(.system(size: 9))
-                                    .foregroundColor(OWColor.accentDeep)
+                                    // The colour of a reply read aloud, as the overlay's wave has it.
+                                    .foregroundColor(OWColor.token(OverlayWaveState.speaking.colour))
                                 Text("Say \"hold on\" to interrupt the reply")
                                     .font(OWFont.caption())
                                     .foregroundColor(OWColor.inkSoft)
@@ -289,7 +296,8 @@ struct DictationTab: View {
                 // Language picker above is overridden (translate mode auto-detects) — hence
                 // the note below rather than a silent contradiction between the two tabs.
                 if dictationManager.translateToEnglish {
-                    Text("Translating to English — the spoken language is detected automatically, so this setting is ignored. Turn it off in Advanced, or from the menubar menu.")
+                    Text(dictationManager.translationDownload == .none
+                         ? TranslationModelText.translating : TranslationModelText.notTranslatingYet)
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.warn)
                         .fixedSize(horizontal: false, vertical: true)
@@ -414,35 +422,15 @@ struct DictationTab: View {
         return nil
     }
 
-    private var stateColor: Color {
-        if dictationManager.handsFreeBlock != nil { return OWColor.warn }
-        switch dictationManager.recorderState {
-        case .recording: return OWColor.recording
-        case .uploading: return OWColor.warn
-        case .listening: return OWColor.live
-        case .idle: return dictationManager.ttsPlaying ? OWColor.accentDeep : OWColor.live
-        }
-    }
-
-    private var stateGlows: Bool {
-        if dictationManager.handsFreeBlock != nil { return false }
-        switch dictationManager.recorderState {
-        case .recording, .listening: return true
-        case .uploading: return false
-        case .idle: return !dictationManager.ttsPlaying
-        }
-    }
-
-    private var stateLabel: String {
-        if dictationManager.handsFreeBlock != nil { return "Hands-Free off" }
-        if dictationManager.isCalibrating { return "Calibrating…" }
-        if dictationManager.ttsPlaying { return "Playing…" }
-        switch dictationManager.recorderState {
-        case .recording: return "Recording…"
-        case .uploading: return "Transcribing…"
-        case .listening: return "Listening…"
-        case .idle: return dictationManager.speakArmed ? "Ready · next reply will be spoken" : "Ready"
-        }
+    private var status: DictationStatus {
+        DictationStatus.current(
+            recorder: dictationManager.recorderState.inOverlay,
+            handsFreeOff: dictationManager.handsFreeBlock != nil || dictationManager.handsFreeNeedsMicrophone,
+            calibrating: dictationManager.isCalibrating,
+            playing: dictationManager.ttsPlaying,
+            speechFailed: dictationManager.sttFailed,
+            speechReady: dictationManager.sttModelReady,
+            replyCanBeSpoken: dictationManager.speakArmed && !dictationManager.repliesMuted)
     }
 
     private func saveFocusApp() {
@@ -465,11 +453,10 @@ struct DictationTab: View {
     }
 
     private func load() {
-        selectedMode = InteractionMode.load()
         // Re-read authorization so a grant made in System Settings appears without a
         // relaunch (the inline mic-grant button below depends on this being current).
         dictationManager.recorder.checkPermission()
-        if selectedMode == .handsFree {
+        if dictationManager.interactionMode == .handsFree {
             dictationManager.keywordDetector.checkPermission()
             // A model added in System Settings since the block shows up without a click.
             // Only this reason: re-checking it opens nothing while the model is still missing.

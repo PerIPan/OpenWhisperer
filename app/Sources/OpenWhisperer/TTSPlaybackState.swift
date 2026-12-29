@@ -21,6 +21,11 @@ final class TTSPlaybackState: ObservableObject {
     /// barge-in cancels it, or playback fails.
     @Published private(set) var isPlaying = false
 
+    /// Who speaks: the name that came with the text whose turn it is, nil without one. Apart from
+    /// `isPlaying`, which stays true from one text to the next: the first name would stay up over
+    /// the second text. Another program wrote it: shown by the overlay, and never logged or stored.
+    @Published private(set) var callerName: String?
+
     private init() {}
 
     /// Callable from any thread — the playback actor and `DictationManager`'s barge-in both
@@ -28,6 +33,13 @@ final class TTSPlaybackState: ObservableObject {
     func set(_ playing: Bool) {
         DispatchQueue.main.async {
             if self.isPlaying != playing { self.isPlaying = playing }
+        }
+    }
+
+    /// From the player's queue only (`TTSPlaybackController.queue`), at each of its changes.
+    func setCallerName(_ name: String?) {
+        DispatchQueue.main.async {
+            if self.callerName != name { self.callerName = name }
         }
     }
 }

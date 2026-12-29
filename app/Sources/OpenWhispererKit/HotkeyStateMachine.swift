@@ -44,6 +44,10 @@ public struct HotkeyStateMachine: Sendable, Equatable {
     /// Scroll events closer together than this, in seconds, are one movement.
     public static let scrollPause = 0.3
 
+    /// In the user data field of every key event Open Whisperer posts. Such a key is typed text or
+    /// Return, not a key of the user's; a real key has 0 there.
+    public static let ownKeyMark: Int64 = 0x4F57_6B65_7973  // "OWkeys"
+
     public private(set) var isDown = false
     public private(set) var wasCombo = false
     private var pollMisses = 0
@@ -71,9 +75,9 @@ public struct HotkeyStateMachine: Sendable, Equatable {
         return nil
     }
 
-    /// A non-modifier key went down.
-    public mutating func otherKeyDown() -> Event? {
-        guard isDown, !wasCombo else { return nil }
+    /// A non-modifier key went down. `mark`: what is in its event's user data field.
+    public mutating func otherKeyDown(mark: Int64 = 0) -> Event? {
+        guard isDown, !wasCombo, mark != Self.ownKeyMark else { return nil }
         wasCombo = true
         return .combo
     }

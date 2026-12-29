@@ -31,6 +31,7 @@ enum WindowSnapshotMode {
         let home = SnapshotHome.enter(mode: "render-windows", settings: [
             "stt_vocabulary": "Open Whisperer\nPocket TTS\nWhisperKit\n", "auto_focus_app": "Code", "auto_submit": "on",
         ])
+        SnapshotDrawing.actAsOnADisplay()
         let app = StagedApp()
         let theme = ThemeManager.shared.theme
         let surfaces = ThemeManager.surfaces
@@ -47,12 +48,11 @@ enum WindowSnapshotMode {
                     settle(window)
                     let file = "\(form.name)-\(scene.name).png"
                     let size = window.frame.size
-                    var line = "\(file): window \(measure(size))"
+                    var line = "\(file): window \(SnapshotDrawing.measure(size))"
                     if let scrolls = longestScroll(in: window) { line += ", scrolls \(scrolls)" }
                     let faults = faults(of: window, whole: scene.whole)
                     if let png = picture(of: window), (try? png.write(to: out.appendingPathComponent(file))) != nil {
-                        let pixels = NSBitmapImageRep(data: png)
-                        line += ", picture \(pixels?.pixelsWide ?? 0)x\(pixels?.pixelsHigh ?? 0) px"
+                        line += ", " + SnapshotDrawing.pixels(of: png)
                     } else {
                         line += ", NOT WRITTEN"
                         failed = true
@@ -101,13 +101,13 @@ enum WindowSnapshotMode {
         guard let content = window.contentView, let backdrop = views(OWBackdropView.self, in: content).first else {
             return ["HAS NO BACKDROP"]
         }
-        var faults: [String] = []
+        var faults = SnapshotDrawing.blur(of: content).map { [$0] } ?? []
         let bounds = NSRect(origin: .zero, size: window.frame.size)
         let ground = backdrop.convert(backdrop.bounds, to: nil)
         if !bounds.insetBy(dx: -0.5, dy: -0.5).contains(ground) {
-            faults.append("IS CUT OFF: the view needs \(measure(ground.size))")
+            faults.append("IS CUT OFF: the view needs \(SnapshotDrawing.measure(ground.size))")
         } else if !ground.insetBy(dx: -0.5, dy: -0.5).contains(bounds) {
-            faults.append("DOES NOT FILL ITS WINDOW: the view has \(measure(ground.size))")
+            faults.append("DOES NOT FILL ITS WINDOW: the view has \(SnapshotDrawing.measure(ground.size))")
         }
         if let past = SnapshotDrawing.overflow(of: content), past > 2 {   // a soft edge is no fault
             faults.append("IS CUT OFF: something is drawn \(Int(past)) pt or more outside it")
@@ -125,15 +125,13 @@ enum WindowSnapshotMode {
             .compactMap { scroll in scroll.documentView.map { ($0.frame.height, scroll.contentView.bounds.height) } }
             .filter { $0.0 > $0.1 + 0.5 }
             .max { $0.0 < $1.0 }
-            .map { "\(Int($0.0)) pt in \(Int($0.1))" }
+            .map { "\(SnapshotDrawing.points($0.0)) pt in \(SnapshotDrawing.points($0.1))" }
     }
 
     @MainActor
     static func views<V: NSView>(_ type: V.Type, in view: NSView) -> [V] {
         (view as? V).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }
     }
-
-    static func measure(_ size: NSSize) -> String { "\(Int(size.width))x\(Int(size.height)) pt" }
 
     // MARK: - Drawing
 
@@ -154,7 +152,13 @@ enum WindowSnapshotMode {
 /// `--render-screenshots`.
 @MainActor
 final class StagedApp {
-    enum Condition { case ready, starting, problems }
+    enum Condition {
+        case ready, starting, problems
+        /// "Translate to English" is on, and its model gets ready, or failed to load. The rest is ready.
+        case translationStarting, translationFailed
+        /// Its files are on their way, or did not come, and the normal model works. All is ready.
+        case translationDownloading, translationNotDownloaded
+    }
 
     struct Scene {
         let name: String
@@ -173,11 +177,14 @@ final class StagedApp {
     }
 
     func stage(_ condition: Condition) {
-        let ready = condition == .ready
-        accessibility.isGranted = ready
-        dictation.recorder.micPermission = ready
-        dictation.sttModelReady = ready
-        dictation.sttFailed = condition == .problems
+        let translating = [.translationStarting, .translationFailed, .translationDownloading, .translationNotDownloaded].contains(condition)
+        accessibility.isGranted = condition == .ready || translating
+        dictation.recorder.micPermission = condition == .ready || translating
+        let download: TranslationDownload = condition == .translationDownloading ? .running
+            : condition == .translationNotDownloaded ? .failed : .none
+        dictation.stage(translating: translating, download: download)
+        dictation.sttModelReady = condition == .ready || download != .none
+        dictation.sttFailed = condition == .problems || condition == .translationFailed
         dictation.error = condition == .problems ? "The microphone could not be opened." : nil
         switch condition {
         case .ready:
@@ -186,6 +193,19 @@ final class StagedApp {
         case .starting:
             dictation.sttStatus = "Downloading the speech model… 42% of about 1.5 GB (one-time)."
             server.stage(.running, voice: .downloading(received: 120_000_000, total: PocketReadiness.totalBytes(PocketTTS.english)))
+        case .translationStarting:
+            dictation.sttStatus = TranslationModelText.preparing
+            server.stage(.running, voice: .ready)
+        case .translationDownloading:
+            dictation.sttStatus = TranslationModelText.downloading(percent: 42)
+            server.stage(.running, voice: .ready)
+        case .translationNotDownloaded:
+            dictation.sttStatus = TranslationModelText.notDownloaded(URLError(
+                .notConnectedToInternet, userInfo: [NSLocalizedDescriptionKey: "The Internet connection appears to be offline."]))
+            server.stage(.running, voice: .ready)
+        case .translationFailed:
+            dictation.sttStatus = "Speech model failed to load: the network connection was lost."
+            server.stage(.running, voice: .ready)
         case .problems:
             dictation.sttStatus = "Speech model failed to load: the network connection was lost."
             server.stage(.error, failure: VoiceServerStatus.startFailure(port: TTSPort.defaultPort, inUse: true, reason: ""),
@@ -209,6 +229,22 @@ final class StagedApp {
                 self.settings(tab, scrolls: false)
             })
         }
+        for tab in [SettingsTab.dictation, .advanced] {
+            scenes.append(Scene(name: "settings-\(tab.rawValue)-translation-loading", condition: .translationStarting, whole: true) {
+                self.settings(tab, scrolls: false)
+            })
+        }
+        for tab in [SettingsTab.general, .dictation, .advanced] {
+            scenes.append(Scene(name: "settings-\(tab.rawValue)-translation-downloading", condition: .translationDownloading, whole: true) {
+                self.settings(tab, scrolls: false)
+            })
+        }
+        scenes.append(Scene(name: "settings-advanced-translation-not-downloaded", condition: .translationNotDownloaded, whole: true) {
+            self.settings(.advanced, scrolls: false)
+        })
+        scenes.append(Scene(name: "settings-general-translation-failed", condition: .translationFailed, whole: true) {
+            self.settings(.general, scrolls: false)
+        })
         for pane in FirstRunPane.allCases {
             // The models come in while setup is open: under the last pane they are there.
             let condition: Condition = pane.isLast ? .ready : .starting

@@ -22,13 +22,23 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var selection: SettingsSelection?
 
-    /// Open (or re-front) the Settings window on `tab`.
-    static func show(tab: SettingsTab, appDelegate: AppDelegate) {
+    /// For Settings… in the menu, Command-comma, and the app opened again: on the tab with the way
+    /// out when something needs the user, else where the user left an open window. Through 2.2.1
+    /// that window went back to Dictation each time.
+    static func show(appDelegate: AppDelegate) {
+        let first = AttentionItem.current(dictation: appDelegate.dictationManager, server: appDelegate.serverManager,
+                                          accessibility: appDelegate.accessibilityManager).first
+        show(tab: first?.settingsTab, appDelegate: appDelegate)
+    }
+
+    /// Open (or re-front) the Settings window on `tab`. Nil keeps the tab of an open window, and is
+    /// the first tab, Dictation, in a new one.
+    static func show(tab: SettingsTab?, appDelegate: AppDelegate) {
         DispatchQueue.main.async {
             // Already open: re-front AND honor the requested tab (an early return that
             // ignored `tab` would silently break "a missing grant lands you on General").
             if let existing = shared, let w = existing.window {
-                existing.selection?.tab = tab
+                if let tab { existing.selection?.tab = tab }
                 w.makeKeyAndOrderFront(nil)
                 NSApp.activate(ignoringOtherApps: true)
                 return
@@ -37,7 +47,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             let owner = SettingsWindow()
             shared = owner
 
-            let selection = SettingsSelection(tab: tab)
+            let selection = SettingsSelection(tab: tab ?? .dictation)
             owner.selection = selection
 
             let w = make(selection, server: appDelegate.serverManager, dictation: appDelegate.dictationManager,
@@ -69,13 +79,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         w.isReleasedWhenClosed = false
         ThemeManager.style(w)
         return w
-    }
-
-    /// Land on the tab with the way out when something needs attention, otherwise the first
-    /// tab — Dictation.
-    static func preferredTab(for appDelegate: AppDelegate) -> SettingsTab {
-        AttentionItem.current(dictation: appDelegate.dictationManager, server: appDelegate.serverManager,
-                              accessibility: appDelegate.accessibilityManager).first?.settingsTab ?? .dictation
     }
 
     func windowWillClose(_ notification: Notification) {

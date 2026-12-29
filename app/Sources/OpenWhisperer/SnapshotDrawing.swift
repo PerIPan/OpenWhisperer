@@ -1,10 +1,35 @@
 import AppKit
 
-/// What the two picture modes share (`--render-overlay`, `--render-windows`): the pages behind, the
-/// sheet that shows one face over each of them, and the folder it all goes to.
+/// What the picture modes share: the sharpness and the folder of all three, and for the two that test
+/// (`--render-overlay`, `--render-windows`) the pages behind and the sheet that shows one face over
+/// each of them.
 enum SnapshotDrawing {
     /// Pixels per point.
     static let scale: CGFloat = 2
+
+    /// The answer a window gets from a display, given for it: `scale` pixels per point. On a Mac with no
+    /// display the answer is one, and every text is drawn at half the picture's sharpness. For every
+    /// window of the process, so before the first one is made: a view asks when it comes into one.
+    @MainActor
+    static func actAsOnADisplay() {
+        let pixels: @convention(block) (NSWindow) -> CGFloat = { _ in scale }
+        answer(#selector(getter: NSWindow.backingScaleFactor), pixels)
+    }
+
+    /// `block` answers `question` for every window from here on. Nothing happens when no window knows it.
+    @MainActor
+    static func answer(_ question: Selector, _ block: Any) {
+        guard let method = class_getInstanceMethod(NSWindow.self, question) else { return }
+        method_setImplementation(method, imp_implementationWithBlock(block))
+    }
+
+    /// What is wrong when the window of `view` gives its views another scale than the pictures': their text
+    /// is drawn blurred. No size shows it, the pixels of a file least of all. Nil when the scale is right.
+    @MainActor
+    static func blur(of view: NSView?) -> String? {
+        let told = view?.window?.backingScaleFactor ?? 0
+        return told == scale ? nil : "IS BLURRED: pixels per point \(points(told)), not \(points(scale))"
+    }
 
     /// What is behind the face: a bright page of text, a dark one, and a busy picture.
     enum Page: CaseIterable {
@@ -65,8 +90,34 @@ enum SnapshotDrawing {
         return CGFloat(farthest) / scale
     }
 
+    /// Whether two drawings have the same width and the same pixels, down to `height` points from the top.
+    /// Two of 255 levels are let through: the same curve can come out a level lighter or darker.
+    static func isSame(_ one: NSBitmapImageRep?, _ other: NSBitmapImageRep?, fromTheTop height: CGFloat) -> Bool {
+        guard let one, let other, one.pixelsWide == other.pixelsWide, one.bytesPerRow == other.bytesPerRow,
+              let first = one.bitmapData, let second = other.bitmapData else { return false }
+        let rows = Int(height * scale)
+        guard rows > 0, rows <= one.pixelsHigh, rows <= other.pixelsHigh else { return false }
+        return (0..<rows * one.bytesPerRow).allSatisfy { abs(Int(first[$0]) - Int(second[$0])) <= 2 }
+    }
+
     static func draw(_ bitmap: NSBitmapImageRep, in rect: NSRect) {
         bitmap.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
+
+    // MARK: - The lists of sizes
+
+    /// "440x711 pt". Sizes fall on half points, a pixel each, so a half is written and not cut off.
+    static func measure(_ size: NSSize) -> String { "\(points(size.width))x\(points(size.height)) pt" }
+
+    static func points(_ length: CGFloat) -> String {
+        let tenths = (length * 10).rounded() / 10
+        return tenths == tenths.rounded() ? "\(Int(tenths))" : "\(tenths)"
+    }
+
+    /// "picture 2928x1518 px": what is really in the file.
+    static func pixels(of png: Data) -> String {
+        let bitmap = NSBitmapImageRep(data: png)
+        return "picture \(bitmap?.pixelsWide ?? 0)x\(bitmap?.pixelsHigh ?? 0) px"
     }
 
     /// The folder a mode writes to, made if need be. Ends the program when it cannot be made.

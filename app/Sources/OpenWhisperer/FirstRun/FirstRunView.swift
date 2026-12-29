@@ -104,7 +104,7 @@ struct FirstRunView: View {
                 .buttonStyle(.plain)
                 .font(OWFont.caption(11))
                 .foregroundColor(OWColor.inkSoft)
-                .help("Close setup. Everything here is also in Settings, and you can reopen this from the menubar.")
+                .help("Close setup. Everything here is also in Settings, and you can reopen this from the menu bar.")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -129,14 +129,7 @@ struct FirstRunView: View {
     /// The one piece of state that spans every pane: both models' progress, what went wrong with
     /// a Try Again, and "ready" only once dictation and spoken replies both work (`SetupModels`).
     private var downloadStrip: some View {
-        let models = SetupModels(
-            speechFailed: dictationManager.sttFailed,
-            speechReady: dictationManager.sttModelReady,
-            speechLine: dictationManager.sttStatus,
-            server: serverManager.status,
-            serverFailure: serverManager.lastError,
-            voice: serverManager.voiceState(),
-            voiceLine: serverManager.voiceStatusLine())
+        let models = SetupModels.current(dictation: dictationManager, server: serverManager)
         return VStack(alignment: .leading, spacing: 6) {
             // By position, not by text: the text carries a percentage, and a new identity on
             // every step would restart the spinner.

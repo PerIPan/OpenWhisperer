@@ -10,21 +10,10 @@ import SwiftUI
 struct IntegrationsCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var connected: Set<Integration>
-    @State private var isOpen: Bool
+    @State private var connected: Set<Integration> = []
+    @State private var isOpen = false
     /// Turns the arrow once per press, so that a look with the same answer is seen too.
     @State private var turns = 0
-
-    /// Set only to draw a picture of the section; the app reads both as the tab opens.
-    private let givenConnected: Set<Integration>?
-    private let givenIsOpen: Bool?
-
-    init(connected: Set<Integration>? = nil, isOpen: Bool? = nil) {
-        givenConnected = connected
-        givenIsOpen = isOpen
-        _connected = State(initialValue: connected ?? [])
-        _isOpen = State(initialValue: isOpen ?? (connected?.isEmpty == false))
-    }
 
     var body: some View {
         OWCard {
@@ -40,9 +29,9 @@ struct IntegrationsCard: View {
             }
         }
         .onAppear {
-            let found = givenConnected ?? look()
+            let found = look()
             connected = found
-            isOpen = givenIsOpen ?? !found.isEmpty
+            isOpen = !found.isEmpty
         }
     }
 

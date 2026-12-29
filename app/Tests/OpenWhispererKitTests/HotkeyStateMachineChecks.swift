@@ -96,6 +96,23 @@ func hotkeyStateMachineFailures() -> [String] {
         expect(m.keyState(held: false, at: 11), nil, "release after the new scroll")
     }
 
+    // A key the app posts itself is no key of the user's. The last dictation is typed while the trigger
+    // is down for the next one: as a combo it cancelled the line "Not recording", and swallowed a tap.
+    do {
+        var m = M()
+        expect(m.keyState(held: true, at: 10), .down, "press before the app types")
+        expect(m.otherKeyDown(mark: M.ownKeyMark), nil, "a key the app typed during hold")
+        expect(m.keyState(held: false, at: 10.2), .up, "release after the app typed")
+        expect(m.keyState(held: true, at: 20), .down, "press before the app types again")
+        expect(m.otherKeyDown(mark: M.ownKeyMark), nil, "a key the app typed, before a real one")
+        expect(m.otherKeyDown(mark: 0), .combo, "a real key while the app types")
+        expect(m.otherKeyDown(mark: M.ownKeyMark), nil, "a key the app typed after a combo")
+        expect(m.keyState(held: false, at: 21), nil, "release after a real key while the app typed")
+        expect(m.keyState(held: true, at: 30), .down, "press before another program's key")
+        expect(m.otherKeyDown(mark: 1), .combo, "a key another program posted, with a mark of its own")
+        if M.ownKeyMark == 0 { failures.append("HotkeyStateMachine.ownKeyMark must not be 0: a real key has that") }
+    }
+
     // Typing with the trigger NOT held is not a combo.
     do {
         var m = M()

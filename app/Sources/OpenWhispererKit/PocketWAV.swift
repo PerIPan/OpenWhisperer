@@ -6,7 +6,8 @@ import Foundation
 /// placeholders: the data is whatever follows the 44-byte header. Each clip gets its voice's gain
 /// and has its quiet before the first sound cut to `leadSeconds` — Estia measured Pocket's clips
 /// opening on 0.45–0.5 s of near silence against af_heart's 0.3 s, putting the first sound
-/// 155–280 ms later than it needs to be.
+/// 155–280 ms later than it needs to be. The quiet after the last sound stays, as the pause between
+/// two sentences; only a text's last clip loses it (`endingWithSound`).
 public enum PocketWAV {
     public struct Invalid: Error, Equatable {
         public let reason: String
@@ -16,6 +17,8 @@ public enum PocketWAV {
     static let headerBytes = 44
     /// The quiet kept before the first sound.
     public static let leadSeconds = 0.1
+    /// The quiet kept after a text's last sound: a word's faint end and the breath after it lie there.
+    public static let tailSeconds = 0.1
     /// The first sound: the first 10 ms whose RMS reaches −50 dBFS (the program's near silence
     /// and a breath before a word stay under it).
     static let soundLevel: Float = 0.003_16
@@ -60,6 +63,24 @@ public enum PocketWAV {
                 return Array(samples[max(0, start - keep)...])
             }
             start += window
+        }
+        return samples
+    }
+
+    /// `samples` up to `tailSeconds` after the last window that reaches `soundLevel`; all of it when
+    /// nothing does. For the last clip of a text: "Speaking" ends with the player, and Pocket leaves
+    /// 0.35 to 0.63 s of quiet at a clip's end (measured 28 Dec 2026: 48 clips, six voices, 0.46 s on
+    /// average), so the overlay's wave went on for that long over silence.
+    public static func endingWithSound(_ samples: [Float]) -> [Float] {
+        let window = sampleRate / 100
+        var end = samples.count
+        while end >= window {
+            var sum: Float = 0
+            for s in samples[end - window..<end] { sum += s * s }
+            if (sum / Float(window)).squareRoot() >= soundLevel {
+                return Array(samples.prefix(end + Int(tailSeconds * Double(sampleRate))))
+            }
+            end -= window
         }
         return samples
     }

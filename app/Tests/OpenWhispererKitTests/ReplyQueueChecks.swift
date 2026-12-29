@@ -26,6 +26,27 @@ func replyQueueFailures() -> [String] {
     check(!queue.isIdle, "the last text is still being spoken")
     check(queue.next() == nil && queue.current == nil && queue.isIdle, "idle once the last one is over")
 
+    // Who speaks stays with its own text; one without a name has none, whoever spoke before it.
+    var named = ReplyQueue()
+    _ = named.add(text: "one", voice: "", callerName: "atlas")
+    _ = named.add(text: "two", voice: "")
+    _ = named.add(text: "three", voice: "", callerName: "release")
+    check((0..<3).map { _ in named.next()?.callerName } == ["atlas", nil, "release"], "each text carries its own speaker's name")
+
+    // Printed, into a log or a file, a text shows its id and its length, and never itself or its name.
+    var printed = ReplyQueue()
+    let secret = printed.add(text: "the words", voice: "", callerName: "atlas") ?? ""
+    check("\(printed)" == "now nothing, 1 waiting", "a queue is printed as what is spoken and how many wait (got \(printed))")
+    let item = printed.next()
+    _ = printed.add(text: "more words", voice: "")
+    check(item.map { "\($0)" } == "text \(secret) (9 characters, with a name)", "a text is printed as its id, its length and that it has a name (got \(String(describing: item)))")
+    check("\(printed)" == "now text \(secret) (9 characters, with a name), 1 waiting", "the one being spoken is printed the same way (got \(printed))")
+    struct Holder { let queue: ReplyQueue }
+    for text in ["\(printed)", String(reflecting: printed), "\(printed.waiting)", String(describing: item), String(reflecting: item),
+                 "\(Holder(queue: printed))", "\(["next": item])"] where text.contains("words") || text.contains("atlas") {
+        failures.append("ReplyQueue: a text or a name can be read in what is printed: \(text)")
+    }
+
     // Ids: another program keeps them, so one must never name another text, not even after the app
     // was started again (a new queue).
     var other = ReplyQueue()

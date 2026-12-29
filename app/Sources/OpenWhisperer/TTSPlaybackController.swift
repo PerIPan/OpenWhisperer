@@ -21,6 +21,10 @@ actor TTSPlaybackController {
         didSet {
             let now = queue
             mirror.withLock { $0 = now }
+            // Who speaks, for the overlay. Here and nowhere else: every change of the text whose turn
+            // it is passes this, so no name is left beside another text, or after its own.
+            TTSPlaybackState.shared.setCallerName(now.current?.callerName)
+            StateSignal.post()
         }
     }
     /// `queue` for the HTTP server, which must not wait for this actor: it can be busy opening the
@@ -64,12 +68,13 @@ actor TTSPlaybackController {
     private static let maxTextLength = 8_000
 
     /// Speak `text` after the texts already waiting. Returns the id `stop(id:)` takes, or nil when
-    /// the queue is full and it will not be spoken.
+    /// the queue is full and it will not be spoken. `callerName`: who speaks (`SpeechRequest`), shown
+    /// while this text is read, never read out.
     @discardableResult
-    func play(text: String, voice: String) -> String? {
+    func play(text: String, voice: String, callerName: String? = nil) -> String? {
         let clipped = text.count > Self.maxTextLength
             ? String(text.prefix(Self.maxTextLength)) : text
-        guard let id = queue.add(text: clipped, voice: voice) else { return nil }
+        guard let id = queue.add(text: clipped, voice: voice, callerName: callerName) else { return nil }
         if queue.current == nil {
             startNext()
         }
@@ -136,11 +141,13 @@ actor TTSPlaybackController {
             Task { if itemGen == self.activeItemGen, self.queue.current != nil { self.engine.wake() } }
 
             var skipped = 0
-            for sentence in sentences {
+            for (index, sentence) in sentences.enumerated() {
                 if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { break }
                 do {
-                    let (samples, _) = try await self.tts.synthesizeSamples(sentence, voice: item.voice)
+                    var samples = try await self.tts.synthesizeSamples(sentence, voice: item.voice).samples
                     if Task.isCancelled || parentGen != self.generation || itemGen != self.activeItemGen { break }
+                    // "Speaking" ends with the last sound, not with the quiet after it.
+                    if index == sentences.count - 1 { samples = PocketWAV.endingWithSound(samples) }
                     scheduledFrames += samples.count
                     self.engine.schedule(samples, volume: volume)
                 } catch is CancellationError {
