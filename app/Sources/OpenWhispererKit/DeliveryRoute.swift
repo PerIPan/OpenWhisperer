@@ -6,14 +6,18 @@ import Foundation
 /// taken out fails `DeliveryRouteChecks`; while the guards lived in `DictationManager`, all of
 /// them could go with every test green.
 public enum DeliveryRoute: Equatable {
-    /// 0: nothing was captured, so there is no target to protect.
+    /// 0: nothing was captured, so there is no target to protect, and the keys go to the app in front.
+    /// Never when that is Open Whisperer itself.
     case deliver(to: Int32)
     case refuse(DeliveryRefusal)
 
     /// - Parameters:
     ///   - focus: App Focus, which overrides the captured app when it is on.
     ///   - captured: the app the dictation started in; 0 when none was captured.
-    public static func decide(focus: AutoFocusResolution, captured: Int32,
+    ///   - front: the app in front now; nil when macOS names none.
+    ///   - own: Open Whisperer, which is in front while one of its windows is. Through 2.2.1 a dictation
+    ///     without a target went into that window, Return included.
+    public static func decide(focus: AutoFocusResolution, captured: Int32, front: Int32?, own: Int32,
                               isAlive: (Int32) -> Bool, appName: (FocusTarget) -> String) -> DeliveryRoute {
         let target: Int32
         switch focus {
@@ -21,7 +25,8 @@ public enum DeliveryRoute: Equatable {
         case .running(let pid): target = pid
         case .notRunning(let app): return .refuse(.focusAppNotOpen(appName: appName(app)))
         }
-        return target == 0 || isAlive(target) ? .deliver(to: target) : .refuse(.targetQuit)
+        if target == 0 { return front == own ? .refuse(.noAppToTypeInto) : .deliver(to: 0) }
+        return isAlive(target) ? .deliver(to: target) : .refuse(.targetQuit)
     }
 
     /// Whether a key event posted now reaches `target`: it goes to whatever app is in front.

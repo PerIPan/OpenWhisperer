@@ -56,6 +56,7 @@ func autoFocusResolutionFailures() -> [String] {
     let lines: [(DeliveryRefusal, String)] = [
         (.focusAppNotOpen(appName: "Ghostty"), "Not typed: Ghostty is not open (App Focus)."),
         (.targetQuit, "Not typed: the app you dictated into has quit."),
+        (.noAppToTypeInto, "Not typed: no app to type into."),
         (.notInFront(appName: "iTerm2"), "Not typed: iTerm2 did not come to the front."),
         (.notSubmitted(appName: "Mail"), "Typed, not sent: Mail did not come to the front."),
         (.enterNotPressed(appName: "Terminal"), "Not sent: Terminal did not come to the front."),

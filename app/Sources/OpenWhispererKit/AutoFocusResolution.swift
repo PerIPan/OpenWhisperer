@@ -77,6 +77,9 @@ public enum DeliveryRefusal: Equatable {
     case focusAppNotOpen(appName: String)
     /// The app the dictation started in quit before the text was ready.
     case targetQuit
+    /// A window of Open Whisperer is in front, and no other app was in front before it, or that one
+    /// has quit.
+    case noAppToTypeInto
     /// The target never came to the front, and the only way left to type was keystrokes
     /// to the front app. Nothing typed.
     case notInFront(appName: String)
@@ -125,6 +128,7 @@ public enum DeliveryRefusal: Equatable {
         switch self {
         case .focusAppNotOpen(let name): return "Not typed: \(name) is not open (App Focus)."
         case .targetQuit: return "Not typed: the app you dictated into has quit."
+        case .noAppToTypeInto: return "Not typed: no app to type into."
         case .notInFront(let name): return "Not typed: \(name) did not come to the front."
         case .notSubmitted(let name): return "Typed, not sent: \(name) did not come to the front."
         case .enterNotPressed(let name): return "Not sent: \(name) did not come to the front."
@@ -167,8 +171,8 @@ public enum DeliveryRefusal: Equatable {
     /// `kept` is false when there was no text to keep (a bare "send", nothing transcribed).
     public func status(kept: Bool = true) -> String {
         switch self {
-        case .focusAppNotOpen, .targetQuit, .notInFront, .partlyTyped, .partMissing, .otherKeyPressed,
-             .recordingTooLong, .typingNotAllowed, .typingFailed:
+        case .focusAppNotOpen, .targetQuit, .noAppToTypeInto, .notInFront, .partlyTyped, .partMissing,
+             .otherKeyPressed, .recordingTooLong, .typingNotAllowed, .typingFailed:
             return kept ? message + " " + Self.whereKept : message
         case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped,
              .lastNotFinished, .notTranscribed, .transcriptionTimedOut, .handsFreeLeft:

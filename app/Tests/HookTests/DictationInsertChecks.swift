@@ -120,7 +120,12 @@ func dictationInsertFailures() -> [String] {
     if routeAt == nil || caseEndsInReturn(".refuse(let refusal)", in: insert) != true {
         failures.append("insertText() must take its target from `\(route)…)`, whose `.refuse` arm ends in `return`: a refused dictation is typed nowhere")
     }
-    for call in ["voiceTurns.record(", "doInsertText(", ".activate()", "postKey("] {
+    // Which app is in front decides when there is no target: never a window of our own.
+    if !oneLine(insert).contains("DeliveryRoute.decide(focus: focus, captured: pid, front: NSWorkspace.shared.frontmostApplication?.processIdentifier, "
+        + "own: ProcessInfo.processInfo.processIdentifier, isAlive: Self.isAlive, appName: Self.displayName)") {
+        failures.append("insertText() must tell DeliveryRoute.decide the app in front now and the app itself: without a target the text goes to the one in front, and must not go into Open Whisperer's own window")
+    }
+    for call in ["publishTarget(", "voiceTurns.record(", "doInsertText(", ".activate()", "postKey("] {
         if let routeAt, let at = insert.range(of: call)?.lowerBound, at < routeAt {
             failures.append("insertText(): \(call) must come after DeliveryRoute.decide")
         }

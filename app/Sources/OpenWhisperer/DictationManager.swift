@@ -821,7 +821,8 @@ class DictationManager: ObservableObject {
         // A remembered PID (either fallback) may belong to an app that has quit since: then
         // there is no captured target (0), as when nothing was ever captured, so typing
         // keeps its old behaviour instead of being refused as "the app has quit" — the
-        // user never dictated into that app.
+        // user never dictated into that app. With one of our own windows in front, `DeliveryRoute`
+        // refuses it.
         if targetPID != 0, !Self.isAlive(targetPID) {
             os_log(.default, log: dictLog, "Remembered PID %d has quit; no captured target", targetPID)
             targetPID = 0
@@ -1572,7 +1573,10 @@ class DictationManager: ObservableObject {
         var focusPID: pid_t = 0
         if case .running(let found) = focus { focusPID = found }
         let targetPID: pid_t
-        switch DeliveryRoute.decide(focus: focus, captured: pid, isAlive: Self.isAlive, appName: Self.displayName) {
+        switch DeliveryRoute.decide(focus: focus, captured: pid,
+                                    front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                                    own: ProcessInfo.processInfo.processIdentifier,
+                                    isAlive: Self.isAlive, appName: Self.displayName) {
         case .deliver(let target):
             targetPID = target
         case .refuse(let refusal):
