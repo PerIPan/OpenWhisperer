@@ -104,6 +104,21 @@ func sttModelChoiceFailures() -> [String] {
             """)
     }
 
+    // The percent of a download: of the bytes, and never "done" before the downloader says so.
+    let fractions: [(choice: STTModelChoice, bytes: Int, isOver: Bool, percent: Int)] = [
+        (.translating, 0, false, 0), (.translating, 474_054_393, false, 50), (.translating, 353_908_416, false, 37),
+        (.translating, 948_108_786, false, 99), (.translating, 2_000_000_000, false, 99),
+        (.translating, 948_108_786, true, 100), (.translating, 940_000_000, true, 100),
+        // Not of the "about 1.5 GB" the texts say: that one would be over at 92%.
+        (.fast, 1_500_000_000, false, 91), (.fast, 1_638_464_446, false, 99), (.fast, 1_638_464_446, true, 100),
+    ]
+    for f in fractions {
+        let got = Int(f.choice.downloadedFraction(bytesHere: f.bytes, isOver: f.isOver) * 100)
+        if got != f.percent {
+            failures.append("STTModelChoice.\(f.choice).downloadedFraction(\(f.bytes) bytes, over: \(f.isOver)): \(got)%, expected \(f.percent)%")
+        }
+    }
+
     // Where the audio encoder runs. Wrong on an M6, it fills the disk; wrong on an M1 to M3 with
     // macOS 27, dictation runs on the CPU.
     let units: [(chip: String, macOS: Int, fast: Bool, translating: Bool)] = [

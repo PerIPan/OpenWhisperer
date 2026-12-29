@@ -74,6 +74,11 @@ func translationDownloadFailures() -> [String] {
     if !inOrder(["files.makeResumable()", "let fetch = Task {"], in: steps) {
         failures.append("SpeechTranscriber.download() must make the unfinished files resumable before it begins (ModelDownloadFiles.makeResumable)")
     }
+    // The downloader's own fraction counts files, not bytes: it stood still for minutes.
+    if !steps.contains("progress(choice.downloadedFraction( bytesHere: files.bytesHere, isOver: report.completedUnitCount >= report.totalUnitCount))")
+        || steps.contains("progress(report.fractionCompleted)") {
+        failures.append("SpeechTranscriber.download() must report the bytes that are here (STTModelChoice.downloadedFraction), not WhisperKit's count of files")
+    }
     let downloads = swiftFiles(in: Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer"))
         .reduce(0) { $0 + $1.code.components(separatedBy: "WhisperKit.download(").count - 1 }
     if downloads != 1 {

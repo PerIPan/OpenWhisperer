@@ -1,12 +1,14 @@
 import Foundation
 
-/// The files of one speech model that WhisperKit's downloader has begun and not finished. They stand
-/// beside the model's folder and are moved into it one by one, each when it is whole.
+/// The files of one speech model, as WhisperKit's downloader leaves them. Those it has begun and not
+/// finished stand beside the model's folder and are moved into it one by one, each when it is whole.
 public struct ModelDownloadFiles: Sendable {
+    private let folder: URL
     private let unfinishedFolder: URL
 
     /// - Parameter hub: the folder WhisperKit downloads into (its `downloadBase`).
     public init(of model: STTModelChoice, in hub: URL) {
+        folder = hub.appendingPathComponent("\(WhisperHub.modelsPath)/\(model.modelName)")
         unfinishedFolder = hub.appendingPathComponent(WhisperHub.unfinishedPath(model.modelName))
     }
 
@@ -14,6 +16,28 @@ public struct ModelDownloadFiles: Sendable {
         ((try? FileManager.default.subpathsOfDirectory(atPath: unfinishedFolder.path)) ?? [])
             .filter { $0.hasSuffix(".incomplete") }
             .map { unfinishedFolder.appendingPathComponent($0) }
+    }
+
+    /// Bytes of the model on this Mac, in finished files and in unfinished ones.
+    public var bytesHere: Int {
+        func sizes(in folder: URL) -> [String: Int] {
+            let paths = (try? FileManager.default.subpathsOfDirectory(atPath: folder.path)) ?? []
+            return paths.reduce(into: [:]) { sizes, path in
+                var status = stat()
+                if stat(folder.appendingPathComponent(path).path, &status) == 0, status.st_mode & S_IFMT == S_IFREG {
+                    sizes[path] = Int(status.st_size)
+                }
+            }
+        }
+        // Each file once, by its path in the model: an unfinished one is called that, a dot, the
+        // file's hash and ".incomplete". The unfinished ones first: a file that is moved meanwhile is
+        // then seen at one place or at both, never at none.
+        var here: [String: Int] = [:]
+        for (path, size) in sizes(in: unfinishedFolder) where path.hasSuffix(".incomplete") {
+            let name = ((path as NSString).deletingPathExtension as NSString).deletingPathExtension
+            here[name] = max(size, here[name] ?? 0)
+        }
+        return here.merging(sizes(in: folder), uniquingKeysWith: max).values.reduce(0, +)
     }
 
     /// Whether this process still writes into one of them. WhisperKit writes from a task of its own,

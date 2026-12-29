@@ -45,5 +45,33 @@ func modelDownloadFilesFailures() -> [String] {
         check("finished files, notes and the other model's files are not touched",
               size(whole) == 50 && size(note) == 10 && size(others) == 30)
     }
+
+    // The bytes that are here, for the percent: finished files, unfinished ones, and nothing twice.
+    withTemporaryFolder { hub in
+        func add(_ path: String, bytes: Int) throws {
+            let file = hub.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(repeating: 7, count: bytes).write(to: file)
+        }
+        let model = "models/argmaxinc/whisperkit-coreml/openai_whisper-large-v3_947MB"
+        let files = ModelDownloadFiles(of: .translating, in: hub)
+        func here(_ label: String, _ want: Int) {
+            check("\(label): \(files.bytesHere) bytes here, expected \(want)", files.bytesHere == want)
+        }
+        here("no folder", 0)
+        try add("\(model)/config.json", bytes: 11)
+        try add("\(model)/AudioEncoder.mlmodelc/model.mil", bytes: 200)
+        here("finished files", 211)
+        try add("\(unfinished)/\(weights).\(hash).incomplete", bytes: 3000)
+        here("and an unfinished one", 3211)
+        try add("\(unfinished)/config.json.metadata", bytes: 40_000)
+        try add("\(unfinished)/../openai_whisper-large-v3-v20240930_turbo/\(weights).\(hash).incomplete", bytes: 50_000)
+        try add("\(model)/../openai_whisper-large-v3-v20240930_turbo/config.json", bytes: 60_000)
+        here("notes and the other model do not count", 3211)
+        try add("\(model)/\(weights)", bytes: 3000)
+        here("a file seen in both places, while it is moved, counts once", 3211)
+        try add("\(unfinished)/TextDecoder.mlmodelc/weights/weight.bin.\(hash).incomplete", bytes: 500)
+        here("the same name in another part is another file", 3711)
+    }
     return failures
 }

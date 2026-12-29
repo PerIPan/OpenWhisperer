@@ -217,7 +217,8 @@ actor SpeechTranscriber {
                 variant: choice.modelName,
                 downloadBase: base,
                 progressCallback: { report in
-                    progress(report.fractionCompleted)
+                    progress(choice.downloadedFraction(
+                        bytesHere: files.bytesHere, isOver: report.completedUnitCount >= report.totalUnitCount))
                     if stop.withLock({ $0.isDue(finishedFiles: report.completedUnitCount, fraction: report.fractionCompleted) }) {
                         withUnsafeCurrentTask { $0?.cancel() }
                     }

@@ -69,6 +69,25 @@ public enum STTModelChoice: String, Sendable, Equatable, CaseIterable {
         return "about \(mb) MB"
     }
 
+    /// All files of the model together, for the percent of its download. From Hugging Face's listing
+    /// of the two published folders, 24 files and 17, read on 29 Dec 2026.
+    var downloadBytes: Int {
+        switch self {
+        case .fast: return 1_638_464_446
+        case .translating: return 948_108_786
+        }
+    }
+
+    /// How far the download is, from 0 to 1: the bytes that are here against all of them. WhisperKit
+    /// counts files instead, each alike. Two large files hold more than 98% of the bytes, so its
+    /// figure ran up over the small ones and then stood still for minutes.
+    ///
+    /// At most 0.99 until the downloader says that it is over: should the published files change
+    /// their size, the figure is a little off, and still never says "done" too early.
+    public func downloadedFraction(bytesHere: Int, isOver: Bool) -> Double {
+        isOver ? 1 : min(0.99, Double(bytesHere) / Double(downloadBytes))
+    }
+
     /// Size of the audio encoder's weights, from the published repo.
     var encoderBytes: Int {
         switch self {
