@@ -104,9 +104,13 @@ func translationDownloadFailures() -> [String] {
 
     for name in ["Settings/GeneralTab.swift", "Settings/AdvancedTab.swift", "Diagnostics.swift"] {
         let text = code(name)
-        if text.contains("activeChoice.displayName") || !text.contains("speechModel") {
+        if !text.contains("speechModel") {
             failures.append("\(name) must name dictation.speechModel: during the download the chosen model is not the one that works")
         }
+    }
+    for (name, text) in swiftFiles(in: Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer"))
+    where text.contains("activeChoice.displayName") {
+        failures.append("\(name) names the chosen speech model: DictationManager.speechModel is the one that transcribes")
     }
     let advanced = code("Settings/AdvancedTab.swift")
     if advanced.range(of: #"if dictationManager\.translationDownload == \.failed \{\s*Button\(action: \{ dictationManager\.retryTranslationDownload\(\) \}\)"#,

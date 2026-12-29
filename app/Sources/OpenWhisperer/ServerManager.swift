@@ -11,10 +11,7 @@ class ServerManager: ObservableObject {
     /// Edited in Settings → Advanced unless the server is starting or running; committed (stored + agents re-pointed) only
     /// once the server has actually bound it — see `startAll()`.
     @Published var port: Int = TTSPort.stored
-    /// Computed, never stored: "Translate to English" swaps the checkpoint, and a value
-    /// captured at init would describe whichever model happened to be active at launch.
-    var sttModel: String { SpeechTranscriber.activeChoice.displayName }  // native WhisperKit
-    /// Computed, like `sttModel`: the language model the selected voice speaks on ("Pocket TTS, English").
+    /// Computed, never stored: the language model the selected voice speaks on ("Pocket TTS, English").
     var ttsModel: String {
         "Pocket TTS, \(PocketReadiness.languageName(selectedVoice.model.language))"
     }
