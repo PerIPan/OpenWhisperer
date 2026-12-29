@@ -40,9 +40,14 @@ func deliveryRouteFailures() -> [String] {
         ("target quitting, still reported in front", quit, quit, false),
         ("nothing captured", 0, other, true),
     ]
-    for (what, target, front, expected) in keys
-    where DeliveryRoute.keysReach(target, front: front, isAlive: isAlive) != expected {
-        failures.append("DeliveryRoute.keysReach, \(what): \(!expected)")
+    for (what, target, front, expected) in keys {
+        if DeliveryRoute.keysReach(target, front: front, inUse: false, isAlive: isAlive) != expected {
+            failures.append("DeliveryRoute.keysReach, \(what): \(!expected)")
+        }
+        // A menu of Open Whisperer is open: it has the keys, whatever app is in front.
+        if DeliveryRoute.keysReach(target, front: front, inUse: true, isAlive: isAlive) {
+            failures.append("DeliveryRoute.keysReach, \(what), a menu of Open Whisperer open: true; letters and Return would go into that menu")
+        }
     }
 
     let refusals: [(DeliveryRoute.Keys, Bool, DeliveryRefusal)] = [
@@ -54,8 +59,13 @@ func deliveryRouteFailures() -> [String] {
         (.enter(afterText: false), true, .enterNotPressed(appName: "Mail")),
     ]
     for (what, alive, expected) in refusals {
-        let got = DeliveryRoute.refusal(of: what, appName: "Mail", targetAlive: alive)
+        let got = DeliveryRoute.refusal(of: what, appName: "Mail", targetAlive: alive, inUse: false)
         if got != expected { failures.append("DeliveryRoute.refusal of \(what), target alive \(alive): \(got); expected \(expected)") }
+        // The target may well be in front, and without one (0) it counts as not alive: neither is the reason.
+        let inUse = DeliveryRoute.refusal(of: what, appName: "Mail", targetAlive: alive, inUse: true)
+        if inUse != .openWhispererInUse(what) {
+            failures.append("DeliveryRoute.refusal of \(what), target alive \(alive), a menu of Open Whisperer open: \(inUse)")
+        }
     }
     return failures + typingFailures()
 }
@@ -120,9 +130,23 @@ private func typingFailures() -> [String] {
         (.failed(after: 20), false, .typingFailed(inPart: true)),
     ]
     for (typing, alive, expected) in refusals {
-        let got = DeliveryRoute.refusal(after: typing, appName: "Mail", targetAlive: alive)
+        let got = DeliveryRoute.refusal(after: typing, appName: "Mail", targetAlive: alive, inUse: false)
         if got != expected {
             failures.append("DeliveryRoute.refusal after \(typing), target alive \(alive): \(String(describing: got)); expected \(String(describing: expected))")
+        }
+    }
+    // With a menu of Open Whisperer open, only a text that stopped for the keys is told by it.
+    let inUse: [(DeliveryRoute.Typing, DeliveryRefusal?)] = [
+        (.typed, nil),
+        (.notInFront(after: 0), .openWhispererInUse(.firstText)),
+        (.notInFront(after: 1), .openWhispererInUse(.moreText)),
+        (.notAllowed(after: 1), .typingNotAllowed(inPart: true)),
+        (.failed(after: 0), .typingFailed(inPart: false)),
+    ]
+    for (typing, expected) in inUse {
+        let got = DeliveryRoute.refusal(after: typing, appName: "Mail", targetAlive: true, inUse: true)
+        if got != expected {
+            failures.append("DeliveryRoute.refusal after \(typing), a menu of Open Whisperer open: \(String(describing: got)); expected \(String(describing: expected))")
         }
     }
     return failures

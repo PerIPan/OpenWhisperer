@@ -171,8 +171,18 @@ func dictationInsertFailures() -> [String] {
     } else {
         failures.append("DictationManager.swift: func postKey() not found")
     }
-    if functionBody(named: "keysReach", in: code)?.contains("DeliveryRoute.keysReach(pid, front:") != true {
-        failures.append("DictationManager.keysReach() must ask DeliveryRoute.keysReach")
+    let reach = "DeliveryRoute.keysReach(pid, front: NSWorkspace.shared.frontmostApplication?.processIdentifier, inUse: isInUse, isAlive: isAlive)"
+    if oneLine(functionBody(named: "keysReach", in: code) ?? "") != reach
+        || !code.contains("static var isInUse: Bool { RunLoop.main.currentMode == .eventTracking }") {
+        failures.append("DictationManager.keysReach() must ask DeliveryRoute.keysReach, with the app in front now and whether the main run loop is in .eventTracking: "
+            + "an open menu of Open Whisperer has the keys, and no Accessibility call may be made for each piece")
+    }
+    // Without a target (0) there is no app that could have quit: it waits for the menu too.
+    if functionBody(named: "whenFrontmost", in: code)?.contains("if keysReach(pid) || triesLeft == 0 || (pid != 0 && !isAlive(pid)) { completion(); return }") != true {
+        failures.append("whenFrontmost() must wait until keysReach(pid), for 1 s at most, and end sooner only for a target that has quit")
+    }
+    if !oneLine(insert).contains("DeliveryRoute.refusal(of: .enter(afterText: delivery.typesText), appName: targetName, targetAlive: Self.isAlive(targetPID), inUse: Self.isInUse)") {
+        failures.append("insertText() must say why Return was not pressed as DeliveryRoute.refusal does, with inUse: the target may be in front, under a menu of Open Whisperer")
     }
     return failures
 }
@@ -202,7 +212,7 @@ private func handOverFailures(insert: String, code: String) -> [String] {
     // Its result: said to the user and the note removed, when the whole text is not in; then, always, told to insertText.
     let whole = #"if pid != 0 && insertViaAccessibility\(text, pid: pid\) \{[^{}]*\bcompletion\(true\) return \}"#
     let result = #"typeViaUnicodeEvents\(text, to: pid\) \{ result in (?:(?!\breturn\b|\bif\b|\bguard\b|[{}]).)*"#
-        + #"let refusal = DeliveryRoute\.refusal\(after: result, appName: targetName, targetAlive: Self\.isAlive\(pid\)\) "#
+        + #"let refusal = DeliveryRoute\.refusal\(after: result, appName: targetName, targetAlive: Self\.isAlive\(pid\), inUse: Self\.isInUse\) "#
         + #"if let refusal \{ (?=[^{}]*self\.refuse\(refusal\))(?=[^{}]*Self\.voiceTurns\.remove\(text\))(?=[^{}]*self\.refreshSpeakArmed\(\))"#
         + #"(?:(?!\breturn\b|[{}]).)*\} completion\(refusal == nil\) \}"#
     let steps = [".refuse(", "voiceTurns.remove(", "refreshSpeakArmed("]

@@ -1663,7 +1663,7 @@ class DictationManager: ObservableObject {
                         case .notInFront:
                             os_log(.default, log: dictLog, "Auto-submit: PID %d not in front, Enter not pressed", targetPID)
                             self?.refuse(DeliveryRoute.refusal(of: .enter(afterText: delivery.typesText), appName: targetName,
-                                                               targetAlive: Self.isAlive(targetPID)))
+                                                               targetAlive: Self.isAlive(targetPID), inUse: Self.isInUse))
                         case .notAllowed, .failed:
                             os_log(.error, log: dictLog, "Auto-submit: Enter not pressed, no Accessibility permission or no event")
                         }
@@ -1731,7 +1731,8 @@ class DictationManager: ObservableObject {
             os_log(.default, log: dictLog, "AX insert failed, falling back to CGEvent Unicode typing")
             self.typeViaUnicodeEvents(text, to: pid) { result in
                 DebugLog.log("CGEvent Unicode typing to PID \(pid), \(text.utf16.count) UTF-16 units: \(result)")
-                let refusal = DeliveryRoute.refusal(after: result, appName: targetName, targetAlive: Self.isAlive(pid))
+                let refusal = DeliveryRoute.refusal(after: result, appName: targetName, targetAlive: Self.isAlive(pid),
+                                                    inUse: Self.isInUse)
                 if let refusal {
                     self.refuse(refusal)
                     // Not in the prompt as it was dictated, so no prompt can claim it.
@@ -1814,15 +1815,19 @@ class DictationManager: ObservableObject {
     /// Whether a key event posted now reaches `pid` (`DeliveryRoute.keysReach`).
     private static func keysReach(_ pid: pid_t) -> Bool {
         DeliveryRoute.keysReach(pid, front: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                                isAlive: isAlive)
+                                inUse: isInUse, isAlive: isAlive)
     }
 
-    /// Calls back on main once `pid` is in front, after 1 s at most (looking every 50 ms), or as
+    /// Open Whisperer follows a menu of its own or the pointer: AppKit runs the main run loop in this mode
+    /// for as long, and the main queue, which the typing runs on, is served in it.
+    private static var isInUse: Bool { RunLoop.main.currentMode == .eventTracking }
+
+    /// Calls back on main once keys reach `pid`, after 1 s at most (looking every 50 ms), or as
     /// soon as it has quit: `activate()` is asynchronous and the fixed 0.25 s before typing is
     /// not a promise. It only waits: whether the keys may be typed is up to `postKey`.
     private static func whenFrontmost(_ pid: pid_t, completion: @escaping () -> Void) {
         func check(_ triesLeft: Int) {
-            if keysReach(pid) || triesLeft == 0 || !isAlive(pid) { completion(); return }
+            if keysReach(pid) || triesLeft == 0 || (pid != 0 && !isAlive(pid)) { completion(); return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { check(triesLeft - 1) }
         }
         check(20)
