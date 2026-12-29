@@ -70,8 +70,8 @@ A new overlay, and fixes from a second review of the whole app.
 - **Dictations kept in view:** none by default, or the last one, two or three.
 - **Messages are shown in full,** not cut to the overlay's width.
 
-**Menubar icon**
-- **Opening Open Whisperer again while it runs opens Settings.** macOS hides menubar icons it has no room for, beside the notch for example; the app then stays reachable from Applications or Spotlight. Before, opening it again did nothing.
+**Menu bar icon**
+- **Opening Open Whisperer again while it runs opens Settings.** macOS hides menu bar icons it has no room for, beside the notch for example; the app then stays reachable from Applications or Spotlight. Before, opening it again did nothing.
 
 **Dictation**
 - **What goes wrong is said in the overlay.** A dictation that could not be transcribed used to end without a word; the overlay now says so, and says when the words are lost.
@@ -84,7 +84,7 @@ A new overlay, and fixes from a second review of the whole app.
 - **A shortcut no longer ends a spoken reply.** With Ctrl as the key, every Ctrl+C while a reply played ended it and every reply that waited. The reply now goes on from the sentence that was cut.
 - **A line of only symbols or an emoji is skipped.** It was spoken as about a second of noise.
 - **Replies come back by themselves after a failed check of the app's own files,** for example while the app was being replaced on disk. Before, they stayed silent until Try Again or a restart.
-- **When the voice server stops by itself, the app says so,** in Settings and in the menubar menu, and Try Again starts it. Before, it still said "Running".
+- **When the voice server stops by itself, the app says so,** in Settings and in the menu bar, and Try Again starts it. Before, it still said "Running".
 - **Many `speak.sh` calls at once take turns.** Before, they could pause the voice for every agent. A cancelled call stops its work.
 - **The first reply after launch no longer waits** for language detection to load.
 
@@ -103,7 +103,7 @@ A bug-fix release, from a review of the whole app.
 - **Words are no longer cut before they are sent.** With Auto-Submit or Hands-Free, "center" became "c" and "Don't send" became "Don't". Now a spoken "send", "send it", "submit" or "enter" is removed only when it stands apart: said alone, as its own last sentence, or after a comma. "Go ahead" is removed only alone or as its own last sentence.
 - **Silence types nothing.** A recording without speech used to be typed as "you" or "Thank you."; the app now says "Nothing heard."
 - **The end of a long dictation is no longer lost** in languages other than English or with a custom vocabulary. If a part can't be transcribed, the app says so.
-- **Recent Dictations, in the menubar menu,** holds the last 10. A click copies one. The list is never saved to disk and is gone when the app quits.
+- **Recent Dictations, in the menu bar,** holds the last 10. A click copies one. The list is never saved to disk and is gone when the app quits.
 - **A shortcut with the mouse is not a dictation:** Ctrl+click and Ctrl+scroll cancel the recording, as Ctrl+C already did, when they come within a second of pressing the trigger key. Later clicks and scrolls change nothing.
 - **No crash without a microphone.** The app says "No microphone is connected." A microphone that changes during a recording no longer ends it.
 - **Text typed key by key stops when another app comes to the front;** the rest is not typed there and Return is not pressed.
@@ -153,7 +153,7 @@ A bug-fix release, from a review of the whole app.
 - **Pocket TTS is the only voice.** Kokoro and Supertonic-3 are removed (Supertonic's development has ended).
 - **Seven languages are spoken:** English, and Jane in Spanish, Italian, Portuguese, Dutch, German and French. A reply in any other language stays on screen only, and the agent is told so.
 - **Your voice moves once:** a Kokoro or Supertonic-3 voice in one of those six languages becomes Jane in that language; any other becomes Heart (female) or Michael (male). Polish, Russian, Korean, Japanese and the other Supertonic-3 languages have no voice now.
-- **No stand-in voice:** a line Pocket TTS can't say, or one asked for while its model downloads, is not spoken. Settings → General shows the download in MB, and why when it fails; the menubar shows an hourglass until the voice is ready.
+- **No stand-in voice:** a line Pocket TTS can't say, or one asked for while its model downloads, is not spoken. Settings → General shows the download in MB, and why when it fails; the menu bar shows an hourglass until the voice is ready.
 - **No Speed slider:** Pocket TTS has no speed setting.
 - **Hands-Free listens on the Mac only.** "initiate" and "hold on" are recognized by Apple's on-device speech model, never Apple's servers. Without that model Hands-Free stays off, and Settings → Dictation says how to add it.
 - **Connect never overwrites a broken settings file:** if `~/.claude/settings.json` or Antigravity's `hooks.json` isn't valid JSON, Connect says so and leaves it as it is.
@@ -172,16 +172,16 @@ A bug-fix release, from a review of the whole app.
 ### 2.0.8
 
 - **Hold-to-talk no longer sticks in recording.** Pressing a shortcut while holding the trigger key — Ctrl+C with Ctrl as the trigger, which terminal users do all day — used to leave the recording running until your next tap, which then typed everything captured in between. A shortcut during a hold now cancels that recording. A key release macOS never reports (it happens in password fields and Secure Keyboard Entry terminals) is also recovered within about half a second. ([#26](https://github.com/PerIPan/OpenWhisperer/issues/26))
-- **Mute spoken replies from the menubar.** A **Mute Spoken Replies** toggle silences every agent's spoken replies — for a call, or music — without touching dictation. Muting stops whatever is playing; the menubar icon shows a slashed speaker while it's on, and the agent is told its reply wasn't spoken so it won't retry. ([#51](https://github.com/PerIPan/OpenWhisperer/issues/51))
-- **The app tells you when a newer version is out.** Once a day it asks GitHub for the latest version number — nothing about you or what you say is sent — and offers the release page in the menubar and in Settings → General. It never downloads or installs anything. Turn it off in Settings → General if you'd rather it didn't ask.
+- **Mute spoken replies from the menu bar.** A **Mute Spoken Replies** toggle silences every agent's spoken replies — for a call, or music — without touching dictation. Muting stops whatever is playing; the menu bar icon shows a slashed speaker while it's on, and the agent is told its reply wasn't spoken so it won't retry. ([#51](https://github.com/PerIPan/OpenWhisperer/issues/51))
+- **The app tells you when a newer version is out.** Once a day it asks GitHub for the latest version number — nothing about you or what you say is sent — and offers the release page in the menu bar and in Settings → General. It never downloads or installs anything. Turn it off in Settings → General if you'd rather it didn't ask.
 - **Changing the TTS port no longer disconnects your agents.** The port in Settings → Advanced wasn't saved, and every agent was pointed at port 8000 regardless, so changing it quietly took the `speak` tool away from all of them. The port now sticks, and connected agents follow it.
-- **Long dictations while translating no longer time out.** The transcription watchdog allowed a flat 35 seconds, which the slower translating model ran past somewhere beyond a minute of speech — losing the whole recording. The budget now grows with the length of what you said. Recordings also stop themselves at ten minutes, so a forgotten press-to-talk can't record forever; the transcript is kept in the overlay's transcript lines (since 2.1.2 also in Recent Dictations, in the menubar menu) rather than typed into whatever app happens to be in front.
+- **Long dictations while translating no longer time out.** The transcription watchdog allowed a flat 35 seconds, which the slower translating model ran past somewhere beyond a minute of speech — losing the whole recording. The budget now grows with the length of what you said. Recordings also stop themselves at ten minutes, so a forgotten press-to-talk can't record forever; the transcript is kept in the overlay's transcript lines (since 2.1.2 also in Recent Dictations, in the menu bar) rather than typed into whatever app happens to be in front.
 - **The Install link pointed at the previous version.** Fixed, and now checked at build time so it can't drift again. There's also a proper [first-launch guide](#first-launch-on-a-new-mac) for a new Mac: Gatekeeper on macOS 15, and why permissions must be granted again after every update.
 - Speech engine updated to WhisperKit 1.1.1 (crash fixes; same speed).
 
 ### 2.0.7
 
-- **Translate as you dictate.** Speak Dutch, German, Spanish — anything Whisper knows — and get **English text** typed into whatever app you're in. Useful well beyond coding: follow a conversation you don't speak. Toggle it straight from the **menubar menu**, or in **Settings → Advanced**.
+- **Translate as you dictate.** Speak Dutch, German, Spanish — anything Whisper knows — and get **English text** typed into whatever app you're in. Useful well beyond coding: follow a conversation you don't speak. Toggle it straight from the **menu bar**, or in **Settings → Advanced**.
 - It needs a different speech model, because the fast one the app ships with genuinely cannot translate — OpenAI left translation out of its training, so asking it to translate silently returns the original language. Ticking the box asks first, then downloads about 948 MB once. Dictation is a bit slower while translation is on, and normal dictation is completely unaffected when it's off.
 - While translating, the spoken language is detected automatically — your Dictate → Language choice is ignored, and restored when you turn translation off. Mixing languages mid-conversation works: English stays English, everything else arrives in English.
 - **"Delete models" now actually frees everything.** The compiled Neural Engine cache the installed app builds — a few hundred MB — was invisible to it, so it was never counted or reclaimed.
@@ -213,7 +213,7 @@ A bug-fix release, from a review of the whole app.
 
 ### 2.0.3
 
-- **First-run setup** — a four-pane sheet on first launch: permissions, dictation, voice, and connecting your coding agent. It replaces being dropped into Settings with a wall of JSON over it, and carries model-download progress the whole way through. Skippable at every step, and reopenable any time from the menubar → **Setup…**.
+- **First-run setup** — a four-pane sheet on first launch: permissions, dictation, voice, and connecting your coding agent. It replaces being dropped into Settings with a wall of JSON over it, and carries model-download progress the whole way through. Skippable at every step, and reopenable any time from the menu bar → **Setup…**.
 - **Personas are no longer a secret.** Choosing a voice has always attached a national character to every spoken reply — French dry and faintly unimpressed, Hindi irrepressibly helpful — and nothing in the app ever said so. The voice picker now names each language group's persona, and the selected one is spelled out under the picker.
 - **Pick a persona yourself** — Settings → Voice → **Persona**. Defaults to **Automatic**, which is the voice's own character, so nothing changes unless you change it. Multilingual (Supertonic) voices get no persona automatically; selecting one here is currently the only way to give them any.
 - **Larger type** throughout the windows. The overlay is untouched.
@@ -230,7 +230,7 @@ A bug-fix release, from a review of the whole app.
 - **Your reply is written in the voice's language** — picking a Dutch voice isn't enough on its own, since a Dutch voice reading English text helps nobody. Your agent is now told to write the spoken summary in that language; your on-screen reply is untouched.
 - **Nothing changes if you're on English** — the multilingual model (~264 MB) downloads only when you actually pick one of these voices, and every existing voice setting keeps working.
 - **A "Full" length and an "Only when I'm needed" mode** — Full speaks a paragraph that explains the reasoning rather than just summarizing. "Only when I'm needed" stays silent while work succeeds and speaks up only when the turn ends on you: a question, a blocked step, an approval, or a failure — so you can walk away from a long run and be told when you're wanted.
-- **Smaller Settings window**, a **Record Voice & Text** entry in the menubar (placeholder for now), and a quieter overlay and Agents tab.
+- **Smaller Settings window**, a **Record Voice & Text** entry in the menu bar (placeholder for now), and a quieter overlay and Agents tab.
 
 <details>
 <summary><strong>Earlier releases — 1.6.x, 1.5.x</strong> (Antigravity & Pi, voice personas, native rewrite, streaming TTS)</summary>
@@ -246,7 +246,7 @@ A bug-fix release, from a review of the whole app.
 
 ### 1.5.2
 
-- **Will-speak indicator** — the menubar icon turns into a speaker (and the status pill reads **Standby · will speak**) whenever your next dictated turn's reply is set to be spoken, so a turn that silently *won't* speak (you edited the prompt, or dictated twice into one input) no longer looks like a bug. It only lights up when you dictate into a terminal or editor — dictating into WhatsApp, Safari, or Mail leaves it dark.
+- **Will-speak indicator** — the menu bar icon turns into a speaker (and the status pill reads **Standby · will speak**) whenever your next dictated turn's reply is set to be spoken, so a turn that silently *won't* speak (you edited the prompt, or dictated twice into one input) no longer looks like a bug. It only lights up when you dictate into a terminal or editor — dictating into WhatsApp, Safari, or Mail leaves it dark.
 - **Overlay transcription history** — the floating overlay's transcript pane now shows each dictation as it happens (it had been silently empty since the native rewrite, watching a log the old Python server used to write).
 - **First-run download progress** — the menu shows a live percentage while the speech model downloads, then a clear "compiling for the Neural Engine" message. If a model fails to load, a banner explains why with **Retry** and **Copy Diagnostics** buttons.
 - **Copy Diagnostics** — a button in **Server & Logs** copies a support-ready report (app/macOS versions, permission states, model/cache status, free disk space, recent log lines) to the clipboard.
@@ -256,7 +256,7 @@ A bug-fix release, from a review of the whole app.
 ### 1.5.1
 
 - **Auto-focus any installed app** — the **Automation** dropdown now offers a searchable list of *every* app installed on your Mac (Word, WhatsApp, Slack, …), alongside the curated dev/terminal favorites and a Custom entry. Search it by name and pin dictation to whichever app you like.
-- **Snappier menu** — fixed a 3–4 second freeze when opening the menubar popover. A synchronous "launch at login" status check (an XPC call to `launchservicesd`) was blocking the main thread on every open; it now runs off-main.
+- **Snappier menu** — fixed a 3–4 second freeze when opening the menu bar popover. A synchronous "launch at login" status check (an XPC call to `launchservicesd`) was blocking the main thread on every open; it now runs off-main.
 - **Response mode** — a new **Response** control in Voice Settings (beside Style) chooses *when* replies are spoken: **when Voice** (dictated turns only — the default, unchanged) or **Always**. Per-project override via `OW_TTS_RESPONSE`.
 - **Automation polish** — "with return" is grouped under auto-focus, and the behavior hint now reflects your exact auto-focus / with-return / auto-submit combination.
 - **In-app help** — a hover **ⓘ** on every section explains what it does, and the Hook setup instructions are corrected to document both hooks (Stop + UserPromptSubmit).
@@ -267,7 +267,7 @@ A bug-fix release, from a review of the whole app.
 - **Fully native, no Python** — speech-to-text (WhisperKit) and text-to-speech (FluidAudio Kokoro) run in-process on the Apple Neural Engine. The Python server, virtualenv, and `setup.sh` are gone, so install is just "drag to Applications," cold start is faster, and a whole class of dependency-drift failures disappears.
 - **In-app streaming playback + instant barge-in** — replies start speaking after the first sentence and play gaplessly; saying "hold on" (or starting a new turn) stops audio *and* cancels in-flight synthesis in-process, freeing the Neural Engine immediately.
 - **Tagless voice mode** — no more `[VOICE:]` tag in `CLAUDE.md`. The app fingerprints each dictation and a `UserPromptSubmit` hook routes the spoken reply to the session you actually dictated into; only dictated turns are spoken.
-- **Warm redesign** — the menubar and transcription overlay now match [openwhisperer.com](https://openwhisperer.com): a warm cream/gold palette with a Fraunces serif wordmark, in full light **and** dark mode.
+- **Warm redesign** — the menu bar item and transcription overlay now match [openwhisperer.com](https://openwhisperer.com): a warm cream/gold palette with a Fraunces serif wordmark, in full light **and** dark mode.
 - **WhisperKit 1.0** — the speech-to-text engine is updated to the 1.0 stable release.
 - **Reliability hardening** — generation-guarded TTS cancellation, a request body-size cap and surfaced bind-failure on the loopback TTS server, the "Speaking…" lock now clears if the output device drops mid-reply, and a uniform voice-turn freshness window so dictating then pausing before submit still speaks.
 - **Garbled-speech fix on Apple Silicon** — on some chips (notably M3 / macOS 15) a strided CoreML array was mis-read, producing fluent-but-*wrong*, "foreign-sounding" speech regardless of the text; updated to the upstream fix so synthesis is correct across Apple Silicon generations.
@@ -292,16 +292,16 @@ OpenWhisperer isn't signed with a paid Apple Developer ID, so macOS blocks the f
 
 Then allow **Accessibility** (to type into other apps) and **Microphone** when asked. **Settings → General** lists both and opens the right System Settings pane.
 
-**After every update, grant both again.** macOS ties those permissions to the exact build, and without a Developer ID every release is a new build to macOS, so the new version starts without them. In **System Settings → Privacy & Security → Accessibility**, select OpenWhisperer, remove it with **−**, then add it back with **+**. For **Microphone**, answer the new prompt, or switch OpenWhisperer off and on under **Privacy & Security → Microphone**. If neither works, run `tccutil reset Microphone com.openwhisperer.app` in Terminal and open the app again. Until then dictation does nothing and the menubar shows a warning triangle.
+**After every update, grant both again.** macOS ties those permissions to the exact build, and without a Developer ID every release is a new build to macOS, so the new version starts without them. In **System Settings → Privacy & Security → Accessibility**, select OpenWhisperer, remove it with **−**, then add it back with **+**. For **Microphone**, answer the new prompt, or switch OpenWhisperer off and on under **System Settings → Privacy & Security → Microphone**. If neither works, run `tccutil reset Microphone com.openwhisperer.app` in Terminal and open the app again. Until then dictation does nothing and the menu bar shows a warning triangle.
 
 On first launch, the app:
 - Downloads the Whisper speech-to-text model, and Pocket TTS's English model (~219 MB) in the background
 - Loads Whisper on the Apple Neural Engine (on an M6, and on an M1, M2 or M3 with macOS 27, its larger part runs on the graphics processor); Pocket TTS runs on the CPU, one sentence at a time. Replies are spoken once its model has downloaded
 - Starts the in-app TTS server automatically (loopback only, port 8000)
 
-While that one-time download and preparation runs, a four-step setup window opens (Permissions, Dictate, Voice, Agent). Its bottom line shows the progress of both models, and says what went wrong, with **Try Again**. Settings → General shows the same, plus the voice model's download in MB. If the voice model can't be downloaded or checked, General says replies are not spoken, and why, with **Try Again**. The menubar icon shows an hourglass until both are ready.
+While that one-time download and preparation runs, a four-step setup window opens (Permissions, Dictate, Voice, Agent). Its bottom line shows the progress of both models, and says what went wrong, with **Try Again**. Settings → General shows the same, plus the voice model's download in MB. If the voice model can't be downloaded or checked, General says replies are not spoken, and why, with **Try Again**. The menu bar icon shows an hourglass until both are ready.
 
-Opening the app again while it runs (Finder, Spotlight, Launchpad) opens **Settings**: the way in when macOS has hidden the menubar icon (see [Troubleshooting](#troubleshooting)).
+Opening the app again while it runs (Finder, Spotlight, Launchpad) opens **Settings**: the way in when macOS has hidden the menu bar icon (see [Troubleshooting](#troubleshooting)).
 
 A click on the icon in the menu bar opens a menu. From top to bottom:
 - What still loads, only while something does: "Downloading the speech model… 42% of about 1.5 GB", for example
@@ -334,7 +334,7 @@ Everything else lives in the **Settings** window, across five tabs. **⌘,** ope
 - **Show only while active** — hidden at rest; shown while recording, transcribing and reading aloud, for messages, and for 3 seconds when it is switched on
 - **Language** — **all 100 languages Whisper supports**, searchable, and grouped by how well the model actually does: **Good accuracy** (56 languages at 35% word errors or fewer), **Limited accuracy** (9, each labelled with its own rate), and **Untested** (35 with no published benchmark). Nothing is hidden — whether a marginal language is usable depends on what you're dictating, so the app tells you what to expect instead of deciding for you. Rates come from OpenAI's published large-v3 benchmarks. **English is the default**; Auto-detect is still there as an explicit choice, but pinning a language avoids hallucinated text during silence and is measurably more accurate on short phrases
 - **Custom vocabulary** — a glossary of your own terms, edited in its own window; misheard names are corrected to it, and real words are left alone
-- **Translate to English** — not here: it swaps the speech model, so it lives in **Settings → Advanced**, and in the menubar dropdown for quick access mid-conversation. Speak any language, get English text. One-time ~948 MB download, asked for before it starts; while it's on the spoken language is auto-detected and dictation is roughly twice as slow
+- **Translate to English** — not here: it swaps the speech model, so it lives in **Settings → Advanced**, and in the menu bar for quick access mid-conversation. Speak any language, get English text. One-time ~948 MB download, asked for before it starts; while it's on the spoken language is auto-detected and dictation is roughly twice as slow
 - **App Focus** — switch to a target app before typing, press Return afterwards, and hand focus back
 
 **Voice**
@@ -374,7 +374,7 @@ Three modes for speech-to-text, all using your local Whisper model. Transcribed 
 
 ### Hands-Free
 
-No button press needed. "initiate" and "hold on" are heard only by Apple's on-device speech model. Your voice is never sent to Apple's servers. Without the model, Hands-Free stays off, and Settings → Dictation, the overlay and the menubar say so. To get the model, open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages; then click **Check Again** in Settings → Dictation.
+No button press needed. "initiate" and "hold on" are heard only by Apple's on-device speech model. Your voice is never sent to Apple's servers. Without the model, Hands-Free stays off, and Settings → Dictation, the overlay and the menu bar say so. To get the model, open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages; then click **Check Again** in Settings → Dictation.
 
 1. say **"initiate"**: recording starts (the indicator turns red)
 2. speak your message
@@ -392,7 +392,7 @@ No button press needed. "initiate" and "hold on" are heard only by Apple's on-de
 - **Accessibility permission** — required for typing text into other apps. Grant in System Settings → Privacy & Security → Accessibility
 - **Hands-Free only:** Speech Recognition permission, and Apple's on-device speech model for English (United States) — see [Hands-Free](#hands-free)
 
-> **Note:** After rebuilding from source, you must remove and re-add the app in Accessibility settings (macOS caches the code signature).
+> **Note:** After rebuilding from source, you must remove and re-add the app in System Settings → Privacy & Security → Accessibility (macOS caches the code signature).
 
 ### App Focus
 
@@ -402,7 +402,7 @@ Both features live in **Settings → Dictation → App Focus** and require **Acc
 
 Enable **Auto-Focus** to automatically bring a specific app to the front when you finish speaking. The app picker is searchable: type a name to filter across **every app installed on your Mac** (Word, WhatsApp, Slack, …), plus a curated **Favorites** section of dev/terminal apps (VS Code, Cursor, Windsurf, Zed, Xcode, Sublime Text, Nova, Fleet, Claude, Terminal, iTerm2, Warp, Alacritty, Ghostty), plus a **Custom…** entry to type any app name. Uses native `NSRunningApplication.activate()` — no System Events permission needed.
 
-The text goes only to the chosen app, never to another one. When that app is not open, nothing is typed and Return is never pressed, Hands-Free included. The same holds without Auto-Focus when the app you dictated into quits before the text is ready. When that app is open but not in front, the text goes in only through Accessibility, which reaches that app alone; if that fails, nothing is typed. When another app comes to the front while text is typed key by key, typing stops. When the text is in but the app is not in front, Return is not pressed. With a window of Open Whisperer in front, the text goes to the app that was in front before it; when that app has quit, nothing is typed into Open Whisperer. Settings → Dictation, and the overlay in its Wave style, show why (for example "Not typed: Ghostty is not open (App Focus)."). A dictation that was not typed is in **Recent Dictations**, in the menubar menu.
+The text goes only to the chosen app, never to another one. When that app is not open, nothing is typed and Return is never pressed, Hands-Free included. The same holds without Auto-Focus when the app you dictated into quits before the text is ready. When that app is open but not in front, the text goes in only through Accessibility, which reaches that app alone; if that fails, nothing is typed. When another app comes to the front while text is typed key by key, typing stops. When the text is in but the app is not in front, Return is not pressed. With a window of Open Whisperer in front, the text goes to the app that was in front before it; when that app has quit, nothing is typed into Open Whisperer. Settings → Dictation, and the overlay in its Wave style, show why (for example "Not typed: Ghostty is not open (App Focus)."). A dictation that was not typed is in **Recent Dictations**, in the menu bar.
 
 #### Auto-Submit
 
@@ -460,7 +460,7 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 ## Troubleshooting
 
 **No audio after response:**
-1. Check **Mute Spoken Replies** is off in the menubar dropdown. While it is on, no reply is spoken.
+1. Check **Mute Spoken Replies** is off in the menu bar. While it is on, no reply is spoken.
 2. Check the TTS server is running: `curl http://localhost:8000/v1/models`. If you changed the port in Settings → Advanced → **Server**, use that port instead of 8000.
 3. Test TTS directly: `echo "hello" | ./scripts/speak.sh`. When nothing is spoken, it prints the reason (no server answering, or the server's error) and exits 1
 4. Check Settings → Agents: when an agent is not fully connected, its row names what is missing. Click **Connect**
@@ -470,10 +470,10 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 1. Open System Settings → Keyboard, turn Dictation on, and add English (United States) to its languages
 2. Click **Check Again** in Settings → Dictation (opening Settings → Dictation checks again too, when the model was missing)
 
-**The menubar icon is gone, and dictation still works:**
+**The menu bar icon is gone, and dictation still works:**
 1. Open OpenWhisperer again from Finder, Spotlight or Launchpad: Settings opens. The app keeps running; nothing is lost
-2. macOS hides menubar icons it has no room for, without telling the app: beside a notch, or when the app in front has a long menu. Click the desktop, so that Finder is in front. If the icon comes back, that was the reason
-3. To keep it in view, hold **Command** and drag the icon to the right, next to the clock. Let go of it inside the menu bar: dropped outside, the icon is removed and the app quits. Quit menubar apps that are not needed, or remove their icons in **System Settings → Menu Bar**
+2. macOS hides menu bar icons it has no room for, without telling the app: beside a notch, or when the app in front has a long menu. Click the desktop, so that Finder is in front. If the icon comes back, that was the reason
+3. To keep it in view, hold **Command** and drag the icon to the right, next to the clock. Let go of it inside the menu bar: dropped outside, the icon is removed and the app quits. Quit menu bar apps that are not needed, or remove their icons in **System Settings → Menu Bar**
 4. The cause is not settled for every case. If the icon stays away with room to spare, open the app again and send the lines starting with "Reopened:" from Console (search for OpenWhisperer)
 
 **The overlay is not where it was:** when the screen it was on is gone, it moves onto a screen that is left, and after the next start of the app it is at the bottom right corner. With **Show only while active** on, it is out of sight until a recording or a reply. To start over, quit the app and delete `overlay_position` in `~/Library/Application Support/OpenWhisperer`.
@@ -481,8 +481,8 @@ Most settings are configured in the Settings window (voice, volume, language, ho
 **The trigger key does nothing in a password field, or in a terminal with Secure Keyboard Entry on:** macOS hides the keys from every other app there, so Open Whisperer does not hear the trigger key, and nothing tells you. Click into another field, or switch **Secure Keyboard Entry** off.
 
 **Push-to-talk not typing text:**
-1. Check Accessibility permission is granted in System Settings
-2. After an update or a rebuild, remove and re-add the app in Accessibility settings, and allow the microphone again — macOS ties the grant to the exact build (see [First launch on a new Mac](#first-launch-on-a-new-mac))
+1. Check that Open Whisperer is allowed in **System Settings → Privacy & Security → Accessibility**
+2. After an update or a rebuild, remove and re-add the app in **System Settings → Privacy & Security → Accessibility**, and allow the microphone again — macOS ties the grant to the exact build (see [First launch on a new Mac](#first-launch-on-a-new-mac))
 3. Check the Events Log in Settings → Advanced → **Diagnostics** for diagnostic details
 
 ---
@@ -629,7 +629,7 @@ OpenWhisperer/
 ├── scripts/
 │   ├── screenshots.sh        # Draws the pictures of this page and the website
 │   └── speak.sh              # Standalone TTS utility (pipe text to hear it)
-└── app/                      # macOS menubar app (Swift Package)
+└── app/                      # macOS menu bar app (Swift Package)
     ├── Package.swift
     ├── Sources/
     │   ├── OpenWhisperer/     # App + native STT (WhisperKit) + TTS (Pocket TTS)

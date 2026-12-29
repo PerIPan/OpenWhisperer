@@ -41,7 +41,7 @@ enum Diagnostics {
         lines.append("")
 
         lines.append("— Voice (Pocket TTS, the only engine) —")
-        lines.append("Program bundled: \(PocketSpeaker.program != nil ? "yes" : "no (not a packaged app — nothing is spoken)")")
+        lines.append("Program bundled: \(PocketSpeaker.program != nil ? "yes" : "no (not a packaged app: nothing is spoken)")")
         let onDisk = PocketTTS.models.filter {
             FileManager.default.fileExists(atPath: PocketSpeaker.weights($0).path)
         }.map(\.name)
@@ -64,7 +64,7 @@ enum Diagnostics {
         if !server.lastError.isEmpty { lines.append("Server's last error: \(server.lastError)") }
         let oldVoiceFiles = ModelStorage.removedEnginesSize()
         if oldVoiceFiles > 0 {
-            lines.append("Kokoro and Supertonic-3 files: \(ModelStorage.format(oldVoiceFiles)) in ~/.cache/fluidaudio/Models, unused — Settings → Advanced → Remove old voice files deletes them")
+            lines.append("Kokoro and Supertonic-3 files: \(ModelStorage.format(oldVoiceFiles)) in ~/.cache/fluidaudio/Models, unused. Settings → Advanced → Remove old voice files deletes them")
         }
         lines.append("")
 
@@ -107,7 +107,7 @@ enum Diagnostics {
     /// Last lines of a log file, size-capped so a huge log can't bloat the report.
     private static func logTail(name: String, url: URL, lines maxLines: Int = 15) -> String {
         guard let handle = try? FileHandle(forReadingFrom: url) else {
-            return "— \(name) — (not present)"
+            return "— \(name) (not present) —"
         }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0

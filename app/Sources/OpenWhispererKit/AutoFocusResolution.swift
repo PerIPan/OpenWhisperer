@@ -135,7 +135,7 @@ public enum DeliveryRefusal: Equatable {
         case .partlyTyped(let name): return "Typed only in part: \(name) is no longer in front."
         case .typingNotAllowed(inPart: false): return "Not typed: Open Whisperer is not allowed in \(Self.permissionPane)."
         case .typingNotAllowed(inPart: true): return "Typed only in part: Open Whisperer is no longer allowed in \(Self.permissionPane)."
-        case .typingFailed(inPart: false): return "Typing failed: macOS made no key event."
+        case .typingFailed(inPart: false): return "Not typed: macOS made no key event."
         case .typingFailed(inPart: true): return "Typed only in part: macOS made no key event for the rest."
         case .nothingHeard: return "Nothing heard."
         case .partMissing: return "Not typed: a part of the dictation could not be transcribed."

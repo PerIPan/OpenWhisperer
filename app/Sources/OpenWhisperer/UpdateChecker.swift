@@ -85,7 +85,7 @@ final class UpdateChecker: ObservableObject {
                     // A failed check changes nothing and isn't memoised, so the next tick retries.
                     os_log(.default, log: updateLog, "Update check failed (HTTP %d): %{public}@",
                            status, error?.localizedDescription ?? "unparseable response")
-                    if manual { self.lastResult = "Couldn't reach GitHub — try again later." }
+                    if manual { self.lastResult = "Couldn't reach GitHub. Try again later." }
                     return
                 }
                 try? UpdateCheck.memo(checkedAt: Date(), latest: latest)

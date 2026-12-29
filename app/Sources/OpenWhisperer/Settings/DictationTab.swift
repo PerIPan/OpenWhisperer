@@ -41,7 +41,7 @@ struct DictationTab: View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 OWCardHeader(title: "How you talk", icon: "mic.fill",
-                             help: "How you start dictation — Hold-to-Talk, Press-to-Talk, or Hands-Free — plus the trigger key and how the app listens.")
+                             help: "How you start dictation (Hold-to-Talk, Press-to-Talk or Hands-Free), the trigger key, and how the app listens.")
 
                 OWPickerRow(label: "Mode", labelWidth: 74) {
                     OWMenuPicker(selection: Binding(get: { dictationManager.interactionMode },
@@ -109,7 +109,7 @@ struct DictationTab: View {
                         }
 
                         if !dictationManager.keywordDetector.permissionGranted {
-                            Text("Hands-Free needs Speech Recognition — grant it in General.")
+                            Text("Hands-Free needs Speech Recognition. Grant it in General.")
                                 .font(OWFont.caption())
                                 .foregroundColor(OWColor.warn)
                         }

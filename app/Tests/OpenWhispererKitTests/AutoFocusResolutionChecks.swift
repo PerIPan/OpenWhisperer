@@ -66,7 +66,7 @@ func autoFocusResolutionFailures() -> [String] {
          "Not typed: Open Whisperer is not allowed in System Settings, Privacy & Security, Accessibility."),
         (.typingNotAllowed(inPart: true),
          "Typed only in part: Open Whisperer is no longer allowed in System Settings, Privacy & Security, Accessibility."),
-        (.typingFailed(inPart: false), "Typing failed: macOS made no key event."),
+        (.typingFailed(inPart: false), "Not typed: macOS made no key event."),
         (.typingFailed(inPart: true), "Typed only in part: macOS made no key event for the rest."),
         (.nothingHeard, "Nothing heard."),
         (.partMissing, "Not typed: a part of the dictation could not be transcribed."),
@@ -87,7 +87,7 @@ func autoFocusResolutionFailures() -> [String] {
     // leaves no text to find.
     let place = " It is in Recent Dictations, in the menu bar."
     for (refusal, message) in lines {
-        let untyped = message.hasPrefix("Not typed") || message.hasPrefix("Typed only in part") || message.hasPrefix("Typing failed")
+        let untyped = message.hasPrefix("Not typed") || message.hasPrefix("Typed only in part")
         if refusal.status() != message + (untyped ? place : "") {
             failures.append("DeliveryRefusal.\(refusal): status is \(refusal.status().debugDescription)")
         }

@@ -779,7 +779,7 @@ class DictationManager: ObservableObject {
         let text = error.localizedDescription.lowercased()
         if text.contains("timed out") || text.contains("download") || text.contains("network")
             || text.contains("connection") || text.contains("offline") {
-            return "Couldn't reach the speech model — a firewall may be blocking Hugging Face."
+            return "Couldn't reach the speech model. A firewall may be blocking Hugging Face."
         }
         return "Speech model failed to load."
     }
