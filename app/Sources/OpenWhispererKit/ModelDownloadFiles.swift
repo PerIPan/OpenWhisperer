@@ -31,6 +31,23 @@ public struct ModelDownloadFiles: Sendable {
             return fstat(number, &status) == 0 && files.contains(FileIdentity(status))
         }
     }
+
+    /// Cut one byte off every unfinished file, so that the next download can go on with all of them.
+    ///
+    /// A download that ends between a file's last byte and its move into the model's folder leaves
+    /// that file at its full size. The next one then asks for what comes behind the end, Hugging Face
+    /// refuses (416), and no later try gets past it. With a byte missing it asks for that byte. Any
+    /// other unfinished file fetches one byte twice.
+    ///
+    /// Does nothing while one of them is being written: the writer goes on from where it was, and the
+    /// byte cut off before it would stay a hole in the finished file, which nothing looks for.
+    public func makeResumable() {
+        if areBeingWritten { return }
+        for file in unfinished {
+            var status = stat()
+            if stat(file.path, &status) == 0, status.st_size > 0 { truncate(file.path, status.st_size - 1) }
+        }
+    }
 }
 
 /// Which file it is, whatever its path is called.

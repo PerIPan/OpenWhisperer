@@ -69,6 +69,11 @@ func translationDownloadFailures() -> [String] {
         || steps.contains("fetch.cancel()") {
         failures.append("SpeechTranscriber.download() must stop WhisperKit only from its own report, while a file's bytes arrive, and return when nothing writes into the files any more")
     }
+    // Before the download, and nowhere else: only here is it certain that no other one writes. A file
+    // left at its full size makes every later download fail.
+    if !inOrder(["files.makeResumable()", "let fetch = Task {"], in: steps) {
+        failures.append("SpeechTranscriber.download() must make the unfinished files resumable before it begins (ModelDownloadFiles.makeResumable)")
+    }
     let downloads = swiftFiles(in: Hook.repoRoot.appendingPathComponent("app/Sources/OpenWhisperer"))
         .reduce(0) { $0 + $1.code.components(separatedBy: "WhisperKit.download(").count - 1 }
     if downloads != 1 {

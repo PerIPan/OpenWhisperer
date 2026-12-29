@@ -201,15 +201,16 @@ actor SpeechTranscriber {
     /// It succeeds only with the model on disk: offline, the downloader is content with a part of it.
     ///
     /// Cancelled, it stops at the next piece of a large file (10 MB), not at once. Small files still
-    /// come, and on a dead line it ends when WhisperKit gives up, after about a minute. The cancel
-    /// only raises a flag, because WhisperKit (1.2.0) can't be cancelled between two files: the app
-    /// can crash, or the next file goes on coming by itself (`DownloadStop`). The download cancels
-    /// itself, from its own report. Should a later WhisperKit report from another task, the download
-    /// is not cancelled, and simply finishes.
+    /// come, and on a dead line it ends when WhisperKit gives up: after about 20 s in the middle of a
+    /// file, up to a minute between two. The cancel only raises a flag, because WhisperKit (1.2.0)
+    /// can't be cancelled between two files: the app can crash, or the next file goes on coming by
+    /// itself (`DownloadStop`). The download cancels itself, from its own report. Should a later
+    /// WhisperKit report from another task, the download is not cancelled, and simply finishes.
     static func download(_ choice: STTModelChoice,
                          progress: @escaping @Sendable (Double) -> Void) async throws {
         let base = hubBase
         let files = ModelDownloadFiles(of: choice, in: base)
+        files.makeResumable()
         let stop = OSAllocatedUnfairLock(initialState: DownloadStop())
         let fetch = Task {
             _ = try await WhisperKit.download(
