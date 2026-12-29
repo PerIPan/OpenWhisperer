@@ -121,17 +121,43 @@ Beside it:
       copy with nothing stored follows the Mac, a picked theme is kept, Light Glass too.
       `--render-overlay` now draws a theme that follows the Mac in both looks, as the two other
       picture modes did
-- [ ] what lies on the system's glass keeps its window's look (worktree `glass-look`). Found by the
-      check of Auto Glass: `NSGlassEffectView` can choose light or dark for its content from what
-      is behind the window, and only a theme with two palettes shows that. Not seen on a display
-- [ ] the left-over points, in the worktree `fix-round`: Settings → Dictation's state colour by
-      the Kit's rule; no dictation into the app's own window when the last app has quit; the two
-      checks of the name's line; words (the panes' full paths, "menu bar", dashes, Pi and MCP)
-- [ ] the Swift expert's review of the whole change and the app (five readers by area, a second
-      reader per area who tries to refute), fixes, a check
+- [x] what lies on the system's glass keeps its window's look (5d1aea7, a51fb1b, merged as
+      a8f6dec). Found by the check of Auto Glass: `NSGlassEffectView` can choose light or dark for
+      its content from what is behind the window, and only a theme with two palettes shows that.
+      The glass's own switch was not seen; it was forced by hand in windows never shown: wrong in
+      12 of 12 cases before, right in 12 of 12 after. The independent check could not break it and
+      made the test stricter (six plausible mistakes passed the first one)
+- [x] the left-over points (seven commits and one from their check, merged as 76ae11e):
+      Settings → Dictation's dot and words by the overlay's rule; no dictation into the app's own
+      window when the last app has quit ("Not typed: no app to type into."); the two checks of the
+      name's line; words (the panes' whole paths, "menu bar", no dashes, Pi and MCP). Left by its
+      check for later: the App Focus list offers Open Whisperer itself; "It is in Recent
+      Dictations" reads as the app
+- [x] the Swift expert's review of the whole change and the app (29 Dec): five readers by area,
+      a second reader per area who tried to refute. 21 findings, none critical, none refuted;
+      nothing new in 2.3.0 loses or misplaces text. Every finding with both readers' reasons:
+      `docs/previews/2026-12-28-name-and-glass/swift-review/findings.md` (local only)
+- [ ] its fixes, in the worktrees `review-model` and `review-typing`, each with an independent
+      check: the translation model's download (an untick could end the app or leave a file that
+      no later download could finish; the percent counted files; a model with small files missing
+      counted as downloaded); typed keys carried a held modifier; the app's own keys counted as
+      "another key"; text and Return could go into the app's own open menu; a microphone with
+      three or more channels recorded silence; Hands-Free switched on during a reply measured the
+      reply as the room; one `POST /mcp` with an id too large ended the app; two lines of
+      AGENTS.md's contract for other programs
+- not changed in 2.3.0, written into AGENTS.md as known gaps (the second reader: these fixes
+  change how the target is judged and need a real Mac first; both are older than 2.2.1, found
+  by reading, not reproduced): text and Return can go to Spotlight or another app's open menu
+  while the target still counts as the app in front; with an app without a Dock icon in front,
+  the text goes to the last app that has one. For a 2.3.1 after the owner's test
+- later: the last 100 ms before the key's release (measure first), a race on the player's
+  output-change closure, "Delete downloaded models" during the download, the flags after
+  untick, dictate and tick within one preparation
 - [ ] 2.3.0 in both keys of Info.plist, README "What's New", the pictures drawn again
 - [ ] hcGUI's session told: `from` shows as "atlas speaks" from 2.3.0, the stream, `dictation`
-- [ ] at his go: tag, DMG, release page, website (changelog, links, pictures, the demo's colours)
+- [ ] at his go (given, see below): tag, DMG, release page, website (changelog, links, pictures).
+      The demo's wave by state is made and checked on the website's local branch
+      `demo-wave-taper` (11bcf60); it goes live with the 2.3.0 download, not before
 
 ## Seen by hcGUI's session in 2.2.1, judged here
 - `recording` turns true only once the microphone is open: stays (AGENTS.md's rule for the one
