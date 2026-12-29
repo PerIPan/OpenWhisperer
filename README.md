@@ -31,6 +31,56 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ## What's New
 
+### 2.3.0
+
+Who speaks in the overlay, a red and green wave, Auto Glass by default, and dictation that goes on while the translation model downloads.
+
+**Overlay**
+- **Who speaks is named under the wave,** "atlas speaks" for example, while a text is read aloud; in the LED Bars style under the bars. The other two styles show no name. The program that sent the text gives it, as hcGUI does since its release 1.4.0; the agents connected in Settings → Agents give none.
+- **In the Wave style, the wave is red while recording and green while a reply is read aloud,** and so is the badge beside it. The wave had one colour for both, and keeps it while Hands-Free waits for "initiate".
+- **The lines fall faster.** Calculated for a microphone that delivers its sound ten times a second: the wave's newest line is down to a tenth of its height in 0.2 seconds (0.3 before), a mark above the LED bars in 0.7 seconds (1.2 before).
+- **The wave ends 0.1 seconds after the voice,** and so does "Speaking". Both ran on over about half a second of silence.
+
+**Glass**
+- **Auto Glass is the default theme** and the first in the list: Light Glass on a Mac set to light, Dark Glass on a Mac set to dark. The default was Light Glass.
+- **Glass windows are a little more see-through.** The theme's colour over the glass went from 46% to 36% in light windows, from 58% to 48% in dark ones. The cards under the text are unchanged.
+
+**Menu and Settings**
+- **The menu's first line says what still loads,** "Downloading the speech model… 42% of about 1.5 GB" for example. The menu did not say what its hourglass waited for, and Settings → Dictation said "Ready".
+- **The percentage of a model's download counts bytes.** It counted files, a small one as much as the largest.
+- **Hands-Free without a working microphone shows in the menu bar,** as a triangle and a menu item. Only the overlay and Settings → Dictation said it.
+- **The speaker icon no longer shows with the voice server stopped,** nor with **Speak** set to **Only when I'm needed**.
+- **⌘W closes the app's window in front, and ⌘, opens Settings from it.** ⌘W did nothing, and ⌘, needed the menu open.
+- **Settings… keeps the tab of an open window,** unless something needs attention. It went back to Dictation each time.
+- **The menu bar icon has a name for VoiceOver,** "Open Whisperer, loading" for example. It had only the symbol's, such as "Duration".
+
+**Dictation**
+- **A microphone allowed in System Settings is used from the next press on,** and a press without that permission says so in the overlay. Before, nothing was recorded or said until a window of the app came to the front.
+- **In Hands-Free without the Accessibility permission, the overlay says "Not typed" and where the text is.** Before, the text counted as typed and nothing was said. The trigger key does nothing without that permission, as before.
+- **With Settings in front and the last app quit, a dictation is no longer typed into Settings.** The overlay says "Not typed: no app to type into." Before, the text went there, and with Auto-Submit or Hands-Free Return after it.
+- **A text typed key by key no longer goes into Open Whisperer's own open menu.** The app waits up to 1 second for the menu to close, then says "Not typed: a menu or a window of Open Whisperer was in use." Before, letters could pick an item, Quit included.
+- **A Ctrl, Option or Command key held while a text is typed key by key no longer changes it.** With Ctrl as the trigger key, pressed again while the last text was still typed, the rest went out as Ctrl with each key, and counted as typed.
+- **A new press while the last text is still typed now says so too:** "Not recording: the last dictation was not finished yet." The app took its own typing for another key: the line did not show in Hold-to-Talk, and a tap in Press-to-Talk did nothing.
+- **Switching away from Hands-Free during a recording says that the words are lost.** It said so only while the text was transcribed.
+- **From an audio input with three or more channels, the first channel is recorded.** Before, every dictation from one ended in "Nothing heard." A microphone on another channel is still not heard.
+
+**Translate to English**
+- **Dictation goes on while the translation model downloads** (about 948 MB): typed as spoken, not translated, and the overlay says so. Before, it waited for the download and the preparation. The preparation, a few minutes the first time, still holds it up.
+- **Switched off during the download, it stops at the next 10 MB** of a large file, and what has arrived is kept for the next download. On a slow line that can take minutes. Before, dictation came back only when download and preparation were over.
+- **A failed download leaves the normal model working.** The overlay says why, and **Retry** is in Settings → Advanced. Before, no speech model was loaded.
+- **A download that broke off on a file's last byte can go on.** Before, every later try failed until the downloaded models were deleted in Settings → Advanced.
+
+**For other programs on the same Mac**
+- **`GET /v1/events`** stays open and sends the state as one line, at once and again when a dictation, a spoken text or Mute Spoken Replies changes it. It needs the header `X-OpenWhisperer-Events: 1` (see [The stream of changes](#the-stream-of-changes)).
+- **`GET /v1/state` also tells of the newest dictation:** when it was made, whether Return is planned after it, and whether all of it was typed. The words are not in it.
+- **`POST /v1/audio/play` takes the name of who speaks,** as `from`; it is cut after 32 characters. Shown in the overlay; never spoken, stored or logged.
+- **Web browsers are refused on GET too,** tried with Chromium, Firefox and the WebKit of macOS, not with Safari. A page opened from the server's own address could read `GET /v1/state`. Of the addresses in brackets only `[::1]` is answered: a program that calls `http://[::]:8000` now gets 403.
+- **A `POST /mcp` with the id `-1e309` no longer ends the app** and the dictation under way. It is answered with "Internal error".
+
+**Known, not changed:** found by reading the code, not seen happening, and older than this release. When Spotlight, a launcher or another app's open menu has the keyboard just as a dictation is typed key by key, the text and Return can go there, and nothing is said. Without **App Focus**, a dictation into an app without a Dock icon goes to the last app that has one; App Focus set to that app is the way round. Up to 0.1 seconds of sound before the key is released can be missing from the recording. Hands-Free switched on while a reply plays over the speakers can take the reply for the room's noise and cut a dictation off; switching the mode off and on again while no reply plays is the way round.
+
+**After the update:** a copy whose theme was never picked opens in Auto Glass: dark on a Mac set to dark, where 2.0.1 to 2.2.1 opened light; on a Mac set to light it stays light. A theme picked in Settings → General → Themes is kept, Light Glass too. Accessibility and Microphone have to be allowed again, as after every update ([how](#first-launch-on-a-new-mac)). The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
+
 ### 2.2.1
 
 Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Settings.
@@ -277,7 +327,7 @@ A bug-fix release, from a review of the whole app.
 
 ## Install
 
-[**Download OpenWhisperer-2.2.1.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.2.1/OpenWhisperer-2.2.1.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
+[**Download OpenWhisperer-2.3.0.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.3.0/OpenWhisperer-2.3.0.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
 
 ### First launch on a new Mac
 
@@ -286,7 +336,7 @@ OpenWhisperer isn't signed with a paid Apple Developer ID, so macOS blocks the f
 - **macOS 15 (Sequoia) and later:** open the app and dismiss the *"Apple could not verify…"* warning. Then open **System Settings → Privacy & Security**, scroll to *"OpenWhisperer was blocked"*, and click **Open Anyway**. (Right-click → Open no longer gets past this on macOS 15.)
 - **Any macOS, from Terminal:** clear the download's quarantine flag before you open the DMG:
   ```bash
-  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.2.1.dmg
+  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.3.0.dmg
   ```
   If you already copied the app to Applications: `xattr -cr /Applications/OpenWhisperer.app`
 
