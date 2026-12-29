@@ -10,6 +10,7 @@ import OpenWhispererKit
 /// - While nothing changes, nothing runs for a reader: no timer.
 /// - Only this call has no time limit, only for a reader that was taken.
 /// - A stream ends in one place, and a server that stops ends them all.
+/// - The server is reached from the Mac itself only, as `/v1/state` and every other call.
 ///
 /// In which order `state()` reads is held by `newestDictationFailures`. The app target can't be tested
 /// here, so the source is checked, comments stripped.
@@ -97,6 +98,8 @@ func eventStreamFailures() -> [String] {
     let steps: [(name: String, body: String, steps: [String])] = [
         // On its own queue, where the state is read: a line can't be older than the state.
         ("start", start, ["tcp.noDelay = true", "NWParameters(tls: nil, tcp: tcp)",
+                          // The one line that keeps other computers out: they can write `Host: localhost` themselves.
+                          "params.requiredInterfaceType = .loopback let l = try NWListener(using: params, on: port)",
                           "stateObserver = StateSignal.observe { [weak self] in self?.queue.async { self?.tellReaders() } } l.start(queue: queue)"]),
         // `self`, not weak: the manager lets go of the server right after stop().
         ("stop", stop, ["listener?.cancel()", "listener = nil stateObserver.map(StateSignal.forget) stateObserver = nil queue.async { self.closeStreams() }"]),
