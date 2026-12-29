@@ -96,6 +96,22 @@ func dictationCaptureFailures() -> [String] {
                      options: .regularExpression) == nil {
         failures.append("HotkeyManager must hand the state machine the mark of each key: the app's own typing is no shortcut")
     }
+    // A key the app types has no modifier since 2.3.0, and macOS takes a posted key's flags for the session's:
+    // the poll counts the trigger as held while either state says so. Never by the hardware's state alone
+    // (a trigger key pressed by a remapping tool is in the session's only).
+    if let poll = watched.range(of: "private func pollRelease() {"),
+       let end = watched.range(of: "\n    }\n", range: poll.upperBound..<watched.endIndex) {
+        let body = String(watched[poll.upperBound..<end.lowerBound])
+        if body.range(of: #"let held = \[CGEventSourceStateID\.combinedSessionState, \.hidSystemState\]\.contains \{"#,
+                      options: .regularExpression) == nil
+            || !body.contains("CGEventSource.flagsState($0)")
+            || !body.contains("machine.poll(held: held)")
+            || body.components(separatedBy: "flagsState(").count - 1 != 1 {
+            failures.append("pollRelease must count the trigger as held when the session's state or the hardware's says so: the app's own typed keys clear the session's")
+        }
+    } else {
+        failures.append("HotkeyManager.pollRelease not found")
+    }
     if watched.range(of: #"case \.upAfterMouse:\s+stopReleasePoll\(\)\s+onKeyUp\?\(\)\s+case "#, options: .regularExpression) == nil {
         failures.append("A release after a late click or scroll must finish hold-to-talk (onKeyUp) and not toggle the other modes")
     }

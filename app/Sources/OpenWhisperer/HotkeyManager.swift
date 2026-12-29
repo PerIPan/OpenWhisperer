@@ -196,8 +196,12 @@ class HotkeyManager {
 
     private func pollRelease() {
         guard machine.isDown else { stopReleasePoll(); return }
-        let live = NSEvent.ModifierFlags(rawValue: UInt(CGEventSource.flagsState(.combinedSessionState).rawValue))
-        let event = machine.poll(held: live.contains(pttKey.familyFlag))
+        // Held in either counts. A key the app types carries no modifier, and macOS takes its flags for the
+        // session's: that state reads "released" then, with the key still down. The hardware's does not.
+        let held = [CGEventSourceStateID.combinedSessionState, .hidSystemState].contains {
+            NSEvent.ModifierFlags(rawValue: UInt(CGEventSource.flagsState($0).rawValue)).contains(pttKey.familyFlag)
+        }
+        let event = machine.poll(held: held)
         if !machine.isDown {
             stopReleasePoll()
             // Only reached when the release EVENT never arrived — worth knowing which cause.
