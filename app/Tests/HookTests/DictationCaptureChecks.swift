@@ -43,6 +43,13 @@ func dictationCaptureFailures() -> [String] {
     if (uses(of: ".installTap(")["AudioRecorder.swift"] ?? 0) != 1 {
         failures.append("AudioRecorder must install its tap in one place, openEngine()")
     }
+    // By itself the converter takes no channel at all of an input with three or more (channelMap [-1]):
+    // zeros, no error, and a wave that moves, as it is measured on the first channel.
+    if open.range(of: #"guard let conv = AVAudioConverter\(from: hwFormat, to: targetFormat\) else \{[^\n]*\n[^\n]*\n\s*return "[^"\n]*"\s+\}\s+conv\.channelMap = \[0\]\s"#,
+                  options: .regularExpression) == nil || uses(of: ".channelMap") != ["AudioRecorder.swift": 1] {
+        failures.append("openEngine() must take the input's first channel (conv.channelMap = [0]) right after it made the converter: "
+            + "a microphone with three or more channels records silence otherwise")
+    }
     for start in ["startRecording", "startListening", "startBuffering", "resumeListening"] {
         let starting = body(start, "AudioRecorder.swift")
         guard let opened = starting.range(of: "openMicrophone() else { return false }"),
@@ -83,6 +90,27 @@ func dictationCaptureFailures() -> [String] {
     }
     if !watched.contains("isMomentum: !event.momentumPhase.isEmpty") {
         failures.append("HotkeyManager must tell the state machine about momentum: a coasting trackpad must not cancel a dictation")
+    }
+    // `postKey` marks what the app types itself; the state machine (Kit, tested) ignores that mark.
+    if watched.range(of: #"case \.keyDown:\s+dispatch\(machine\.otherKeyDown\(mark: event\.cgEvent\?\.getIntegerValueField\(\.eventSourceUserData\) \?\? 0\)\)\s+case "#,
+                     options: .regularExpression) == nil {
+        failures.append("HotkeyManager must hand the state machine the mark of each key: the app's own typing is no shortcut")
+    }
+    // A key the app types has no modifier since 2.3.0, and macOS takes a posted key's flags for the session's:
+    // the poll counts the trigger as held while either state says so. Never by the hardware's state alone
+    // (a trigger key pressed by a remapping tool is in the session's only).
+    if let poll = watched.range(of: "private func pollRelease() {"),
+       let end = watched.range(of: "\n    }\n", range: poll.upperBound..<watched.endIndex) {
+        let body = String(watched[poll.upperBound..<end.lowerBound])
+        if body.range(of: #"let held = \[CGEventSourceStateID\.combinedSessionState, \.hidSystemState\]\.contains \{"#,
+                      options: .regularExpression) == nil
+            || !body.contains("CGEventSource.flagsState($0)")
+            || !body.contains("machine.poll(held: held)")
+            || body.components(separatedBy: "flagsState(").count - 1 != 1 {
+            failures.append("pollRelease must count the trigger as held when the session's state or the hardware's says so: the app's own typed keys clear the session's")
+        }
+    } else {
+        failures.append("HotkeyManager.pollRelease not found")
     }
     if watched.range(of: #"case \.upAfterMouse:\s+stopReleasePoll\(\)\s+onKeyUp\?\(\)\s+case "#, options: .regularExpression) == nil {
         failures.append("A release after a late click or scroll must finish hold-to-talk (onKeyUp) and not toggle the other modes")

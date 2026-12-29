@@ -16,7 +16,8 @@ import Foundation
 /// 3. **Only to its target, or nowhere** (Hakan's rule, 8 Dec 2026). A refusal ends
 ///    `insertText`, and `postKey` is the only place that posts a key event, each one only
 ///    while the target is in front, and only with the Accessibility permission: `post` returns
-///    nothing, so without it a text that went nowhere would count as typed.
+///    nothing, so without it a text that went nowhere would count as typed. No event carries a
+///    modifier the user holds.
 ///    When the typing goes on, where it stops, what the user is told and whether Enter follows is
 ///    decided in the Kit (`DeliveryRoute.type`, `.refusal(after:)`, `DictationDelivery.Plan.next`)
 ///    and tested there; here, that the app asks and hands the answers on as they are
@@ -145,6 +146,24 @@ func dictationInsertFailures() -> [String] {
             != [guardLine, trusted] {
             failures.append("postKey() must go on with `\(trusted)`, before anything else: `post` returns nothing, so without the permission a text that went nowhere would count as typed")
         }
+        // macOS gives a new key event the modifiers held at that moment: with Ctrl down for the next
+        // sentence, every piece would arrive as Ctrl with a key, and Return as Ctrl with Return.
+        for event in ["down", "up"] {
+            guard let clear = body.range(of: "\(event).flags = []"), let posted = body.range(of: "\(event)" + post),
+                  clear.lowerBound < posted.lowerBound, body.components(separatedBy: "\(event).flags").count == 2 else {
+                failures.append("postKey() must clear the modifiers (`\(event).flags = []`) before it posts `\(event)`: a key the user holds must not turn typed text or Return into a shortcut")
+                continue
+            }
+        }
+        // The trigger key's monitor sees these events too. Unmarked, they count as the user's: with the key
+        // held they cancelled the line "Not recording" and swallowed a tap of Press-to-Talk.
+        for event in ["down", "up"] {
+            guard let mark = body.range(of: "\(event).setIntegerValueField(.eventSourceUserData, value: HotkeyStateMachine.ownKeyMark)"),
+                  let posted = body.range(of: "\(event)" + post), mark.lowerBound < posted.lowerBound else {
+                failures.append("postKey() must mark `\(event)` with HotkeyStateMachine.ownKeyMark in .eventSourceUserData before it posts it")
+                continue
+            }
+        }
         let all = swiftFiles(in: sources).reduce(0) { $0 + $1.code.components(separatedBy: post).count - 1 }
         if all != body.components(separatedBy: post).count - 1 {
             failures.append("app/Sources must post key events (\(post)) only in DictationManager.postKey(), which checks the app in front first")
@@ -152,8 +171,18 @@ func dictationInsertFailures() -> [String] {
     } else {
         failures.append("DictationManager.swift: func postKey() not found")
     }
-    if functionBody(named: "keysReach", in: code)?.contains("DeliveryRoute.keysReach(pid, front:") != true {
-        failures.append("DictationManager.keysReach() must ask DeliveryRoute.keysReach")
+    let reach = "DeliveryRoute.keysReach(pid, front: NSWorkspace.shared.frontmostApplication?.processIdentifier, inUse: isInUse, isAlive: isAlive)"
+    if oneLine(functionBody(named: "keysReach", in: code) ?? "") != reach
+        || !code.contains("static var isInUse: Bool { RunLoop.main.currentMode == .eventTracking }") {
+        failures.append("DictationManager.keysReach() must ask DeliveryRoute.keysReach, with the app in front now and whether the main run loop is in .eventTracking: "
+            + "an open menu of Open Whisperer has the keys, and no Accessibility call may be made for each piece")
+    }
+    // Without a target (0) there is no app that could have quit: it waits for the menu too.
+    if functionBody(named: "whenFrontmost", in: code)?.contains("if keysReach(pid) || triesLeft == 0 || (pid != 0 && !isAlive(pid)) { completion(); return }") != true {
+        failures.append("whenFrontmost() must wait until keysReach(pid), for 1 s at most, and end sooner only for a target that has quit")
+    }
+    if !oneLine(insert).contains("DeliveryRoute.refusal(of: .enter(afterText: delivery.typesText), appName: targetName, targetAlive: Self.isAlive(targetPID), inUse: Self.isInUse)") {
+        failures.append("insertText() must say why Return was not pressed as DeliveryRoute.refusal does, with inUse: the target may be in front, under a menu of Open Whisperer")
     }
     return failures
 }
@@ -183,7 +212,7 @@ private func handOverFailures(insert: String, code: String) -> [String] {
     // Its result: said to the user and the note removed, when the whole text is not in; then, always, told to insertText.
     let whole = #"if pid != 0 && insertViaAccessibility\(text, pid: pid\) \{[^{}]*\bcompletion\(true\) return \}"#
     let result = #"typeViaUnicodeEvents\(text, to: pid\) \{ result in (?:(?!\breturn\b|\bif\b|\bguard\b|[{}]).)*"#
-        + #"let refusal = DeliveryRoute\.refusal\(after: result, appName: targetName, targetAlive: Self\.isAlive\(pid\)\) "#
+        + #"let refusal = DeliveryRoute\.refusal\(after: result, appName: targetName, targetAlive: Self\.isAlive\(pid\), inUse: Self\.isInUse\) "#
         + #"if let refusal \{ (?=[^{}]*self\.refuse\(refusal\))(?=[^{}]*Self\.voiceTurns\.remove\(text\))(?=[^{}]*self\.refreshSpeakArmed\(\))"#
         + #"(?:(?!\breturn\b|[{}]).)*\} completion\(refusal == nil\) \}"#
     let steps = [".refuse(", "voiceTurns.remove(", "refreshSpeakArmed("]

@@ -29,9 +29,13 @@ public enum DeliveryRoute: Equatable {
         return isAlive(target) ? .deliver(to: target) : .refuse(.targetQuit)
     }
 
-    /// Whether a key event posted now reaches `target`: it goes to whatever app is in front.
-    public static func keysReach(_ target: Int32, front: Int32?, isAlive: (Int32) -> Bool) -> Bool {
-        target == 0 || (front == target && isAlive(target))
+    /// Whether a key event posted now reaches `target`: it goes to whatever app is in front, but into an
+    /// open menu first.
+    /// - Parameter inUse: Open Whisperer itself follows the pointer or a menu. Its menu in the menu bar has
+    ///   the keys while the target still counts as the app in front: letters select an item and Return
+    ///   picks it, Quit too.
+    public static func keysReach(_ target: Int32, front: Int32?, inUse: Bool, isAlive: (Int32) -> Bool) -> Bool {
+        !inUse && (target == 0 || (front == target && isAlive(target)))
     }
 
     /// What was about to be typed when the keys no longer reached the target.
@@ -42,8 +46,9 @@ public enum DeliveryRoute: Equatable {
         case enter(afterText: Bool)
     }
 
-    /// What to tell the user about keys that were not typed.
-    public static func refusal(of keys: Keys, appName: String, targetAlive: Bool) -> DeliveryRefusal {
+    /// What to tell the user about keys that were not typed. `inUse` as for `keysReach`.
+    public static func refusal(of keys: Keys, appName: String, targetAlive: Bool, inUse: Bool) -> DeliveryRefusal {
+        if inUse { return .openWhispererInUse(keys) }
         switch keys {
         case .firstText: return targetAlive ? .notInFront(appName: appName) : .targetQuit
         case .moreText: return .partlyTyped(appName: appName)
@@ -57,7 +62,7 @@ public enum DeliveryRoute: Equatable {
     /// What became of one key event.
     public enum KeyPost: Equatable, Sendable {
         case posted
-        /// The target was not in front.
+        /// The target was not in front, or Open Whisperer had the keys itself (`keysReach`).
         case notInFront
         /// Open Whisperer does not have the Accessibility permission.
         case notAllowed
@@ -97,11 +102,11 @@ public enum DeliveryRoute: Equatable {
     }
 
     /// Why the text is not in the app, or not all of it; nil when the whole text was typed.
-    public static func refusal(after typing: Typing, appName: String, targetAlive: Bool) -> DeliveryRefusal? {
+    public static func refusal(after typing: Typing, appName: String, targetAlive: Bool, inUse: Bool) -> DeliveryRefusal? {
         switch typing {
         case .typed: return nil
         case .notInFront(let typed):
-            return refusal(of: typed == 0 ? .firstText : .moreText, appName: appName, targetAlive: targetAlive)
+            return refusal(of: typed == 0 ? .firstText : .moreText, appName: appName, targetAlive: targetAlive, inUse: inUse)
         case .notAllowed(let typed): return .typingNotAllowed(inPart: typed > 0)
         case .failed(let typed): return .typingFailed(inPart: typed > 0)
         }

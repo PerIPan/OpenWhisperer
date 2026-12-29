@@ -61,6 +61,11 @@ func autoFocusResolutionFailures() -> [String] {
         (.notSubmitted(appName: "Mail"), "Typed, not sent: Mail did not come to the front."),
         (.enterNotPressed(appName: "Terminal"), "Not sent: Terminal did not come to the front."),
         (.partlyTyped(appName: "Ghostty"), "Typed only in part: Ghostty is no longer in front."),
+        // Not "did not come to the front": it was in front, with a menu of Open Whisperer open over it.
+        (.openWhispererInUse(.firstText), "Not typed: a menu or a window of Open Whisperer was in use."),
+        (.openWhispererInUse(.moreText), "Typed only in part: a menu or a window of Open Whisperer was in use."),
+        (.openWhispererInUse(.enter(afterText: true)), "Typed, not sent: a menu or a window of Open Whisperer was in use."),
+        (.openWhispererInUse(.enter(afterText: false)), "Not sent: a menu or a window of Open Whisperer was in use."),
         // The list of apps is under Privacy & Security; the Accessibility in the sidebar has none.
         (.typingNotAllowed(inPart: false),
          "Not typed: Open Whisperer is not allowed in System Settings, Privacy & Security, Accessibility."),

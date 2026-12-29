@@ -92,6 +92,9 @@ public enum DeliveryRefusal: Equatable {
     /// The target left the front while the text was being typed. The rest was not typed, and
     /// Return was not pressed.
     case partlyTyped(appName: String)
+    /// A menu of Open Whisperer was open, or the pointer held one of its windows (an edge of the overlay):
+    /// the keys would have gone into the menu. What was not typed then.
+    case openWhispererInUse(DeliveryRoute.Keys)
     /// Open Whisperer does not have the Accessibility permission, without which it posts no keys
     /// (after an update, for example). `inPart`: it was taken away while the text was being typed;
     /// the beginning is in the app, the rest was not typed.
@@ -120,8 +123,8 @@ public enum DeliveryRefusal: Equatable {
     case notTranscribed
     /// The transcription ran past its `TranscriptionBudget`.
     case transcriptionTimedOut
-    /// Hands-Free was left, or blocked, while a dictation was transcribed: its text is dropped,
-    /// so that it can't be typed into another app.
+    /// Hands-Free was left, or blocked, while a dictation was recorded or transcribed: its text is
+    /// dropped, so that it can't be typed into another app.
     case handsFreeLeft
 
     public var message: String {
@@ -133,6 +136,10 @@ public enum DeliveryRefusal: Equatable {
         case .notSubmitted(let name): return "Typed, not sent: \(name) did not come to the front."
         case .enterNotPressed(let name): return "Not sent: \(name) did not come to the front."
         case .partlyTyped(let name): return "Typed only in part: \(name) is no longer in front."
+        case .openWhispererInUse(.firstText): return "Not typed: \(Self.inUse)."
+        case .openWhispererInUse(.moreText): return "Typed only in part: \(Self.inUse)."
+        case .openWhispererInUse(.enter(afterText: true)): return "Typed, not sent: \(Self.inUse)."
+        case .openWhispererInUse(.enter(afterText: false)): return "Not sent: \(Self.inUse)."
         case .typingNotAllowed(inPart: false): return "Not typed: Open Whisperer is not allowed in \(Self.permissionPane)."
         case .typingNotAllowed(inPart: true): return "Typed only in part: Open Whisperer is no longer allowed in \(Self.permissionPane)."
         case .typingFailed(inPart: false): return "Not typed: macOS made no key event."
@@ -150,6 +157,9 @@ public enum DeliveryRefusal: Equatable {
         case .handsFreeLeft: return "Not transcribed: Hands-Free was switched off before the text was ready. \(Self.lost)"
         }
     }
+
+    /// True for the menu and for the overlay held by an edge: the app can't tell the two apart.
+    static let inUse = "a menu or a window of Open Whisperer was in use"
 
     /// The list of apps that may type. System Settings has another pane called Accessibility, in its
     /// sidebar: that one lists no apps.
@@ -172,9 +182,10 @@ public enum DeliveryRefusal: Equatable {
     public func status(kept: Bool = true) -> String {
         switch self {
         case .focusAppNotOpen, .targetQuit, .noAppToTypeInto, .notInFront, .partlyTyped, .partMissing,
-             .otherKeyPressed, .recordingTooLong, .typingNotAllowed, .typingFailed:
+             .otherKeyPressed, .recordingTooLong, .typingNotAllowed, .typingFailed,
+             .openWhispererInUse(.firstText), .openWhispererInUse(.moreText):
             return kept ? message + " " + Self.whereKept : message
-        case .notSubmitted, .enterNotPressed, .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped,
+        case .notSubmitted, .enterNotPressed, .openWhispererInUse(.enter), .nothingHeard, .endMissing, .modelWasSlow, .microphoneStopped,
              .lastNotFinished, .notTranscribed, .transcriptionTimedOut, .handsFreeLeft:
             return message
         }
