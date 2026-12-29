@@ -44,7 +44,7 @@ Lane 2, branch `state-stream`:
 Then:
 - [x] merge both into `next-release` (48a54af; one conflict, in the player's queue: both lines
       kept), build, both test targets, all three picture modes in both glass themes
-- [ ] review on Opus, each finding traced by a second reader; fixes; an independent check
+- [x] review on Opus, each finding traced by a second reader; fixes; an independent check
   - [x] the review (28 Dec): five readers, five second readers. No blocker. 23 findings and 6 more
         from the second readers: 19 confirmed as they stand, 4 in part, none refuted
   - [x] fixes, built in the worktrees `fix-server` and `fix-overlay`, merged as 1599902 and
@@ -65,7 +65,7 @@ Then:
         which rewrites their files
   - left as designed: tooltip and VoiceOver say "Listening, from atlas" while Hands-Free listens
     during a reply; ① ² ½ in a name become a space
-- [ ] the owner looks at the two layouts and at the glass; his word on the version
+- [x] the owner looks at the two layouts and at the glass; his word on the version
       (page for his laptop: `http://mmini:8200/`, folder `docs/previews/2026-12-28-name-and-glass`,
       local only; its row is in the laptop ports table)
 - [ ] website: the demo's recording wave no longer narrows at its new end (as the app since 2.2.1).
@@ -90,19 +90,45 @@ Taken from them:
 - Of the other overlay styles he uses only LED Bars: names show in Wave and LED Bars, not in Graph
   and Curtain. (My reading of his sentence; told to him.)
 - The glass: no word against the new wash, so it stays at 0.36 and 0.48.
-- Not answered yet: the push of the website's `demo-wave-taper`; the go to publish.
+- Not answered yet: the push of the website's `demo-wave-taper`.
+- His go, night of 28 to 29 Dec: "you can release when you are done...". So 2.3.0 is published
+  once the review he asked for is through and its findings are fixed.
 
 Worktree `overlay-2.3` (from `next-release` at 9b9de18), one builder after the other:
-- [ ] the name under the wave as "atlas speaks"; the layout in the row and its switch taken out
-- [ ] the wave red while recording and green while speaking, in Wave only; gold left for listening
-- [ ] the name in LED Bars too
-- [ ] the lines fall faster (Wave and LED Bars), with the numbers before and after
+- [x] the name under the wave as "atlas speaks"; the layout in the row and its switch taken out
+      (5c5f5b2)
+- [x] the wave red while recording and green while speaking, in Wave only; gold left for listening
+      (af5542b; the pause bar of Hands-Free is red too, 9b50427 and ce01f57)
+- [x] the name in LED Bars too (ce01f57): 46 scenes in `--render-overlay`
+- [x] the lines fall faster (Wave and LED Bars), with the numbers before and after (d213313), and a
+      reply's wave ends about 0.1 s after its last sound, where it ran on about 0.46 s (23e9dc5).
+      All of it calculated, none of it seen. If he still finds them slow: `blockSeconds` (it also
+      sets how fast the wave opens), then the speaking wave's own sines
+- [x] merged into `next-release` as 54fcb95 (one conflict, the README's `from` bullet: both sides'
+      facts kept)
 
 Beside it:
-- [ ] the menubar menu read item by item (nobody has clicked it on this Mac: no display), faults
-      fixed, and a list of clicks for his laptop
-- [ ] the independent check of the first fix round, and what it leaves
-- [ ] merge, then the Swift expert's review of the whole change and the app, fixes, a check
+- [x] the menubar menu read item by item (nobody has clicked it on this Mac: no display), faults
+      fixed, and a list of clicks for his laptop. 13 points by a first builder, checked by a
+      second, who also built: the normal speech model stays loaded while the translation model's
+      files are fetched (ae362ba), so an untick during that download gives dictation back at
+      once. Merged as 2fba89e (AGENTS.md: both sides' facts kept; 33 window pictures). The click
+      list is on the page for his laptop. Left alone, his to decide: "Record Voice & Text", a
+      "Stop Speaking" item
+- [x] the independent check of the first fix round, and what it leaves (merged, 468fc51)
+- [x] Auto Glass is the default theme and first in the list (4fdf492). Asked "auto-glass is the
+      default, right?", told it was Light Glass, he said "yes please" (28 Dec). No migration: a
+      copy with nothing stored follows the Mac, a picked theme is kept, Light Glass too.
+      `--render-overlay` now draws a theme that follows the Mac in both looks, as the two other
+      picture modes did
+- [ ] what lies on the system's glass keeps its window's look (worktree `glass-look`). Found by the
+      check of Auto Glass: `NSGlassEffectView` can choose light or dark for its content from what
+      is behind the window, and only a theme with two palettes shows that. Not seen on a display
+- [ ] the left-over points, in the worktree `fix-round`: Settings → Dictation's state colour by
+      the Kit's rule; no dictation into the app's own window when the last app has quit; the two
+      checks of the name's line; words (the panes' full paths, "menu bar", dashes, Pi and MCP)
+- [ ] the Swift expert's review of the whole change and the app (five readers by area, a second
+      reader per area who tries to refute), fixes, a check
 - [ ] 2.3.0 in both keys of Info.plist, README "What's New", the pictures drawn again
 - [ ] hcGUI's session told: `from` shows as "atlas speaks" from 2.3.0, the stream, `dictation`
 - [ ] at his go: tag, DMG, release page, website (changelog, links, pictures, the demo's colours)
@@ -114,8 +140,26 @@ Beside it:
 - A short name spoken as its own first line can be skipped as too short: ends when hcGUI stops
   sending the name as a line, which reading `from` makes possible.
 
+## Pi inside hcGUI (his question, 29 Dec)
+"I will be using Pi within hcGUI, do you think it will work?", then: "the Pi will run on the mmini,
+hcGUI on the laptop, give the proposal, yes". Read in hcGUI 1.4.0, Pi 1.12.0 and our extension by
+two readers and a third who tried to refute them; nothing tried with a live Pi.
+- Dictation into Pi works: the words are typed into Ghostty and reach the terminal unchanged.
+- Pi on mmini stays silent: our extension reads the note and calls the server on the machine Pi
+  runs on, and both are on the laptop. hcGUI's voice is for Claude Code only.
+- The proposal (hcGUI reads Pi aloud as it does Claude Code) went to hcGUI's session, which noted
+  it for its 1.4.1 and builds nothing until he says. Nothing changes in Open Whisperer for it.
+- For later, ours: a prompt dictated while Pi works gets no spoken reply (`before_agent_start`
+  does not fire for a steered message; Pi's `input` event does). The reports are in
+  `docs/previews/2026-12-28-name-and-glass/pi-in-hcgui/` (local only).
+
 ## Unresolved questions
-- Push the website's `demo-wave-taper` to the live site?
-- His go to publish 2.3.0 as Latest, once the review is through.
-- "Record Voice & Text" in the menu opens a window that says "In development": leave, hide, reword?
+- "Record Voice & Text" in the menu opens a window that says "In development": leave, hide,
+  reword? Left as it is for 2.3.0.
+- A "Stop Speaking" item in the menu? Not added.
+- Dark Glass's red (FF8B80) reads as salmon: stronger? Left.
+- The website's `demo-wave-taper`: told him it goes out with the site's 2.3.0 update unless he
+  says no.
 - Is "slightly more see-through" met, seen on the laptop? (No word against it so far.)
+- On the laptop after the release: the glass under Auto Glass over a dark window, the lines'
+  fall, the menu's 14 clicks, the log line "Microphone: … frames per buffer".
