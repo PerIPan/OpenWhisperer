@@ -15,6 +15,9 @@ import Foundation
 ///   change of height as a live resize too, with the same start and end as a drag.
 /// - **It goes back when the name goes,** whatever happens in between: another style, another face, a drag,
 ///   out of sight and back. So every style is fitted, never only Wave.
+/// - **It hears from its window that the Mac went from light to dark or back.** Its content does not hear
+///   it: in the system's glass that has the look it was given last (`OWGlass.repaint`). Asked there, the
+///   overlay would keep the old look for good, tint, plates and text.
 /// - **The spectrum gate follows what is on screen,** not what is switched on: with "Show only
 ///   while active" the overlay is on and out of sight at rest.
 func overlayWindowFailures() -> [String] {
@@ -100,6 +103,23 @@ func overlayWindowFailures() -> [String] {
         + [("analyzerStyle's didSet", block(after: "var analyzerStyle: OverlayStyle", in: overlay) ?? "")]
     for (place, code) in fits where !code.contains("applyHeight(animated: false)") {
         failures.append("TranscriptionOverlay: \(place) must fit the window, or it stays one line too high or too low when a name came or went meanwhile")
+    }
+
+    // The window is asked for its look, for as long as there is one, and never the content.
+    let build = functionBody(named: "buildWindow", in: overlay) ?? ""
+    let watch = #"self\.window = w\s+lookWatch = w\.observe\(\\\.effectiveAppearance\) \{ \[weak self\] _, _ in self\?\.repaintFace\(\) \}\n"#
+    if count(watch, in: build) != 1 || !(functionBody(named: "letGo", in: overlay) ?? "").contains("lookWatch = nil") {
+        failures.append("TranscriptionOverlay.buildWindow must watch the new window's effectiveAppearance and repaint the face (lookWatch), until letGo: the content in the glass does not hear that the Mac changed")
+    }
+    if overlay.contains("viewDidChangeEffectiveAppearance") {
+        failures.append("TranscriptionOverlay.swift: a view must not be what tells the overlay of another look (viewDidChangeEffectiveAppearance): in the glass it is not told. The window is watched (lookWatch)")
+    }
+    if count(#"\blookWatch = "#, in: overlay) != 2 || !build.contains("makeFace(holding: hostingView, in: w.effectiveAppearance)") {
+        failures.append("TranscriptionOverlay: the face is made in its window's look, and the watch begins in buildWindow and ends in letGo, nowhere else")
+    }
+    let face = functionBody(named: "repaintFace", in: overlay) ?? ""
+    for line in ["guard let window else { return }\n        let appearance = window.effectiveAppearance\n", "if drawnFace == .glass, let glass = glassView ?? effectView { OWGlass.repaint(glass, in: appearance) }"] where !face.contains(line) {
+        failures.append("TranscriptionOverlay.repaintFace must hold \"\(line.trimmingCharacters(in: .newlines))\": the glass and what stands in it take the window's look")
     }
 
     // A dictation's row wraps: no line limit, and it takes the height its text needs.

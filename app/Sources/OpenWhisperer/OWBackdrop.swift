@@ -128,9 +128,11 @@ final class OWBackdropView: NSView {
         if let glass { OWGlass.repaint(glass, in: effectiveAppearance) }
     }
 
+    // This view stands outside the glass, so it always hears of a change. The fills inside have the
+    // look they are given (`OWGlass.repaint`) and are drawn again by themselves once they have it.
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        repaintGlass()   // Auto Glass; the fills are drawn again by themselves
+        repaintGlass()   // Auto Glass
     }
 
     override func viewDidMoveToWindow() {
