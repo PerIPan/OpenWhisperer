@@ -29,15 +29,8 @@ private final class OverlayPanel: NSPanel {
 /// Hosting view that takes the first click although the app is not active, and leaves moving the
 /// window to the overlay itself (`TranscriptionOverlay.leftMouse`).
 private final class FirstMouseHostingView<Content: View>: NSHostingView<Content> {
-    /// The system went from light to dark or back (Auto Glass and Cream follow it).
-    var onAppearanceChange: (() -> Void)?
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        onAppearanceChange?()
-    }
 }
 
 /// The overlay's measures, from the visual spec of 26 Dec 2026 (2.2.0). The build Mac has no
@@ -88,6 +81,10 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// The system's glass (`NSGlassEffectView`, macOS 26 and later). Held as a plain view: the
     /// class does not exist before 26.
     private var glassView: NSView?
+    /// Tells when the window's look changes, on screen or not: Auto Glass and Cream follow the Mac. The
+    /// window is asked and not the content, which in the glass keeps the look it was given last
+    /// (`OWGlass.repaint`) and does not hear of the window's.
+    private var lookWatch: NSKeyValueObservation?
     /// True while the window is replaced by one with another face: that close is not the user's.
     private var isRebuilding = false
     /// Counts the view trees made. A window that was closed can outlive its close for a moment,
@@ -144,7 +141,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     /// The face's colours are resolved once, in the window's appearance: set them again when
-    /// the theme or that appearance changes.
+    /// the theme or that appearance changes (`refreshTheme`, `lookWatch`).
     private func repaintFace() {
         guard let window else { return }
         let appearance = window.effectiveAppearance
@@ -697,6 +694,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         // The face holds the whole view tree, which listens to the recorder: let it go, now and
         // not when the closed window is freed.
         window?.contentView = nil
+        lookWatch = nil
         effectView = nil
         tintView = nil
         glassView = nil
@@ -749,7 +747,6 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         viewGeneration += 1
         let hostingView = FirstMouseHostingView(rootView: OverlayView(overlay: self, generation: viewGeneration))
         contentHost = hostingView
-        hostingView.onAppearanceChange = { [weak self] in self?.repaintFace() }
         // The window's size is ours (stored, fitted to the content, dragged by the user): the
         // root view has no fixed frame, so intrinsic-size constraints must not fight it.
         hostingView.sizingOptions = []
@@ -801,6 +798,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
         if staging == nil { placeAndSettle(w) } else { growsDown = false }
         w.alphaValue = 0   // `updatePresence` brings it on screen
         self.window = w
+        lookWatch = w.observe(\.effectiveAppearance) { [weak self] _, _ in self?.repaintFace() }
         applyHeight(animated: false)
     }
 
