@@ -75,10 +75,12 @@ ow_use_buildable_sdk() {
 # ow_record_sdk <binary>
 # Writes into a binary which SDK it was built with, where it says an older one. Never lowers it.
 #
-# Why: from macOS 26 on, titlebars and the system's controls are drawn by that number. A build with the
-# Command Line Tools records the least macOS the app runs on (14.0) in its place, so it had a lower
-# titlebar, with the title in the middle, than a release, which full Xcode builds and which records 26
-# or later. There the two agree, and nothing is changed.
+# Why: from macOS 26 on, titlebars and the system's controls are drawn by that number. SwiftPM's default
+# build engine of Swift 6.4.2 (swiftbuild) records the least macOS the app runs on (14.0) in its place,
+# with the Command Line Tools and with the full Xcode 27.2 alike. Such an app had a lower titlebar, with
+# the title in the middle, than the release of 2.3.0, which GitHub built with an older Swift and which
+# records 26.2. Where the number is right already, nothing is changed. So this is for every build, a
+# release's too: do not take it out "for releases".
 #
 # The SDK is the one swift build used: SDKROOT, or the default. The least macOS stays the binary's own.
 # A changed binary has to be signed again, or macOS does not start it. Returns 1 when the number could

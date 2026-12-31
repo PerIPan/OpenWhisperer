@@ -1,12 +1,12 @@
 # Paper and Ink: design
 
-Status: built on 31 Dec 2026 on the branch `paper-and-ink`, all of it, with what three readers of its pictures
-and four reviewers found afterwards. Run with it, on a Mac without a display: the build, both test targets, and
-the three picture modes (`--render-windows` in all eight themes, `--render-overlay` in four,
-`--render-screenshots` in Light Glass). Nothing of it had been seen on a display when this was written, and no
-dictation made with it. The text below is the design as it was before the building. Where the app came out
-differently, a sentence that begins with "Built:" says so; when and why is in the plan, under "Differed" of
-each phase and in its last section.
+Status: built on 31 Dec 2026 on the branch `paper-and-ink`, all of it, with most of what three readers of its
+pictures, four reviewers and five independent readers found afterwards (what was left, and why, is in the plan's
+last section). Run with it, on a Mac without a display: the build, both test targets, and the three picture
+modes (`--render-windows` in all eight themes, `--render-overlay` in four, `--render-screenshots`). Nothing of
+it had been seen on a display when this was written, and no dictation made with it. The text below is the
+design as it was before the building. Where the app came out differently, a sentence that begins with "Built:"
+says so; when and why is in the plan, under "Differed" of each phase and in its last section.
 
 Before the building: for the owner to read, and for one builder to build from. What was
 tried, in a copy outside the repo: the Kit with the new themes (its tests pass, with the four old themes
@@ -53,7 +53,8 @@ glass)", he answered "2. yes". He has not confirmed in so many words that the fo
   two, a small drawing of our own (section 5).
 - **The other nine themes change in the fonts, in that symbol, and in the room the new fonts need** (the
   tables in section 4), and in nothing else. Four of them were tried before the reviews (Auto Glass in light, Cream, Dark, Champagne): the shared pieces, drawn before and after the change to lines,
-  gave the same files, byte for byte. Built: a few things more, each decided on 31 Dec: the logo (question 8),
+  gave the same files, byte for byte. Built: a few things more, each decided on 31 Dec: the logo (question 8) and the
+  attention dot on its tab,
   the line that the tabs' words stand on (section 5), one sentence less under Light Glass and Dark Glass, no
   ligatures in the overlay (section 4), and the answer brought into view after Connect in setup.
 - **Last, and easy to drop:** Light, Dark, Cream and Champagne leave, in one commit of its own.
@@ -529,7 +530,9 @@ theme while a window is open. Built: the whole windows were looked at in picture
 later choose parts of an app's look by that, the titlebar and the system's own controls above all. What looks
 wrong there is checked in a build from GitHub before it is changed. Built: `build-dmg.sh` and
 `scripts/screenshots.sh` now write the SDK that was used into the app, so from then on both have the titlebar
-and the controls of a release. The first test build, from 3b466a9, had not.
+and the controls of a release. The first test build, from 3b466a9, had not. The 14.0 is written by SwiftPM's
+default build engine of Swift 6.4.2 (`swiftbuild`), with the Command Line Tools and with the full Xcode 27.2 alike,
+so the function is for every build, a release's too.
 
 **On the laptop, in this order:**
 

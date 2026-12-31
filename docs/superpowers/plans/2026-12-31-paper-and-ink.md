@@ -3416,7 +3416,7 @@ branch, and is not in that build.
   the brightest thing in an Ink window and that the bare diamonds would come in Paper and Ink. That they come in every
   theme is the lead's reading of it.
 - "in README, there is a lot of changelog, maybe keep the last 2 releases only?" Done by another builder, on the branch
-  `paper-readme`: the older notes move to `CHANGELOG.md`, and none is reworded.
+  `paper-readme`: the notes are in `CHANGELOG.md`, none of them reworded, and the README keeps the two newest.
 - He has still not said in so many words that Light, Dark, Cream and Champagne go (question 1).
 
 **What was read.** Three readers went through the pictures (Settings; setup and the small windows; the themes of cards)
@@ -3457,7 +3457,7 @@ mended, 12 should be, 35 could be.
     says too. General shows again, as it opens, that Startup follows.
   - O2: the engines' names in General are monospaced in the themes of lines only.
   - O6 (every theme): the words under the four symbols stand on one line.
-  - K2 (lines): a press on the symbol of Integrations opens the section too. Not clicked: a window that is never shown takes no click.
+  - K2 (lines): a press on the symbol of Integrations opens the section too. It did not work as built here: V2 below.
 - **21eb8c0**
   - K1 (every theme): the overlay no longer shows a dictated "->" as an arrow. And the part of K4 that is about the fonts.
 - **21ccdf5**
@@ -3487,7 +3487,7 @@ mended, 12 should be, 35 could be.
 - [x] The windows drawn again in all eight themes and the overlay in four (Auto Paper, Light Glass, Dark Glass, Pastel), each with exit 0
 - [x] AGENTS.md, the design, this plan and the README outside "What's New" say what is built
 - [ ] The mended places read once more by somebody who did not build them
-- [ ] The two commits of `paper-readme` brought over
+- [x] The two commits of `paper-readme` brought over (29c84ed, ec62eec)
 - [ ] The version, 2.3.1, in both keys of `Info.plist`
 - [ ] The release note, in the README and in `CHANGELOG.md`: also what a stored Light, Dark, Cream or Champagne opens in, and the way round for LED Bars
 - [ ] The README's seven pictures drawn again, with `scripts/screenshots.sh`
