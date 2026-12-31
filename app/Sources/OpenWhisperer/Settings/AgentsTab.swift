@@ -68,7 +68,8 @@ struct AgentsTab: View {
             if let result = lastResult {
                 OWCard {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
+                        // Disconnect answers in two lines or three: the mark stands on the first, as OWStatusLine's.
+                        HStack(alignment: ThemeManager.drawsLines ? .firstTextBaseline : .center, spacing: 6) {
                             Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                                 .font(.system(size: 10))
                                 .foregroundColor(result.ok ? OWColor.live : OWColor.danger)

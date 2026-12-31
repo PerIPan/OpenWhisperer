@@ -345,11 +345,12 @@ struct GeneralTab: View {
                         .buttonStyle(OWRowButtonStyle())
                     }
                     if ttsLoading {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small).owMark(spacing: 6)
+                        HStack(alignment: ThemeManager.drawsLines ? .top : .center, spacing: 6) {
+                            ProgressView().controlSize(.small).frame(height: ThemeManager.drawsLines ? 17 : nil).owMark(spacing: 6)
                             Text(voiceLoadingLine)
                                 .font(OWFont.caption(11))
                                 .foregroundColor(OWColor.inkSoft)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .owMarkedRow(spacing: 6)
                     }
