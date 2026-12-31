@@ -31,6 +31,31 @@ Everything runs on your Mac — no cloud APIs; nothing you say or type leaves yo
 
 ## What's New
 
+### 2.3.1
+
+Three themes drawn with lines in place of cards, a new font in every theme, a logo without its white tile, and a new symbol for the agents.
+
+**Paper and Ink**
+- **Three new themes: Auto Paper, Paper and Ink.** A window in them is one flat page: thin lines between the groups of settings in place of cards, and a line under the selected tab. In Settings and first-run setup the symbols of headings and states stand in the left margin, and the rows begin on one edge beside them. Paper is near-black text on light paper and stays light. Ink is warm white text on near-black and stays dark. Auto Paper is Paper on a Mac set to light and Ink on a Mac set to dark. The windows are filled: nothing behind them shows through.
+- **Light, Dark, Cream and Champagne are gone.** A copy set to Light or Champagne opens in Paper, one set to Dark in Ink, and one set to Cream in Auto Paper, which follows the Mac as Cream did. Auto Glass is still the default, and Light Glass, Dark Glass, Pastel and Sky stay.
+
+**In every theme**
+- **Text is set in Hanken Grotesk,** in the windows and in the overlay. It was Outfit. The headings in Settings stay in Fraunces.
+- **What was chosen or measured is monospaced:** the choice a closed list shows, the volume, the port, the version and the number of vocabulary terms. In Auto Paper, Paper and Ink the names of the two engines in Settings → General too.
+- **The logo in Settings is the four diamonds alone,** without the white tile around them. The app's icon is unchanged.
+- **The Agents tab has a new symbol,** a > before a line, in place of the wand.
+
+**Connecting an agent**
+- **In first-run setup, the answer to Connect is scrolled into view.** What to do next stood below the part of the page that shows: for Codex, that the hook has to be approved once.
+- **A double click on Connect connects that agent only, and it stays connected.** In Settings → Agents the second click pressed Disconnect, which had taken Connect's place. In first-run setup it could connect another agent.
+
+**Building from source**
+- **An app built with `build-dmg.sh` has the titlebar of a release.** The script writes into the app which macOS SDK it was built with. With Swift 6.4.2 the app said 14.0 there, and macOS 27.2 drew its windows with a lower titlebar and the title in the middle.
+
+**Known:** a copy that was set to Cream, with **Overlay face** set to **Theme colour** and the style LED Bars, Graph or Curtain, now draws them on Paper's light page on a Mac set to light, where they stood on a dark one. In LED Bars and Curtain, yellow and green are faint there. The way round is **Glass** in Settings → Dictation → **Overlay face**.
+
+**After the update:** a copy whose theme was never picked opens in Auto Glass, as in 2.3.0, and a picked theme that is still there is kept. Accessibility and Microphone have to be allowed again, as after every update ([how](#first-launch-on-a-new-mac)). The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
+
 ### 2.3.0
 
 Who speaks in the overlay, a red and green wave, Auto Glass by default, and dictation that goes on while the translation model downloads.
@@ -82,36 +107,11 @@ Who speaks in the overlay, a red and green wave, Auto Glass by default, and dict
 
 **After the update:** a copy whose theme was never picked opens in Auto Glass: dark on a Mac set to dark, where 2.0.1 to 2.2.1 opened light; on a Mac set to light it stays light. A theme picked in Settings → General → Themes is kept, Light Glass too. Accessibility and Microphone have to be allowed again, as after every update ([how](#first-launch-on-a-new-mac)). The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
 
-### 2.2.1
-
-Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Settings.
-
-**Glass**
-- **The app's windows are glass** in the three new themes. What is behind them shows through Settings, first-run setup, Custom Vocabulary, Record Voice & Text, the setup instructions of each agent and the events log. Text never sits on bare glass: it is on cards and plates of the theme's colour. On macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26.
-- **Three new themes: Light Glass, Dark Glass and Auto Glass.** Light Glass is the default. Auto Glass is Light Glass or Dark Glass, as the Mac is set. The six themes of 2.2.0 stay, filled as before.
-- **With Reduce Transparency on in macOS, the windows are filled.** With Increase Contrast, every card and plate is solid.
-- **Card headers take a new theme's colours at once.** They kept the old theme's until the tab was left.
-- **First-run setup grows for its status lines.** Several failures at once were drawn over the buttons at the bottom.
-
-**Overlay**
-- **The wave opens in about 0.6 seconds** at the overlay's smallest width, and in under a second in a wider one. On a microphone that delivers its sound ten times a second it took over three seconds.
-- **The speaking wave moves 1.6 times as fast,** and the overlay fades in in 0.08 seconds (0.15 before).
-
-**Settings**
-- **Hold-to-Talk comes first** wherever the three modes are listed. It is the default, as before.
-- **Overlay face, Show only while active and Dictations kept in view** have their explanations behind an ⓘ beside each, not as text under them.
-
-**Integrations**
-- **Settings → Agents ends with Integrations:** programs on the same Mac that use Open Whisperer's local server. The first is [hcGUI](https://github.com/PerIPan/herdr-core-GUI), a sidebar and a tab bar for herdr-core terminals and coding agents, in one Ghostty window. With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. A Claude Code on the same Mac that is connected in Settings → Agents is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI; Disconnect leaves it to hcGUI, which then needs its own two hooks on that Mac.
-- **A green light says that hcGUI called** in the 10 seconds before the tab was opened or **Check again** was pressed. Nothing is written into hcGUI's files, and its name is neither logged nor stored. hcGUI's voice comes with its release 1.4.0. Its releases up to 1.3.0 have no voice: with those the light stays off.
-
-**After the update:** a copy whose theme was never changed opens in Light Glass; every other copy keeps its theme. Champagne, the default until now, is in Settings → General → Themes. The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
-
 **Earlier releases:** the notes back to 1.5.0 are in [CHANGELOG.md](CHANGELOG.md); the notes and the download of every release are on the [releases page on GitHub](https://github.com/PerIPan/OpenWhisperer/releases).
 
 ## Install
 
-[**Download OpenWhisperer-2.3.0.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.3.0/OpenWhisperer-2.3.0.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
+[**Download OpenWhisperer-2.3.1.dmg**](https://github.com/PerIPan/OpenWhisperer/releases/download/v2.3.1/OpenWhisperer-2.3.1.dmg) — drag to Applications and launch. Or build it yourself: see [Building from Source](#building-from-source).
 
 ### First launch on a new Mac
 
@@ -120,7 +120,7 @@ OpenWhisperer isn't signed with a paid Apple Developer ID, so macOS blocks the f
 - **macOS 15 (Sequoia) and later:** open the app and dismiss the *"Apple could not verify…"* warning. Then open **System Settings → Privacy & Security**, scroll to *"OpenWhisperer was blocked"*, and click **Open Anyway**. (Right-click → Open no longer gets past this on macOS 15.)
 - **Any macOS, from Terminal:** clear the download's quarantine flag before you open the DMG:
   ```bash
-  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.3.0.dmg
+  xattr -d com.apple.quarantine ~/Downloads/OpenWhisperer-2.3.1.dmg
   ```
   If you already copied the app to Applications: `xattr -cr /Applications/OpenWhisperer.app`
 

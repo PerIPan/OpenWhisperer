@@ -5,6 +5,31 @@ The release notes of Open Whisperer, the newest first; the two newest are also i
 <!-- The notes stand here as in the README. One that links to another section of the README needs that section's anchor in the next line. -->
 <a id="the-stream-of-changes"></a><a id="first-launch-on-a-new-mac"></a>Two sections of the README that the notes link to: [The stream of changes](README.md#the-stream-of-changes) and [First launch on a new Mac](README.md#first-launch-on-a-new-mac).
 
+## 2.3.1
+
+Three themes drawn with lines in place of cards, a new font in every theme, a logo without its white tile, and a new symbol for the agents.
+
+**Paper and Ink**
+- **Three new themes: Auto Paper, Paper and Ink.** A window in them is one flat page: thin lines between the groups of settings in place of cards, and a line under the selected tab. In Settings and first-run setup the symbols of headings and states stand in the left margin, and the rows begin on one edge beside them. Paper is near-black text on light paper and stays light. Ink is warm white text on near-black and stays dark. Auto Paper is Paper on a Mac set to light and Ink on a Mac set to dark. The windows are filled: nothing behind them shows through.
+- **Light, Dark, Cream and Champagne are gone.** A copy set to Light or Champagne opens in Paper, one set to Dark in Ink, and one set to Cream in Auto Paper, which follows the Mac as Cream did. Auto Glass is still the default, and Light Glass, Dark Glass, Pastel and Sky stay.
+
+**In every theme**
+- **Text is set in Hanken Grotesk,** in the windows and in the overlay. It was Outfit. The headings in Settings stay in Fraunces.
+- **What was chosen or measured is monospaced:** the choice a closed list shows, the volume, the port, the version and the number of vocabulary terms. In Auto Paper, Paper and Ink the names of the two engines in Settings → General too.
+- **The logo in Settings is the four diamonds alone,** without the white tile around them. The app's icon is unchanged.
+- **The Agents tab has a new symbol,** a > before a line, in place of the wand.
+
+**Connecting an agent**
+- **In first-run setup, the answer to Connect is scrolled into view.** What to do next stood below the part of the page that shows: for Codex, that the hook has to be approved once.
+- **A double click on Connect connects that agent only, and it stays connected.** In Settings → Agents the second click pressed Disconnect, which had taken Connect's place. In first-run setup it could connect another agent.
+
+**Building from source**
+- **An app built with `build-dmg.sh` has the titlebar of a release.** The script writes into the app which macOS SDK it was built with. With Swift 6.4.2 the app said 14.0 there, and macOS 27.2 drew its windows with a lower titlebar and the title in the middle.
+
+**Known:** a copy that was set to Cream, with **Overlay face** set to **Theme colour** and the style LED Bars, Graph or Curtain, now draws them on Paper's light page on a Mac set to light, where they stood on a dark one. In LED Bars and Curtain, yellow and green are faint there. The way round is **Glass** in Settings → Dictation → **Overlay face**.
+
+**After the update:** a copy whose theme was never picked opens in Auto Glass, as in 2.3.0, and a picked theme that is still there is kept. Accessibility and Microphone have to be allowed again, as after every update ([how](#first-launch-on-a-new-mac)). The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
+
 ## 2.3.0
 
 Who speaks in the overlay, a red and green wave, Auto Glass by default, and dictation that goes on while the translation model downloads.
