@@ -3477,7 +3477,7 @@ mended, 12 should be, 35 could be.
   nobody will see it.
 - Two texts of setup that take a line more in the themes of lines (the third is P3): shorter words are the owner's.
 - A copy with Cream stored, the overlay's face "Theme colour" and LED Bars has its bars on Paper's light page when the Mac
-  is set to light, where Cream had a dark one: by design (section 9). The release note names the way round, Overlay face: Glass.
+  is set to light, where Cream had a dark one: by design (section 9). The release note names the ways round: Overlay face: Glass, and with Reduce Transparency on the style Wave or the theme Ink.
 - The README's `general.png` said v2.3.0 beside the new fonts until the version was raised; the pictures were drawn after it.
 
 **The independent check.** Five readers who had built nothing of it read ec62eec: Settings; setup and the small windows;
@@ -3538,6 +3538,25 @@ The pictures of all eight themes and of the overlay in Light Glass, drawn after 
 - The same guard on **Next**: by time and place, a fast click through the panes would lose every second click. Open.
 - The marks of the download strip's rows with a problem, which stand between two lines of text in the themes of lines. Later.
 
+**The third check, of 93ff58b,** by three readers who had built nothing of it. No fault that stops the release. Mended:
+
+- The note said "could move up the list" without saying when: now "In 2.3.0 …", and "The list keeps its order".
+- On cards, after Codex's answer, 1 pt of the fourth row showed as specks above the strip: the strip's two texts stand 6 pt
+  apart, as in the card before, and the list gets 252 pt.
+- `connectPressFailures()` now reads what is inside the guard, and that the answer goes when the pane changes.
+
+**Found and left, each as a known gap in AGENTS.md.** All three are in 2.3.0 too:
+
+- [ ] Where macOS always shows scroll bars, setup's buttons move 17 pt to the left once, when the first answer comes.
+  A fix was tried with clicks; its look under a real scroll bar was not seen. For a Mac with a mouse.
+- [ ] In Settings → Agents, Reconnect on a Codex row that says its hook was repaired moves the rows below by 65 pt.
+  A fix was tried with clicks; no picture stages that state.
+- [ ] A slow third click, or a second click held long, gets through the guard.
+- [ ] `--render-windows` now and then draws one view wrong on a busy Mac and ends without an error (3 of about 3,500).
+- [ ] With scroll bars always shown, the Settings tabs that scroll stand 8.5 pt further left than the others
+  (read from pictures of Paper drawn with `-AppleShowScrollBars Always`, where the picture mode reports it as cut off).
+- [ ] In a theme of lines nothing hints at the fourth agent while an answer stands in the strip.
+
 **Where it stands:**
 
 - [x] The pictures and the change read, and the findings held against the code
@@ -3548,7 +3567,8 @@ The pictures of all eight themes and of the overlay in Light Glass, drawn after 
 - [x] What they found mended: V1 to V8 and the documents
 - [x] V1 to V8, the note and the documents of the release read by somebody who did not make them (c3c430d)
 - [x] What they found mended: N1 to N3, the note and the documents
-- [ ] N1 to N3 read by somebody who did not make them
+- [x] N1 to N3 read by somebody who did not make them (93ff58b, three readers: clicks, pictures, documents)
+- [x] What they found mended: the note's words, the specks above the strip, a check that looks into the guard
 - [x] The two commits of `paper-readme` brought over (29c84ed, ec62eec)
 - [x] The version, 2.3.1, in both keys of `Info.plist` (2e14b4d)
 - [x] The release note, in the README and in `CHANGELOG.md`: also what a stored Light, Dark, Cream or Champagne opens in, and the way round for LED Bars (2e14b4d)
