@@ -87,7 +87,7 @@ struct DictationTab: View {
                             OWMenuPicker(selection: Binding(get: { selectedPTTKey },
                                                             set: { selectedPTTKey = $0; TriggerKey.choose($0) }),
                                          options: PTTKey.allCases.map { (id: $0, label: $0.label) })
-                                .frame(width: 90)
+                                .frame(width: OWListFace.width)
                         }
                     }
 
@@ -101,7 +101,7 @@ struct DictationTab: View {
                             Spacer()
                             OWMenuPicker(selection: $silenceThreshold,
                                          options: [3, 4, 5, 7, 10, 20].map { (id: $0, label: "\($0)s") })
-                                .frame(width: 90)
+                                .frame(width: OWListFace.width)
                                 .onChange(of: silenceThreshold) { _, newValue in
                                     try? String(newValue).write(to: Paths.silenceThreshold, atomically: true, encoding: .utf8)
                                     dictationManager.recorder.silenceThresholdSeconds = TimeInterval(newValue)
@@ -193,7 +193,7 @@ struct DictationTab: View {
                             (id: OverlayStyle.curtain.rawValue, label: "Curtain"),
                         ]
                     )
-                    .frame(width: 110)
+                    .frame(width: OWListFace.width)
                 }
 
                 overlaySettings
@@ -223,7 +223,7 @@ struct DictationTab: View {
                     ),
                     options: OverlayFace.allCases.map { (id: $0.rawValue, label: $0.label) }
                 )
-                .frame(width: 110)
+                .frame(width: OWListFace.width)
                 .dimmed(off)
             }
             if !off, let note = overlay.face.filledNote(reduceTransparency: overlay.reducesTransparency) {
@@ -250,7 +250,7 @@ struct DictationTab: View {
                     ),
                     options: (0...OverlayText.maxPinned).map { (id: $0, label: OverlayText.pinnedOption($0)) }
                 )
-                .frame(width: 110)
+                .frame(width: OWListFace.width)
                 .dimmed(off || keptNote != nil)
             }
             if !off, let keptNote { overlayNote(keptNote) }
@@ -313,7 +313,7 @@ struct DictationTab: View {
                         .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
                     if count > 0 {
                         Text("\(count) term\(count == 1 ? "" : "s")")
-                            .font(OWFont.body(11))
+                            .font(OWFont.value())
                             .foregroundColor(OWColor.inkSoft)
                     }
                     Button("Edit…") { VocabularyWindow.show() }

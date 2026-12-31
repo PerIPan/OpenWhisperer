@@ -116,7 +116,7 @@ private nonisolated(unsafe) var owFontsRegistered = false
 func registerBundledFonts() {
     guard !owFontsRegistered else { return }
     owFontsRegistered = true
-    for resource in ["Outfit-VariableFont_wght", "Fraunces"] {
+    for resource in ["HankenGrotesk-wght", "Fraunces"] {
         guard let url = Bundle.main.url(forResource: resource, withExtension: "ttf") else {
             NSLog("OpenWhisperer: bundled font missing: \(resource).ttf")
             continue
@@ -132,38 +132,40 @@ func registerBundledFonts() {
 // MARK: - Brand fonts
 
 enum OWFont {
-    /// Global type scale, applied inside every helper below so all ~90 call sites move
-    /// together — most pass an explicit size, so scaling here is the only single point that
-    /// reaches them.
-    ///
-    /// The windows had settled on 10–13pt against macOS's 13pt body default, which read as
-    /// cramped in windows that had space to spare. This is the one number to turn if it
-    /// wants to be more or less; nothing else needs touching.
-    ///
-    /// Scope note: the transcription overlay and the menubar draw their own text and use no
-    /// `OWFont`, so this deliberately does not touch the one surface that is always on
-    /// screen and most size-sensitive.
+    /// The families as `NSFont` and `Font.custom` know them. A name that is not found is not reported by
+    /// SwiftUI, which draws in the system's font instead: the picture modes ask (`missingNote`).
+    static let sans = "Hanken Grotesk"
+    static let serifFace = "Fraunces SemiBold"
+    static var missingNote: String? {
+        let missing = [sans, serifFace].filter { NSFont(name: $0, size: 12) == nil }
+        return missing.isEmpty ? nil : "the font \(missing.joined(separator: " and ")) is not there: run it from the app's bundle, or the name in OWFont is wrong"
+    }
+
+    /// Global type scale, applied inside every helper below but `overlay`, so all call sites move
+    /// together: most pass an explicit size, so scaling here is the only single point that reaches them.
     static let scale: CGFloat = 1.2
 
     /// Rounded to a whole point: fractional sizes make the bundled faces hint inconsistently
     /// between adjacent labels, which is more visible than the extra fidelity is worth.
     private static func scaled(_ size: CGFloat) -> CGFloat { (size * scale).rounded() }
 
-    /// Brand serif for the wordmark + titled headers. The bundled cut is a single SemiBold static
-    /// face (family "Fraunces SemiBold"), so the weight is intrinsic — no `.weight()` needed.
-    static func title(_ size: CGFloat = 15) -> Font {
-        .custom("Fraunces SemiBold", size: scaled(size))
+    /// Titles, in the brand's serif. The bundled cut is a single SemiBold static face, so the weight is
+    /// intrinsic: no `.weight()` needed.
+    static func title(_ size: CGFloat = 15) -> Font { .custom(serifFace, size: scaled(size)) }
+    static func serif(_ size: CGFloat = 15) -> Font { .custom(serifFace, size: scaled(size)) }
+    /// Everything else that is read.
+    static func body(_ size: CGFloat = 13) -> Font { .custom(sans, size: scaled(size)) }
+    static func caption(_ size: CGFloat = 10) -> Font { .custom(sans, size: scaled(size)) }
+
+    /// A value: what the user chose or the app measured, alone in its place (a mode, a key, a language, a
+    /// port, a version, a count). Not a number inside a sentence. The system's monospaced face, a point
+    /// smaller than the label beside it, which makes the two look equally large.
+    static func value(_ size: CGFloat = 10) -> Font {
+        valuesAreMono ? .system(size: scaled(size), design: .monospaced) : body(size + 1)
     }
-    static func serif(_ size: CGFloat = 15) -> Font {
-        .custom("Fraunces SemiBold", size: scaled(size))
-    }
-    static func body(_ size: CGFloat = 13) -> Font {
-        .custom("Outfit", size: scaled(size))
-    }
-    static func caption(_ size: CGFloat = 10) -> Font {
-        .custom("Outfit", size: scaled(size))
-    }
-    static func mono(_ size: CGFloat = 11) -> Font {
-        .custom("Outfit", size: scaled(size)).monospaced()
-    }
+    /// The one place that says in which themes. For the themes of lines only: `ThemeManager.drawsLines`.
+    private static var valuesAreMono: Bool { true }
+
+    /// The overlay's text. It is always on screen and small, so it is not scaled with the windows.
+    static func overlay(_ size: CGFloat) -> Font { .custom(sans, size: size) }
 }

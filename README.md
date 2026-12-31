@@ -607,7 +607,7 @@ cd app
 
 ### Pictures of the overlay and the windows
 
-`OpenWhisperer --render-overlay <folder>` draws the overlay in 46 states into PNG files, each over a white, a black and a coloured page, and exits. A theme that follows the Mac, as the default does, is drawn light and dark. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
+`OpenWhisperer --render-overlay <folder>` draws the overlay in 47 states into PNG files, each over a white, a black and a coloured page, and exits. A theme that follows the Mac, as the default does, is drawn light and dark. No window is shown and no setting is changed. It works on a Mac without a display. The pictures show layout, sizes and contrast; they carry the glass's tint without its blur, and no motion.
 
 `OpenWhisperer --render-windows <folder>` does the same for the windows, in the theme that is set: every Settings tab, every step of first-run setup, Custom Vocabulary, Record Voice & Text and the setup instructions of an agent, with a list of their sizes. A theme that follows the Mac is drawn light and dark. The glass itself is not in these pictures, neither its blur nor its tint: only the theme's colour that lies over it. No window is shown, no setting is changed, no permission is asked for, and no speech model or server is started. It ends with an error that names the picture when a window cuts off its content or is larger than it.
 

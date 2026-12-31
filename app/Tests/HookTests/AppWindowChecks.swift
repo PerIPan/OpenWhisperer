@@ -150,6 +150,11 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
     if count(#"\.isOpaque\s*="#, manager) != 1 || count(#"\.titlebarAppearsTransparent\s*="#, manager) != 1 {
         failures.append("ThemeManager must decide in one place, paintGround, whether a window is see-through")
     }
+    // A window is a whole number of points high, and centres content that is half a point less. With that
+    // half point above it the content no longer touches the titlebar, and the backdrop ended there.
+    if code["OWBackdrop.swift"]?.contains("WholePoints { content }") != true {
+        failures.append("owWindowBackdrop must give a window's content whole points (WholePoints), or its titlebar can be left without a ground")
+    }
     return failures
 }
 

@@ -1,0 +1,73 @@
+import CoreText
+import Foundation
+
+/// The app's fonts. A name that is not found is never reported: SwiftUI draws the text in the system's
+/// font, and the app builds, starts and passes every other check. So the names are held against the
+/// files here, and the files against what is registered and what is copied into the app.
+func bundledFontFailures() -> [String] {
+    var failures: [String] = []
+    let app = Hook.repoRoot.appendingPathComponent("app")
+    let resources = app.appendingPathComponent("Resources")
+    let sources = swiftFiles(in: app.appendingPathComponent("Sources/OpenWhisperer"))
+    let theme = sources.first { $0.name == "Theme.swift" }?.code ?? ""
+    let dmg = (try? String(contentsOf: app.appendingPathComponent("build-dmg.sh"), encoding: .utf8)) ?? ""
+    let notices = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("THIRD_PARTY_NOTICES.md"), encoding: .utf8)) ?? ""
+
+    let files = Set((try? FileManager.default.contentsOfDirectory(atPath: resources.path))?.filter { $0.hasSuffix(".ttf") || $0.hasSuffix(".otf") } ?? [])
+    let registered = Set(captures(#"for resource in \[([^\]]*)\]"#, in: theme).flatMap { captures(#""([^"]+)""#, in: $0[0]) }.map { $0[0] + ".ttf" })
+    let copied = Set(captures(#"\ncp "\$SCRIPT_DIR/Resources/([^"/]+\.[ot]tf)""#, in: dmg).map { $0[0] })
+    if files.isEmpty { failures.append("no font in app/Resources: the font check reads nothing") }
+    if registered != files { failures.append("registerBundledFonts registers \(registered.sorted()), app/Resources holds \(files.sorted())") }
+    if copied != files { failures.append("build-dmg.sh copies \(copied.sorted()), app/Resources holds \(files.sorted())") }
+
+    // What the files really hold: the families, and whose font it is. A licence of another font, or a row that
+    // names another one, is found by the project's name. Not by the whole line: Fraunces' file says 2020 and
+    // its licence 2018.
+    let folder = resources.appendingPathComponent("licenses")
+    let licences = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+    var held: Set<String> = []
+    for name in files.sorted() {
+        let found = CTFontManagerCreateFontDescriptorsFromURL(resources.appendingPathComponent(name) as CFURL) as? [CTFontDescriptor] ?? []
+        held.formUnion(found.compactMap { CTFontDescriptorCopyAttribute($0, kCTFontFamilyNameAttribute) as? String })
+        let copyright = found.first.flatMap { CTFontCopyName(CTFontCreateWithFontDescriptor($0, 12, nil), kCTFontCopyrightNameKey) as String? } ?? ""
+        guard let project = captures(#"The (.+? Project Authors)"#, in: copyright).first?.first else {
+            failures.append("\(name) doesn't say whose font it is (\"\(copyright)\"): its licence can't be checked")
+            continue
+        }
+        let own = licences.filter { (try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8))?.contains(project) == true }
+        let row = notices.components(separatedBy: "\n").first { $0.contains("`Contents/Resources/\(name)`") } ?? ""
+        if own.count != 1 || !row.contains(project) || !row.contains("`\(own[0])`") {
+            failures.append("\(name) is by \"\(project)\": one file in Resources/licenses must hold that name (\(own.sorted())), and its row in THIRD_PARTY_NOTICES.md must name both")
+        }
+    }
+    let asked = Set(captures(#"static let (?:sans|serifFace) = "([^"]+)""#, in: theme).map { $0[0] })
+    if asked.count != 2 || asked != held {
+        failures.append("OWFont asks for the families \(asked.sorted()), the files hold \(held.sorted()): the text would be drawn in the system's font")
+    }
+
+    for (name, code) in sources {
+        if name != "Theme.swift", code.contains(".custom(") {
+            failures.append("\(name) names a font: OWFont does that, so that a change of font reaches every text")
+        }
+        // A text in a style or a size of the system's is in the system's font. A symbol may have one.
+        let flat = oneSpaced(code)
+        for pattern in [#"(\.font\(\.(?:body|callout|caption2?|headline|subheadline|footnote|largeTitle|title[23]?)\))"#,
+                        #"(\bText\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\) ?\.font\(\.system\(size:)"#] where !captures(pattern, in: flat).isEmpty {
+            failures.append("\(name) draws a text in the system's font: OWFont has a helper for each kind of text")
+        }
+        // What may be monospaced without being a value: a list the user types, and lines to copy.
+        if !["Theme.swift", "VocabularyWindow.swift", "ConfigManager.swift"].contains(name), code.contains("onospaced") {
+            failures.append("\(name) sets a monospaced face: a value takes OWFont.value(), which decides for all of them")
+        }
+    }
+    // SwiftUI says nothing about a font that isn't there, so the picture modes must.
+    for name in ["SnapshotHome.swift", "OverlaySnapshotMode.swift"]
+    where !oneSpaced(sources.first { $0.name == name }?.code ?? "").contains("registerBundledFonts() if let missing = OWFont.missingNote {") {
+        failures.append("\(name) must end with an error when a font is missing (OWFont.missingNote), right after it has registered them")
+    }
+    // Through 2.3.0 the text font was Outfit.
+    let others = [("app/build-dmg.sh", dmg), ("THIRD_PARTY_NOTICES.md", notices)] + sources.map { ("\($0.name)", $0.code) }
+    for (name, text) in others where text.contains("Outfit") { failures.append("\(name) still names Outfit, which the app no longer has") }
+    for name in licences + files where name.hasPrefix("Outfit") { failures.append("app/Resources still holds \(name)") }
+    return failures
+}

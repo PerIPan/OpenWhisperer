@@ -228,9 +228,8 @@ struct GeneralTab: View {
                     Spacer(minLength: 6)
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
-                            .font(OWFont.body(11))
+                            .font(OWFont.value())
                             .foregroundColor(OWColor.inkSoft)
-                            .monospacedDigit()
                         if let release = updates.available {
                             Button("\(release.version) available") { updates.openReleasePage() }
                                 .buttonStyle(.link)
@@ -251,10 +250,12 @@ struct GeneralTab: View {
                 // copy in this card has already shipped stale once.
                 engineRow(icon: "waveform",
                           title: "Speech to text",
-                          detail: "\(dictationManager.speechModel.displayName): on this Mac, \(SettingsData.supportedLanguages.count) languages")
+                          name: dictationManager.speechModel.displayName,
+                          detail: "on this Mac, \(SettingsData.supportedLanguages.count) languages")
                 engineRow(icon: "speaker.wave.2",
                           title: "Text to speech",
-                          detail: "Pocket TTS: \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
+                          name: "Pocket TTS",
+                          detail: "\(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
 
                 OWInternalDivider()
 
@@ -266,7 +267,7 @@ struct GeneralTab: View {
         }
     }
 
-    private func engineRow(icon: String, title: String, detail: String) -> some View {
+    private func engineRow(icon: String, title: String, name: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 10, weight: .semibold))
@@ -276,8 +277,7 @@ struct GeneralTab: View {
                 Text(title)
                     .font(OWFont.body(11))
                     .foregroundColor(OWColor.ink)
-                Text(detail)
-                    .font(OWFont.caption(11))
+                (Text(name).font(OWFont.value()) + Text(": " + detail).font(OWFont.caption(11)))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }

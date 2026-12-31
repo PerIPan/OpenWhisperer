@@ -56,7 +56,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             _ = InstalledApps.all()
         }
 
-        // Register bundled fonts (Outfit body + Fraunces serif). Idempotent — also
+        // Register bundled fonts (Hanken Grotesk and Fraunces). Idempotent — also
         // registered in OpenWhispererApp.init() so faces exist before first layout.
         registerBundledFonts()
 

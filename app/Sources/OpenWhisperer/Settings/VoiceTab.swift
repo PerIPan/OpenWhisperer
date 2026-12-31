@@ -100,9 +100,8 @@ struct VoiceTab: View {
                             }
                             .help("How loud replies are read aloud. 1× is normal; higher may clip.")
                             Text(SettingsData.multiplierLabel(selectedVolume))
-                                .font(OWFont.body(11))
+                                .font(OWFont.value())
                                 .foregroundColor(OWColor.inkSoft)
-                                .monospacedDigit()
                                 .frame(width: 40, alignment: .trailing)
                         }
                         .frame(maxWidth: .infinity)

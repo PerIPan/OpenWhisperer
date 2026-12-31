@@ -53,11 +53,26 @@ struct OWCardFace: View {
 
 private struct OWWindowBackdrop: ViewModifier {
     func body(content: Content) -> some View {
-        content
+        WholePoints { content }
             // For every label that sets no colour: the system's own is black or white by the
             // window's appearance, and no contrast check covers it.
             .foregroundColor(OWColor.ink)
             .background(Backdrop().ignoresSafeArea().accessibilityHidden(true))
+    }
+
+    /// The content, as wide and as high as a whole number of points, from the top down. A window
+    /// has no other size, and one that is half a point larger than its content centres it: with that
+    /// half point above the content the backdrop no longer touches the titlebar, and ends under it.
+    private struct WholePoints: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let size = subviews.first?.sizeThatFits(proposal) ?? .zero
+            func whole(_ length: CGFloat) -> CGFloat { (length - 0.01).rounded(.up) }   // 28.000001 is 28
+            return CGSize(width: whole(size.width), height: whole(size.height))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: proposal)
+        }
     }
 
     private struct Backdrop: NSViewRepresentable {

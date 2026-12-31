@@ -50,6 +50,8 @@ failures += defaultModeFailures()
 failures += overlayInfoTipFailures()
 failures += jqBundleFailures()
 failures += bundledLicencesFailures()
+failures += bundledFontFailures()
+failures += valueWidthFailures()
 failures += appWordsFailures()
 
 if failures.isEmpty {

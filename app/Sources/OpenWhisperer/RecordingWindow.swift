@@ -68,7 +68,8 @@ private struct RecordingPlaceholderView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(24)
+        .padding(.horizontal, 20)   // at 24 the text takes a line more than the window has
+        .padding(.vertical, 24)
         // Explicit, not `maxHeight: .infinity` — NSHostingView propagates the view's intrinsic
         // size to the window, so an unbounded height made the window grow to ~855pt.
         .frame(width: 312, height: 152)

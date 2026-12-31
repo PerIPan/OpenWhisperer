@@ -515,6 +515,7 @@ struct InstructionView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
                 }) {
                     Label(copied ? "Copied!" : "Copy to Clipboard", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(OWFont.body(11))
                 }
                 Spacer()
             }

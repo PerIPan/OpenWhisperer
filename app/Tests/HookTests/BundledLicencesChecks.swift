@@ -9,7 +9,7 @@ func bundledLicencesFailures() -> [String] {
           let dmg = try? String(contentsOf: Hook.repoRoot.appendingPathComponent("app/build-dmg.sh"), encoding: .utf8)
     else { return ["bundled licences: THIRD_PARTY_NOTICES.md or build-dmg.sh unreadable"] }
 
-    let expected = ["Outfit-OFL.txt", "Fraunces-OFL.txt", "jq-COPYING.txt", "WhisperKit-LICENSE.txt",
+    let expected = ["HankenGrotesk-OFL.txt", "Fraunces-OFL.txt", "jq-COPYING.txt", "WhisperKit-LICENSE.txt",
                     "WhisperKit-NOTICES.txt", "swift-argument-parser-LICENSE.txt"]
     for name in expected {
         let text = (try? String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)) ?? ""

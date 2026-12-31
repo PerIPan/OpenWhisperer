@@ -144,14 +144,20 @@ struct OWInternalDivider: View {
 
 /// A closed list: what is chosen, and the arrows that say it opens. The three pickers share it.
 struct OWListFace: View {
+    /// A list whose place is not the rest of its row. One width for all of them, so that their edges
+    /// stand under each other: the longest value, "Right Option", takes 119.
+    static let width: CGFloat = 128
+
     let value: String
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
         HStack(spacing: 4) {
             Text(value)
-                .font(OWFont.body(11))
+                .font(OWFont.value())
                 .foregroundColor(OWColor.ink)
+                .lineLimit(1)
+                .frame(minHeight: 16)   // 26 pt with the padding, whatever the font
             Spacer(minLength: 0)
             Image(systemName: "chevron.up.chevron.down")
                 .font(.system(size: 8, weight: .medium))
@@ -254,7 +260,7 @@ struct OWSearchablePicker: View {
         Button {
             showPopover.toggle()
         } label: {
-            OWListFace(value: currentLabel).lineLimit(1).contentShape(Rectangle())
+            OWListFace(value: currentLabel).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showPopover, arrowEdge: .bottom) {
@@ -409,7 +415,7 @@ struct OWAppPicker: View {
         Button {
             showPopover.toggle()
         } label: {
-            OWListFace(value: currentLabel).lineLimit(1).contentShape(Rectangle())
+            OWListFace(value: currentLabel).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showPopover, arrowEdge: .bottom) {
@@ -600,7 +606,7 @@ struct ModernStatusRow: View {
             Spacer()
 
             Text(":\(port)")
-                .font(OWFont.mono(10))
+                .font(OWFont.value())
                 .foregroundColor(OWColor.inkSoft)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 2)
@@ -707,8 +713,9 @@ struct OWTextField: View {
     var body: some View {
         TextField(placeholder, text: $text)
             .textFieldStyle(.plain)
-            .font(OWFont.body(11))
+            .font(OWFont.value())
             .foregroundColor(OWColor.ink)
+            .frame(minHeight: 16)
             .padding(.horizontal, 7)
             .padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 6).fill(OWColor.pickerBg))
@@ -863,6 +870,7 @@ struct PortField: View {
             }
             TextField("", text: $text)
                 .textFieldStyle(.roundedBorder)
+                .font(OWFont.value())
                 .frame(width: 70)
                 .accessibilityLabel("Port")
                 .disabled(disabled)

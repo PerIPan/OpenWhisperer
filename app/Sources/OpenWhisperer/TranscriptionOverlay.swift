@@ -1460,7 +1460,7 @@ struct OverlayView: View {
             if gripStart != nil {
                 // With no dictation yet, nothing else shows what the drag has set.
                 Text(OverlayText.pinnedLabel(overlay.transcriptLines))
-                    .font(.custom("Outfit", size: 10))
+                    .font(OWFont.overlay(10))
                     .foregroundColor(OWColor.ink)
                     .lineLimit(1)
                     .padding(.horizontal, 8)
@@ -1570,7 +1570,7 @@ private struct OverlaySpeakerLine: View {
             Text(verbatim: OverlaySpeaker.speaks)
                 .fixedSize()
         }
-        .font(.custom("Outfit", size: 11))
+        .font(OWFont.overlay(11))
         .foregroundColor(ink)
         .lineLimit(1)
         .padding(.horizontal, 6)
@@ -1606,7 +1606,7 @@ struct OverlayTopRow: View {
                                      theme: ThemeManager.shared.theme)
                         .padding(.top, 4)   // level with the first line of the message
                     Text(message)
-                        .font(.custom("Outfit", size: 11))
+                        .font(OWFont.overlay(11))
                         .lineSpacing(1)
                         .foregroundColor(OWColor.ink)
                         .multilineTextAlignment(.leading)
@@ -1685,10 +1685,10 @@ struct OverlayBadgeView: View {
                 .frame(width: OverlayMetrics.badgeSize, height: OverlayMetrics.badgeSize)
             if !word.isEmpty {
                 Text(word)
-                    .font(.custom("Outfit", size: 11))
+                    .font(OWFont.overlay(11))
                     .foregroundColor(OWColor.ink)
                     .lineLimit(1)
-                    .padding(.trailing, 8)
+                    .padding(.trailing, 6)
             }
         }
         .background(Capsule().fill(OWColor.page))
@@ -1709,7 +1709,7 @@ struct OverlayLineRow: View {
     var body: some View {
         Button(action: onTap) {
             Text(line.text)
-                .font(.custom("Outfit", size: 12))
+                .font(OWFont.overlay(12))
                 .lineSpacing(1)
                 .foregroundColor(OWColor.ink)
                 .multilineTextAlignment(.leading)

@@ -58,7 +58,7 @@ done
 # Copy Info.plist, icon, and fonts
 cp "$SCRIPT_DIR/Resources/Info.plist" "$APP_BUNDLE/Contents/"
 cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/"
-cp "$SCRIPT_DIR/Resources/Outfit-VariableFont_wght.ttf" "$APP_BUNDLE/Contents/Resources/"
+cp "$SCRIPT_DIR/Resources/HankenGrotesk-wght.ttf" "$APP_BUNDLE/Contents/Resources/"
 cp "$SCRIPT_DIR/Resources/Fraunces.ttf" "$APP_BUNDLE/Contents/Resources/"
 # The licence texts THIRD_PARTY_NOTICES.md points to.
 cp -R "$SCRIPT_DIR/Resources/licenses" "$APP_BUNDLE/Contents/Resources/"

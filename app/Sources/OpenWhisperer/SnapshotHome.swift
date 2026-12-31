@@ -29,6 +29,7 @@ struct SnapshotHome {
         }
 
         registerBundledFonts()
+        if let missing = OWFont.missingNote { home.end(missing, code: 1) }
         NSApplication.shared.setActivationPolicy(.accessory)
         // Without a login session macOS hands out an empty icon; the logo is in Settings.
         if let logo = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) {
