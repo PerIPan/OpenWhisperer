@@ -120,7 +120,7 @@ enum OverlaySnapshotMode {
         + "window grows upward for it, with its bottom edge where it was. A sentence this long used to be cut "
         + "after one line, with three dots where the rest should have been."
 
-    private static let question = "Run the tests again and tell me what fails."
+    private static let question = "Merge main->dev, run the tests and tell me what fails."
 
     /// As long as a name can be (`SpeakerName`): more than the smallest overlay has room for.
     private static let longName = "release-notes-for-open-whisperer"

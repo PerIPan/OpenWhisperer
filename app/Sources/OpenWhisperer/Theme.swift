@@ -171,6 +171,14 @@ enum OWFont {
     /// The one place that says in which themes. For the themes of lines only: `ThemeManager.drawsLines`.
     private static var valuesAreMono: Bool { true }
 
-    /// The overlay's text. It is always on screen and small, so it is not scaled with the windows.
-    static func overlay(_ size: CGFloat) -> Font { .custom(sans, size: size) }
+    /// The overlay's text. It is always on screen and small, so it is not scaled with the windows. Without
+    /// the font's ligatures: they draw a dictated "->" and "<-" as arrows, and what was typed is not an arrow.
+    static func overlay(_ size: CGFloat) -> Font {
+        guard let font = NSFont(name: sans, size: size) else { return .custom(sans, size: size) }
+        let plain = font.fontDescriptor.addingAttributes([.featureSettings: [
+            [NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): "liga",
+             NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 0],
+        ]])
+        return Font(CTFontCreateWithFontDescriptor(plain as CTFontDescriptor, size, nil))
+    }
 }

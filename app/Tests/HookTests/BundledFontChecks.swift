@@ -15,7 +15,7 @@ func bundledFontFailures() -> [String] {
 
     let files = Set((try? FileManager.default.contentsOfDirectory(atPath: resources.path))?.filter { $0.hasSuffix(".ttf") || $0.hasSuffix(".otf") } ?? [])
     let registered = Set(captures(#"for resource in \[([^\]]*)\]"#, in: theme).flatMap { captures(#""([^"]+)""#, in: $0[0]) }.map { $0[0] + ".ttf" })
-    let copied = Set(captures(#"\ncp "\$SCRIPT_DIR/Resources/([^"/]+\.[ot]tf)""#, in: dmg).map { $0[0] })
+    let copied = Set(captures(#"\ncp "\$SCRIPT_DIR/Resources/([^"/]+\.[ot]tf)" "\$APP_BUNDLE/Contents/Resources/"(?=\n)"#, in: dmg).map { $0[0] })
     if files.isEmpty { failures.append("no font in app/Resources: the font check reads nothing") }
     if registered != files { failures.append("registerBundledFonts registers \(registered.sorted()), app/Resources holds \(files.sorted())") }
     if copied != files { failures.append("build-dmg.sh copies \(copied.sorted()), app/Resources holds \(files.sorted())") }
@@ -45,6 +45,12 @@ func bundledFontFailures() -> [String] {
         failures.append("OWFont asks for the families \(asked.sorted()), the files hold \(held.sorted()): the text would be drawn in the system's font")
     }
 
+    // The picture modes ask for the two families, not for a name written into a helper.
+    for call in captures(#"\.custom\(([^,)]*)"#, in: theme) where !["sans", "serifFace"].contains(call[0]) {
+        failures.append("OWFont draws in .custom(\(call[0]), …): only its constants sans and serifFace are held against the files")
+    }
+    failures += overlayLigatureFailures(theme: theme, overlay: sources.first { $0.name == "TranscriptionOverlay.swift" }?.code ?? "", folder: resources)
+
     for (name, code) in sources {
         if name != "Theme.swift", code.contains(".custom(") {
             failures.append("\(name) names a font: OWFont does that, so that a change of font reaches every text")
@@ -69,5 +75,32 @@ func bundledFontFailures() -> [String] {
     let others = [("app/build-dmg.sh", dmg), ("THIRD_PARTY_NOTICES.md", notices)] + sources.map { ("\($0.name)", $0.code) }
     for (name, text) in others where text.contains("Outfit") { failures.append("\(name) still names Outfit, which the app no longer has") }
     for name in licences + files where name.hasPrefix("Outfit") { failures.append("app/Resources still holds \(name)") }
+    return failures
+}
+
+/// Hanken Grotesk joins "->" and "<-" into arrows. The overlay shows what was typed, so its font leaves that out:
+/// with the very feature that `OWFont.overlay` asks for, each of the two is still two glyphs, in the font's own file.
+private func overlayLigatureFailures(theme: String, overlay: String, folder: URL) -> [String] {
+    let body = oneSpaced(functionBody(named: "overlay", in: theme) ?? "")
+    let feature = captures(#"\[NSFontDescriptor\.FeatureKey\(rawValue: kCTFontOpenTypeFeatureTag as String\): "(\w{4})", "#
+        + #"NSFontDescriptor\.FeatureKey\(rawValue: kCTFontOpenTypeFeatureValue as String\): (\d+)\]"#, in: body)
+    guard feature.count == 1, let value = Int(feature[0][1]), body.contains("return Font(CTFontCreateWithFontDescriptor(plain as CTFontDescriptor, size, nil))") else {
+        return ["OWFont.overlay must switch a feature of the font off and return that font: with its ligatures a dictated \"->\" is drawn as an arrow"]
+    }
+    var failures: [String] = []
+    if !captures(#"(OWFont\.(?!overlay\()\w+)"#, in: overlay).isEmpty || !overlay.contains("OWFont.overlay(") {
+        failures.append("TranscriptionOverlay's texts must take OWFont.overlay: the other fonts draw \"->\" as an arrow")
+    }
+    let file = folder.appendingPathComponent("HankenGrotesk-wght.ttf")
+    guard let face = (CTFontManagerCreateFontDescriptorsFromURL(file as CFURL) as? [CTFontDescriptor])?.first else {
+        return failures + ["Hanken Grotesk was not read: whether the overlay draws arrows is not checked"]
+    }
+    let setting = [kCTFontOpenTypeFeatureTag: feature[0][0], kCTFontOpenTypeFeatureValue: value] as CFDictionary
+    let plain = CTFontDescriptorCreateCopyWithAttributes(face, [kCTFontFeatureSettingsAttribute: [setting]] as CFDictionary)
+    for text in ["->", "<-"] {
+        let words = NSAttributedString(string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): CTFontCreateWithFontDescriptor(plain, 12, nil)])
+        let glyphs = CTLineGetGlyphCount(CTLineCreateWithAttributedString(words))
+        if glyphs != 2 { failures.append("the overlay draws \"\(text)\" as \(glyphs) glyph, not as the two characters that were typed: OWFont.overlay must leave out the font's ligatures (liga 0)") }
+    }
     return failures
 }
