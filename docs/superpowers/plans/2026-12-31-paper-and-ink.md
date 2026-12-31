@@ -1,5 +1,8 @@
 # Paper and Ink: plan
 
+Built on 31 Dec 2026, every phase. What was mended after the first test build, and what is left before the
+release, is the last section.
+
 For one builder, on one worktree. The why, the numbers and the pieces are in
 `docs/superpowers/specs/2026-12-31-paper-and-ink-design.md`; read it first. Every phase ends in a state
 that builds, passes both test targets, and is one commit; phase 2 is two (2a and 2b).
@@ -90,7 +93,7 @@ what was changed and why.
 
 **After**
 - [x] 9.1 Report to the lead: commits, what differs from this plan, what was looked at
-- [ ] 9.2 (the lead) The test build: made, its own program run once, handed over
+- [x] 9.2 (the lead) The test build: made, its own program run once, handed over
 
 ## Rules
 
@@ -3383,7 +3386,8 @@ index faf2aed..cdbca07 100644
     The second ends with 1 when a font is not in the app. The home folder is empty, so the theme is Auto Glass.
   - A build from this Mac records the SDK 14.0, a release a newer one, and macOS 26 and later choose parts of an app's
     look by that: the titlebar and the system's own controls above all. **What looks wrong there is checked in a build
-    from GitHub before it is changed.**
+    from GitHub before it is changed.** (Since 0996388 `build-dmg.sh` writes the SDK that was used into the app. This
+    first test build was made before that.)
 - What to look at there first: the design, section 10.
 
 ## Unresolved questions
@@ -3393,6 +3397,100 @@ index faf2aed..cdbca07 100644
 3. The name "Auto Paper"? Meanwhile: as it is.
 4. Monospaced values in every theme, or Paper and Ink only? Meanwhile: every theme (`OWFont.valuesAreMono`).
 5. Header symbols in ink, or gold? Meanwhile: ink (`OWSign`).
-6. Agents symbol: in Apple's >| the tip touches the bar. Right, or with a gap? Meanwhile: Apple's.
+6. Agents symbol: in Apple's >| the tip touches the bar. Right, or with a gap? Answered by the lead on 31 Dec: with a gap,
+   in every theme (S6 below).
 7. Granted, connected, Overlay on: green, or grey as in the concept? Meanwhile: green.
-8. The logo on Ink: the icon with its white tile, or the four bare diamonds? Meanwhile: the icon.
+8. The logo on Ink: the icon with its white tile, or the four bare diamonds? Answered by the owner on 31 Dec: the
+   diamonds (S2 below).
+
+## After the first test build (31 Dec 2026)
+
+The test build was made from 3b466a9 and handed over for the owner's laptop. What follows came after it, on the same
+branch, and is not in that build.
+
+**The owner's words of that day:**
+
+- "after the review and fixing, release as 2.3.1 - change the screenshots on README". So the version, the note and
+  the release are his decision, and a later step.
+- "yes, bare diamond without the surrounding background frame... good catch", told that the icon's white tile is
+  the brightest thing in an Ink window and that the bare diamonds would come in Paper and Ink. That they come in every
+  theme is the lead's reading of it.
+- "in README, there is a lot of changelog, maybe keep the last 2 releases only?" Done by another builder, on the branch
+  `paper-readme`: the older notes move to `CHANGELOG.md`, and none is reworded.
+- He has still not said in so many words that Light, Dark, Cream and Champagne go (question 1).
+
+**What was read.** Three readers went through the pictures (Settings; setup and the small windows; the themes of cards)
+and four reviewers through the change (SwiftUI; the Kit and the checks; the app as it was; the documents). A referee
+then held each of their 47 findings against the code: 45 confirmed, 2 that only a display can settle. None must be
+mended, 12 should be, 35 could be.
+
+**Taken,** by the lead's ids. S is Settings, P is setup and the small windows, O is the themes of cards, K is the review.
+"Lines" means in the themes of lines only.
+
+- **0996388**
+  - K0: `build-dmg.sh` and `scripts/screenshots.sh` write into the app the SDK that built it. Through the first test
+    build an app made on this Mac said 14.0, so macOS drew it with a lower titlebar, and the pictures too.
+- **763179c**
+  - K3: the README's list of themes says that Auto Paper is Paper in light and Ink in dark. The app's own sentence is in 89b8e88.
+- **89b8e88**
+  - S1 (lines): General's description has its 9 pt under the name and runs to the right edge.
+  - S2 (every theme): the logo is the four bare diamonds. On the selected tab's fill they take the colour of its words.
+  - S3 (lines): a mark stands on the name's line, in Agents, in setup's agents and in Advanced's two models.
+  - S4 (lines): the spinner of "Preparing models…" stands on its title's line.
+  - S5 (lines): the same 8 pt on both sides of a line inside Models.
+  - S6 (every theme): the symbol of the agents has a gap between the > and the |. Question 6.
+  - S7 (lines): "Grant Microphone Access" has the colour of what must be done, in the middle of its button.
+  - S8 (lines): "How you talk" and "Sound" have an outline as their symbol, like the other headers.
+  - S10 (lines): the play button beside the voice ends on the right edge, in Settings and in setup.
+  - S11 (lines): the strip of tabs has 12 pt at its sides, so that the selected tab's line ends on the right edge.
+  - S13 (lines): every small button is at least 26 pt high.
+  - S14 and P2 (lines): the two permission rows stand nearer, each sentence in setup belongs to its row, and the
+    pane's title has its 20 pt again.
+  - P1 (every theme): after Connect in setup the answer is brought into view. Two new scenes of `--render-windows` show
+    it, so it draws 35 pictures, or 70 for a theme that follows the Mac.
+  - P3 (lines): a second gap of 8 pt in the rows with a problem is gone, so the first of the three stays on one line.
+  - P4 (lines): the instructions and the events log have one left edge, 16 pt.
+  - P5 (lines): the first term in Custom Vocabulary no longer stands in the corner of its field.
+  - P7 (lines): the gold button is as high as the one beside it, 26 pt.
+  - P10 and P11 (lines): the two notes under Voice in setup have one grey; the round symbol of Record Voice & Text is ink.
+  - O1: Light Glass and Dark Glass lost the sentence "What is behind a window shows around them.", which the help text
+    says too. General shows again, as it opens, that Startup follows.
+  - O2: the engines' names in General are monospaced in the themes of lines only.
+  - O6 (every theme): the words under the four symbols stand on one line.
+  - K2 (lines): a press on the symbol of Integrations opens the section too. Not clicked: a window that is never shown takes no click.
+- **21eb8c0**
+  - K1 (every theme): the overlay no longer shows a dictated "->" as an arrow. And the part of K4 that is about the fonts.
+- **21ccdf5**
+  - K4: the checks of the values' widths, of the lines and of the themes hold what AGENTS.md says of them.
+- **The commits of the documents, after it**
+  - K5: AGENTS.md names the exceptions where it said "every", and says what the checks do not see. The design and this
+    plan say what was built.
+
+**Left, and why:**
+
+- S9, an edge around the wide grey buttons in Ink (1.10:1 on the page): a display has to say it first. It is on the
+  design's list for the laptop.
+- S12, two sizes of grey help lines: as in 2.3.0, and a change moves every tab.
+- P8 and P9, more room in setup's strip and footer, and a sentence nearer to Mode: taste, and the window would grow.
+- O3 and O4, monospaced values that look thin on a card, and their long hyphen: question 4 comes first.
+- O5, the arrow in "Settings → Voice": a change of the app's words. O7, the version and two symbols by a point or two:
+  nobody will see it.
+- Two texts of setup that take a line more in the themes of lines (the third is P3): shorter words are the owner's.
+- A copy with Cream stored, the overlay's face "Theme colour" and LED Bars has its bars on Paper's light page when the Mac
+  is set to light, where Cream had a dark one: by design (section 9). The release note names the way round, Overlay face: Glass.
+- The README's `general.png` says v2.3.0 beside the new fonts: the seven pictures are drawn after the version is raised.
+
+**Where it stands:**
+
+- [x] The pictures and the change read, and the findings held against the code
+- [x] The findings mended: five commits, the gate green at 21ccdf5
+- [x] The windows drawn again in all eight themes and the overlay in four (Auto Paper, Light Glass, Dark Glass, Pastel), each with exit 0
+- [x] AGENTS.md, the design, this plan and the README outside "What's New" say what is built
+- [ ] The mended places read once more by somebody who did not build them
+- [ ] The two commits of `paper-readme` brought over
+- [ ] The version, 2.3.1, in both keys of `Info.plist`
+- [ ] The release note, in the README and in `CHANGELOG.md`: also what a stored Light, Dark, Cream or Champagne opens in, and the way round for LED Bars
+- [ ] The README's seven pictures drawn again, with `scripts/screenshots.sh`
+- [ ] The pull request, its checks, the merge
+- [ ] The tag, the DMG from GitHub's build, looked at before it is published (its version, the SDK it records, the fonts and licences in it), and the release page
+- [ ] The website: the entry in its changelog, the links to the DMG, its copies of the pictures
