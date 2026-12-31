@@ -23,6 +23,10 @@ enum OverlaySnapshotMode {
     @MainActor
     static func run(folder: String) -> Never {
         registerBundledFonts()
+        if let missing = OWFont.missingNote {
+            FileHandle.standardError.write(Data("render-overlay: \(missing)\n".utf8))
+            exit(1)
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
 
@@ -116,7 +120,7 @@ enum OverlaySnapshotMode {
         + "window grows upward for it, with its bottom edge where it was. A sentence this long used to be cut "
         + "after one line, with three dots where the rest should have been."
 
-    private static let question = "Run the tests again and tell me what fails."
+    private static let question = "Merge main->dev, run the tests and tell me what fails."
 
     /// As long as a name can be (`SpeakerName`): more than the smallest overlay has room for.
     private static let longName = "release-notes-for-open-whisperer"
@@ -211,6 +215,8 @@ enum OverlaySnapshotMode {
                   pause: 0.66),
             Scene(name: "46-led-bars-hands-free-pause", style: .ledBars, width: 220, height: 84, recorder: .recording,
                   mode: .handsFree, bands: sound, pause: 0.66),
+            // The longest word a badge has, at the smallest width that shows it.
+            Scene(name: "47-wide-transcribing", width: 280, recorder: .uploading),
         ]
     }
 

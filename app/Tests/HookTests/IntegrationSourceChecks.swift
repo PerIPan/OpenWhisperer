@@ -93,7 +93,7 @@ func integrationSourceFailures() -> [String] {
     let readme = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("README.md"), encoding: .utf8)) ?? ""
     // Only "this Mac" is not the README's: it can be read on another one.
     let limit = Integration.hcGUI.limit.replacingOccurrences(of: "on this Mac", with: "on the same Mac")
-    // Only where the README describes the section: a release note of old says one of them too, and never changes.
+    // Only where the README describes the section: a release note may say one of them too, and never changes.
     guard let start = readme.range(of: "The tab ends with **Integrations**"),
           let end = readme.range(of: "**Advanced**", range: start.upperBound..<readme.endIndex) else {
         return failures + ["README.md must describe Integrations, from \"The tab ends with **Integrations**\" to \"**Advanced**\""]

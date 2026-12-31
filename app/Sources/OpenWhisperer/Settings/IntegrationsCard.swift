@@ -43,6 +43,8 @@ struct IntegrationsCard: View {
         let title = OWCardHeader(title: Integration.title, icon: "puzzlepiece.extension")
         let infoTip = OWInfoTip(text: Integration.help, subject: Integration.title)
         let summary = isOpen ? nil : Integration.summary(of: connected)
+        // The symbol hangs in the margin there, outside of the row: it opens the section too.
+        let margin = ThemeManager.drawsLines ? OWLines.textEdge - 20 : 0
         return Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.15)) { isOpen.toggle() }
         } label: {
@@ -64,9 +66,10 @@ struct IntegrationsCard: View {
                     .foregroundColor(OWColor.inkFaint)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
             }
-            .contentShape(Rectangle())
+            .padding(.leading, margin).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.leading, -margin)   // on the button: it takes no click outside of its own frame, whatever its label's shape
         .accessibilityLabel(Integration.title)
         .accessibilityValue([isOpen ? "expanded" : "collapsed", summary].compactMap { $0 }.joined(separator: ", "))
         .overlay(alignment: .leading) {
@@ -83,7 +86,7 @@ struct IntegrationsCard: View {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
                 .foregroundColor(isConnected ? OWColor.live : OWColor.inkFaint)
-                .frame(width: 14)
+                .owMark(width: 14, spacing: 8)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -107,6 +110,7 @@ struct IntegrationsCard: View {
                 }
             }
         }
+        .owMarkedRow(spacing: 8)
     }
 
     private var checkAgain: some View {

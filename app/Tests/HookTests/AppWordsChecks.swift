@@ -7,6 +7,10 @@ import Foundation
 /// The app's texts are read from its sources, comments and log calls stripped. A heading between two
 /// dashes is no punctuation (Copy Diagnostics). Not read: `PocketText` and `PocketLanguages`, where the
 /// dashes are those of a text to be spoken.
+///
+/// CHANGELOG.md is read for the same two mistakes as the README, "menubar" and half a path: the notes were
+/// held to that while all of them stood in the README, and every one of them passes. Dashes are read in
+/// neither file: the older notes are full of them, and a released note stays as it is.
 func appWordsFailures() -> [String] {
     var failures: [String] = []
     let sources = swiftFiles(in: Hook.repoRoot.appendingPathComponent("app/Sources"))
@@ -27,17 +31,19 @@ func appWordsFailures() -> [String] {
     }
     func code(_ name: String) -> String { sources.first { $0.name == name }?.code ?? "" }
 
-    let readme = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("README.md"), encoding: .utf8)) ?? ""
     let mistakes = [
         (#"(?i)menubar"#, "\"menubar\", which macOS writes \"menu bar\""),
         // The Accessibility in the sidebar of System Settings lists no apps.
         (#"(?<!System Settings → )Privacy & Security →|Accessibility settings|granted in System Settings"#,
          "a pane of System Settings without its whole path (System Settings → Privacy & Security → …)"),
     ]
-    for (pattern, what) in mistakes {
-        for found in captures("(.{0,40}(?:\(pattern)).{0,40})", in: readme) { failures.append("README.md has \(what): …\(found[0])…") }
+    for file in ["README.md", "CHANGELOG.md"] {
+        let text = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent(file), encoding: .utf8)) ?? ""
+        for (pattern, what) in mistakes {
+            for found in captures("(.{0,40}(?:\(pattern)).{0,40})", in: text) { failures.append("\(file) has \(what): …\(found[0])…") }
+        }
+        if text.isEmpty { failures.append("\(file) could not be read") }
     }
-    if readme.isEmpty { failures.append("README.md could not be read") }
 
     if !code("GeneralTab.swift").contains("Turn Open Whisperer on in System Settings, General, \\(Self.loginItemsPane).") {
         failures.append("Settings → General must name the whole path to macOS's list of login items: System Settings, General, and its pane's own name")

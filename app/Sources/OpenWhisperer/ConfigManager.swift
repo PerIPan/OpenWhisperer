@@ -504,18 +504,20 @@ struct InstructionView: View {
                     .font(.system(.body, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
+                    .padding(ThemeManager.drawsLines ? 0 : 12)
             }
 
             HStack {
-                Button(action: {
+                let copy = Button(action: {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(instructions, forType: .string)
                     copied = true
                     DispatchQueue.main.asyncAfter(deadline: .now() + 2) { copied = false }
                 }) {
                     Label(copied ? "Copied!" : "Copy to Clipboard", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(OWFont.body(11))
                 }
+                if ThemeManager.drawsLines { copy.buttonStyle(OWRowButtonStyle()) } else { copy }
                 Spacer()
             }
         }

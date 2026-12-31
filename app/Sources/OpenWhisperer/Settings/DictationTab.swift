@@ -27,7 +27,7 @@ struct DictationTab: View {
     @State private var saveDebounce: DispatchWorkItem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        OWSections {
             howYouTalkCard
             languageCard
             appFocusCard
@@ -40,7 +40,7 @@ struct DictationTab: View {
     private var howYouTalkCard: some View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
-                OWCardHeader(title: "How you talk", icon: "mic.fill",
+                OWCardHeader(title: "How you talk", icon: ThemeManager.drawsLines ? "mic" : "mic.fill",
                              help: "How you start dictation (Hold-to-Talk, Press-to-Talk or Hands-Free), the trigger key, and how the app listens.")
 
                 OWPickerRow(label: "Mode", labelWidth: 74) {
@@ -63,9 +63,9 @@ struct DictationTab: View {
                 if !dictationManager.recorder.micPermission {
                     Button(action: { dictationManager.recorder.openMicSettings() }) {
                         Label("Grant Microphone Access", systemImage: "mic.slash")
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: ThemeManager.drawsLines ? .center : .leading)
                     }
-                    .buttonStyle(OWRowButtonStyle())
+                    .buttonStyle(OWRowButtonStyle(urgent: ThemeManager.drawsLines))
                     Text("Required for built-in dictation")
                         .font(OWFont.caption())
                         .foregroundColor(OWColor.warn)
@@ -77,8 +77,8 @@ struct DictationTab: View {
                         Circle()
                             .fill(OWColor.token(colour))
                             .frame(width: 7, height: 7)
-                            .shadow(color: OWColor.token(colour).opacity(0.5), radius: colour == \.warn ? 0 : 3)
-                            .frame(width: 16)
+                            .shadow(color: OWColor.token(colour).opacity(0.5), radius: colour == \.warn || ThemeManager.drawsLines ? 0 : 3)
+                            .owMark(width: 16, spacing: 8)
                         Text(now.label)
                             .font(OWFont.body(11))
                             .foregroundColor(OWColor.ink)
@@ -87,26 +87,28 @@ struct DictationTab: View {
                             OWMenuPicker(selection: Binding(get: { selectedPTTKey },
                                                             set: { selectedPTTKey = $0; TriggerKey.choose($0) }),
                                          options: PTTKey.allCases.map { (id: $0, label: $0.label) })
-                                .frame(width: 90)
+                                .frame(width: OWListFace.width)
                         }
                     }
+                    .owMarkedRow(spacing: 8)
 
                     if dictationManager.interactionMode == .handsFree {
                         HStack(spacing: 8) {
                             Image(systemName: "speaker.slash")
                                 .font(.system(size: 11))
                                 .foregroundColor(OWColor.inkSoft)
-                                .frame(width: 16)
+                                .owMark(width: 16, spacing: 8)
                             Text("Silence").font(OWFont.body(11))
                             Spacer()
                             OWMenuPicker(selection: $silenceThreshold,
                                          options: [3, 4, 5, 7, 10, 20].map { (id: $0, label: "\($0)s") })
-                                .frame(width: 90)
+                                .frame(width: OWListFace.width)
                                 .onChange(of: silenceThreshold) { _, newValue in
                                     try? String(newValue).write(to: Paths.silenceThreshold, atomically: true, encoding: .utf8)
                                     dictationManager.recorder.silenceThresholdSeconds = TimeInterval(newValue)
                                 }
                         }
+                        .owMarkedRow(spacing: 8)
 
                         if !dictationManager.keywordDetector.permissionGranted {
                             Text("Hands-Free needs Speech Recognition. Grant it in General.")
@@ -142,11 +144,12 @@ struct DictationTab: View {
                         }
                         if dictationManager.isCalibrating {
                             HStack(spacing: 6) {
-                                ProgressView().controlSize(.small)
+                                ProgressView().controlSize(.small).owMark(spacing: 6)
                                 Text("Calibrating microphone…")
                                     .font(OWFont.caption())
                                     .foregroundColor(OWColor.warn)
                             }
+                            .owMarkedRow(spacing: 6)
                         }
                         if dictationManager.ttsPlaying {
                             HStack(spacing: 6) {
@@ -154,10 +157,12 @@ struct DictationTab: View {
                                     .font(.system(size: 9))
                                     // The colour of a reply read aloud, as the overlay's wave has it.
                                     .foregroundColor(OWColor.token(OverlayWaveState.speaking.colour))
+                                    .owMark(spacing: 6)
                                 Text("Say \"hold on\" to interrupt the reply")
                                     .font(OWFont.caption())
                                     .foregroundColor(OWColor.inkSoft)
                             }
+                            .owMarkedRow(spacing: 6)
                         }
                     }
                 }
@@ -167,7 +172,7 @@ struct DictationTab: View {
                     Image(systemName: "waveform")
                         .font(.system(size: 11))
                         .foregroundColor(overlay.isVisible ? OWColor.live : OWColor.inkFaint)
-                        .frame(width: 16)
+                        .owMark(width: 16, spacing: 8)
                     Text("Overlay").font(OWFont.body(11))
                     Spacer()
                     OWMenuPicker(
@@ -193,8 +198,9 @@ struct DictationTab: View {
                             (id: OverlayStyle.curtain.rawValue, label: "Curtain"),
                         ]
                     )
-                    .frame(width: 110)
+                    .frame(width: OWListFace.width)
                 }
+                .owMarkedRow(spacing: 8)
 
                 overlaySettings
 
@@ -211,7 +217,7 @@ struct DictationTab: View {
     private var overlaySettings: some View {
         let off = !overlay.isVisible
         let keptNote = OverlayText.pinnedSettingNote(style: overlay.analyzerStyle)
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: ThemeManager.drawsLines ? 10 : 6) {
             HStack(spacing: 6) {
                 Text(OverlayFace.settingLabel).font(OWFont.body(11)).dimmed(off)
                 OWInfoTip(text: OverlayFace.explanation, subject: OverlayFace.settingLabel)
@@ -223,7 +229,7 @@ struct DictationTab: View {
                     ),
                     options: OverlayFace.allCases.map { (id: $0.rawValue, label: $0.label) }
                 )
-                .frame(width: 110)
+                .frame(width: OWListFace.width)
                 .dimmed(off)
             }
             if !off, let note = overlay.face.filledNote(reduceTransparency: overlay.reducesTransparency) {
@@ -250,12 +256,12 @@ struct DictationTab: View {
                     ),
                     options: (0...OverlayText.maxPinned).map { (id: $0, label: OverlayText.pinnedOption($0)) }
                 )
-                .frame(width: 110)
+                .frame(width: OWListFace.width)
                 .dimmed(off || keptNote != nil)
             }
             if !off, let keptNote { overlayNote(keptNote) }
         }
-        .padding(.leading, 24)
+        .owIndent(24)
     }
 
     /// A line under one of the overlay's settings, there only while it applies.
@@ -313,8 +319,8 @@ struct DictationTab: View {
                         .filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.count
                     if count > 0 {
                         Text("\(count) term\(count == 1 ? "" : "s")")
-                            .font(OWFont.body(11))
-                            .foregroundColor(OWColor.inkSoft)
+                            .font(OWFont.value())
+                            .foregroundColor(OWColor.value)
                     }
                     Button("Edit…") { VocabularyWindow.show() }
                         .buttonStyle(OWRowButtonStyle())

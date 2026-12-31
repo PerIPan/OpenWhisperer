@@ -37,15 +37,16 @@ struct OWTabBar: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, ThemeManager.drawsLines ? 12 : 8)
         .padding(.top, 8)
         .padding(.bottom, 6)
-        .owPlate()
-        // Hairline seam so the bar reads as chrome. (The system focus ring is
-        // suppressed below — it drew as a blue band across the bar.)
-        .overlay(alignment: .bottom) {
+        // Hairline seam so the bar reads as chrome, behind the tabs: in a theme of lines the selected
+        // one draws over it. (The system focus ring is suppressed below: it drew as a blue band
+        // across the bar.)
+        .background(alignment: .bottom) {
             Rectangle().fill(OWColor.line).frame(height: 1)
         }
+        .owTopStrip()
         .focusable()
         .focusEffectDisabled()
         .onMoveCommand { direction in
@@ -71,39 +72,47 @@ private struct OWTabButton: View {
     @State private var isHovered = false
 
     /// Every tab's label occupies the same height so the selected gold pill is uniform
-    /// (a 26pt logo next to a 15pt symbol + 11pt text otherwise leaves the logo pill short).
+    /// (a 24pt logo next to a 15pt symbol + 11pt text otherwise leaves the logo pill short).
     private static let labelHeight: CGFloat = 35
 
     var body: some View {
+        let lines = ThemeManager.drawsLines
+        let text = lines ? (isSelected || isHovered ? OWColor.ink : OWColor.inkSoft)
+            : (isSelected ? OWColor.onAccent : OWColor.inkSoft)
+        let pill: Color = lines ? .clear : (isSelected ? OWColor.accent : (isHovered ? OWColor.pillFill : .clear))
         Button(action: action) {
             VStack(spacing: 3) {
-                if tab.usesAppLogo, let icon = NSApp.applicationIconImage {
-                    OWAppLogo(icon: icon, side: 24)
+                if tab.usesAppLogo {
+                    OWAppLogo(side: 24, tint: isSelected && !lines ? OWColor.onAccent : nil)
                         .overlay(alignment: .topTrailing) {
                             if needsAttention {
                                 Circle()
                                     .fill(OWColor.warn)
                                     .frame(width: 8, height: 8)
-                                    .overlay(Circle().stroke(OWColor.page, lineWidth: 1.5))
-                                    .offset(x: 3, y: -2)
+                                    .overlay(Circle().stroke(lines ? OWColor.pillFill : OWColor.page, lineWidth: 1.5))
+                                    .offset(x: 1, y: -1)
                             }
                         }
                 } else {
-                    Image(systemName: tab.icon)
-                        .font(.system(size: 15, weight: .regular))
+                    OWSymbol(name: tab.icon, size: 15, weight: .regular)
+                        .frame(height: 17)   // one height, so that the words are level
                     Text(tab.title)
                         .font(OWFont.body(11))
                 }
             }
             .frame(height: Self.labelHeight)
-            .foregroundColor(isSelected ? OWColor.onAccent : OWColor.inkSoft)
+            .foregroundColor(text)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 7)
-                    .fill(isSelected ? OWColor.accent
-                                     : (isHovered ? OWColor.pillFill : Color.clear))
-            )
+            .background(RoundedRectangle(cornerRadius: 7).fill(pill))
+            // Down to the edge of the strip, over its line: the strip is padded 6 pt below the tabs.
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(lines && isSelected ? OWColor.accentDeep : .clear)
+                    .frame(height: 2)
+                    .padding(.horizontal, 12)
+                    .offset(y: 6)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

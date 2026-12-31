@@ -24,6 +24,7 @@ struct FirstRunPermissionsPane: View {
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, ThemeManager.drawsLines ? -4 : 0)
 
                 OWInternalDivider()
 
@@ -34,6 +35,7 @@ struct FirstRunPermissionsPane: View {
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, ThemeManager.drawsLines ? -4 : 0)
 
                 if !accessibilityManager.isGranted || !dictationManager.recorder.micPermission {
                     OWInternalDivider()
@@ -150,7 +152,7 @@ struct FirstRunVoicePane: View {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundColor(OWColor.accentDeep)
-                                .frame(width: 22, height: 22)
+                                .frame(width: 22, height: 22, alignment: ThemeManager.drawsLines ? .trailing : .center)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -181,7 +183,7 @@ struct FirstRunVoicePane: View {
 
                 Text("Non-default voices download the first time they're used.")
                     .font(OWFont.caption(11))
-                    .foregroundColor(OWColor.inkFaint)
+                    .foregroundColor(ThemeManager.drawsLines ? OWColor.inkSoft : OWColor.inkFaint)
 
                 OWInternalDivider()
 
@@ -229,13 +231,13 @@ struct FirstRunVoicePane: View {
 /// exactly the first-run state. Every new user got Claude Code JSON regardless of what they
 /// run. The manual config is still reachable, just no longer the opening move.
 struct FirstRunAgentPane: View {
+    @EnvironmentObject var selection: FirstRunSelection
     @State private var connected: [Platform: Bool] = [:]
     @State private var ordered: [Platform] = Platform.allCases
     @State private var present: Set<Platform> = []
-    @State private var lastResult: (platform: Platform, ok: Bool, message: String)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        OWSections(gap: 10) {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(ordered.enumerated()), id: \.element) { index, platform in
@@ -244,43 +246,25 @@ struct FirstRunAgentPane: View {
                     }
                 }
             }
-
-            if let result = lastResult {
-                OWCard {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .font(.system(size: 10))
-                                .foregroundColor(result.ok ? OWColor.live : OWColor.danger)
-                            Text(result.message)
-                                .font(OWFont.body(11))
-                                .foregroundColor(OWColor.ink)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        // Codex silently skips untrusted hooks, so this is a hard blocker
-                        // rather than a nicety. AGENTS.md promised "the setup window says
-                        // so" for years while no setup window existed; this is that window.
-                        if result.ok, let step = nextStep(for: result.platform) {
-                            Text(step)
-                                .font(OWFont.caption(11))
-                                .foregroundColor(OWColor.inkSoft)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
         }
-        .onAppear(perform: refresh)
+        .onAppear {
+            // Once: Connect makes an agent's folder, and a list sorted again would move the rows under the pointer.
+            ordered = AgentDetection.orderedByPresence()
+            refresh()
+        }
     }
 
     private func row(_ platform: Platform) -> some View {
         let isConnected = connected[platform] ?? false
         let isPresent = present.contains(platform)
-        return HStack(spacing: 8) {
+        // On the flat page the mark stands on the name's line, and the buttons in the middle of the row.
+        let lines = ThemeManager.drawsLines
+        return HStack(alignment: lines ? .top : .center, spacing: 8) {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
                 .foregroundColor(isConnected ? OWColor.live : OWColor.inkFaint)
-                .frame(width: 14)
+                .frame(height: lines ? 17 : nil)
+                .owMark(width: 14, spacing: 8)
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
@@ -307,13 +291,17 @@ struct FirstRunAgentPane: View {
 
             Button(isConnected ? "Reconnect" : "Connect") { connect(platform) }
                 .buttonStyle(OWRowButtonStyle(tinted: isConnected, urgent: !isConnected && isPresent))
-                .frame(width: 104)
+                .frame(width: 104, alignment: lines ? .trailing : .center)
+                .frame(maxHeight: lines ? .infinity : nil)
         }
+        .fixedSize(horizontal: false, vertical: lines)
+        .owMarkedRow(spacing: 8)
     }
 
     private func connect(_ platform: Platform) {
+        if OWClick.isRepeated() { return }   // a double click on Connect: Reconnect comes where it was
         let result = ConfigManager.applyHook(for: platform)
-        lastResult = (platform, result.success, result.message)
+        selection.answer = FirstRunAnswer(platform: platform, ok: result.success, message: result.message)
         if result.success { platform.save() }
         refresh()
     }
@@ -325,7 +313,43 @@ struct FirstRunAgentPane: View {
         }
         connected = next
         present = Set(AgentDetection.presentPlatforms())
-        ordered = AgentDetection.orderedByPresence()
+    }
+}
+
+/// What Connect answered, and what is left to do by hand: a strip under the list, over the download strip.
+struct FirstRunAnswerStrip: View {
+    let answer: FirstRunAnswer
+    /// Of the answers so far. With a lower one in its place the list would grow, and one that stands at its end
+    /// would move its rows under the pointer.
+    @State private var tallest: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: ThemeManager.drawsLines ? .firstTextBaseline : .center, spacing: 8) {
+                Image(systemName: answer.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 10))
+                    .foregroundColor(answer.ok ? OWColor.live : OWColor.danger)
+                    .owMark(width: 14, spacing: 8)
+                Text(answer.message)
+                    .font(OWFont.body(11))
+                    .foregroundColor(OWColor.ink)
+            }
+            .owMarkedRow(spacing: 8)
+            // Codex silently skips untrusted hooks, so this is a hard blocker
+            // rather than a nicety. AGENTS.md promised "the setup window says
+            // so" for years while no setup window existed; this is that window.
+            if answer.ok, let step = nextStep(for: answer.platform) {
+                Text(step)
+                    .font(OWFont.caption(11))
+                    .foregroundColor(OWColor.inkSoft)
+                    .owIndent(22)
+            }
+        }
+        // All of its text, however long: the list gives way.
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tallest = max(tallest, $0) }
+        .frame(maxWidth: .infinity, minHeight: tallest, alignment: .leading)
+        .owChrome(vertical: 10)
     }
 
     private func nextStep(for platform: Platform) -> String? {

@@ -82,7 +82,7 @@ enum OWColor {
     static var success: Color { accentDeep }
     /// A button drawn as a link. The system's blue, but in a glass theme a colour the contrast checks
     /// cover: the gold of its other details, with Reduce Transparency too.
-    static var link: Color { ThemeManager.isGlassTheme ? accentDeep : Color(nsColor: .linkColor) }
+    static var link: Color { ThemeManager.isGlassTheme ? accentDeep : (ThemeManager.drawsLines ? ink : Color(nsColor: .linkColor)) }
     // Fills
     static var pillFill: Color { token(\.pillFill) }
     static var pickerBg: Color { token(\.pickerBg) }
@@ -90,12 +90,17 @@ enum OWColor {
     static var checkboxBorder: Color { token(\.checkboxBorder) }
     // Details of the controls that the glass themes draw in their own way.
     /// The empty part of a slider. On a white card the plain fill is hardly there.
-    static var track: Color { ThemeManager.isGlassTheme ? checkboxBorder.opacity(0.4) : pillFill }
+    static var track: Color { ThemeManager.isGlassTheme ? checkboxBorder.opacity(0.4) : (ThemeManager.drawsLines ? pickerBorder : pillFill) }
     /// The edge of a control that opens a list. Softer than a checkbox's, which has nothing but
     /// its edge: here the words and the arrows say what it is.
-    static var listBorder: Color { ThemeManager.isGlassTheme ? pickerBorder : checkboxBorder }
+    static var listBorder: Color { ThemeManager.isGlassTheme ? pickerBorder : (ThemeManager.drawsLines ? pickerBorder : checkboxBorder) }
     /// The arrows on it: the gold that can be seen on a white card.
-    static var listArrows: Color { ThemeManager.isGlassTheme ? accentDeep : accent.opacity(0.6) }
+    static var listArrows: Color { ThemeManager.isGlassTheme ? accentDeep : (ThemeManager.drawsLines ? inkFaint : accent.opacity(0.6)) }
+    /// The tick beside the chosen row of a list. `accent` is a fill: on Paper's page it is 2.2:1.
+    static var listTick: Color { ThemeManager.drawsLines ? accentDeep : accent }
+    /// A value alone in its place: a port, the volume, a count, a version, an engine's name. On the flat page it
+    /// is ink among grey text; on a card it is as grey as the text around it.
+    static var value: Color { ThemeManager.drawsLines ? ink : inkSoft }
     // Status semantics — warm equivalents of system red/amber/green so dots + badges don't
     // clash with the palette (the system colors are especially jarring in dark mode).
     static var recording: Color { token(\.recording) }
@@ -116,7 +121,7 @@ private nonisolated(unsafe) var owFontsRegistered = false
 func registerBundledFonts() {
     guard !owFontsRegistered else { return }
     owFontsRegistered = true
-    for resource in ["Outfit-VariableFont_wght", "Fraunces"] {
+    for resource in ["HankenGrotesk-wght", "Fraunces"] {
         guard let url = Bundle.main.url(forResource: resource, withExtension: "ttf") else {
             NSLog("OpenWhisperer: bundled font missing: \(resource).ttf")
             continue
@@ -132,38 +137,48 @@ func registerBundledFonts() {
 // MARK: - Brand fonts
 
 enum OWFont {
-    /// Global type scale, applied inside every helper below so all ~90 call sites move
-    /// together — most pass an explicit size, so scaling here is the only single point that
-    /// reaches them.
-    ///
-    /// The windows had settled on 10–13pt against macOS's 13pt body default, which read as
-    /// cramped in windows that had space to spare. This is the one number to turn if it
-    /// wants to be more or less; nothing else needs touching.
-    ///
-    /// Scope note: the transcription overlay and the menubar draw their own text and use no
-    /// `OWFont`, so this deliberately does not touch the one surface that is always on
-    /// screen and most size-sensitive.
+    /// The families as `NSFont` and `Font.custom` know them. A name that is not found is not reported by
+    /// SwiftUI, which draws in the system's font instead: the picture modes ask (`missingNote`).
+    static let sans = "Hanken Grotesk"
+    static let serifFace = "Fraunces SemiBold"
+    static var missingNote: String? {
+        let missing = [sans, serifFace].filter { NSFont(name: $0, size: 12) == nil }
+        return missing.isEmpty ? nil : "the font \(missing.joined(separator: " and ")) is not there: run it from the app's bundle, or the name in OWFont is wrong"
+    }
+
+    /// Global type scale, applied inside every helper below but `overlay`, so all call sites move
+    /// together: most pass an explicit size, so scaling here is the only single point that reaches them.
     static let scale: CGFloat = 1.2
 
     /// Rounded to a whole point: fractional sizes make the bundled faces hint inconsistently
     /// between adjacent labels, which is more visible than the extra fidelity is worth.
     private static func scaled(_ size: CGFloat) -> CGFloat { (size * scale).rounded() }
 
-    /// Brand serif for the wordmark + titled headers. The bundled cut is a single SemiBold static
-    /// face (family "Fraunces SemiBold"), so the weight is intrinsic — no `.weight()` needed.
-    static func title(_ size: CGFloat = 15) -> Font {
-        .custom("Fraunces SemiBold", size: scaled(size))
+    /// Titles, in the brand's serif. The bundled cut is a single SemiBold static face, so the weight is
+    /// intrinsic: no `.weight()` needed.
+    static func title(_ size: CGFloat = 15) -> Font { .custom(serifFace, size: scaled(size)) }
+    static func serif(_ size: CGFloat = 15) -> Font { .custom(serifFace, size: scaled(size)) }
+    /// Everything else that is read.
+    static func body(_ size: CGFloat = 13) -> Font { .custom(sans, size: scaled(size)) }
+    static func caption(_ size: CGFloat = 10) -> Font { .custom(sans, size: scaled(size)) }
+
+    /// A value: what the user chose or the app measured, alone in its place (a mode, a key, a language, a
+    /// port, a version, a count). Not a number inside a sentence. The system's monospaced face, a point
+    /// smaller than the label beside it, which makes the two look equally large.
+    static func value(_ size: CGFloat = 10) -> Font {
+        valuesAreMono ? .system(size: scaled(size), design: .monospaced) : body(size + 1)
     }
-    static func serif(_ size: CGFloat = 15) -> Font {
-        .custom("Fraunces SemiBold", size: scaled(size))
-    }
-    static func body(_ size: CGFloat = 13) -> Font {
-        .custom("Outfit", size: scaled(size))
-    }
-    static func caption(_ size: CGFloat = 10) -> Font {
-        .custom("Outfit", size: scaled(size))
-    }
-    static func mono(_ size: CGFloat = 11) -> Font {
-        .custom("Outfit", size: scaled(size)).monospaced()
+    /// The one place that says in which themes. For the themes of lines only: `ThemeManager.drawsLines`.
+    private static var valuesAreMono: Bool { true }
+
+    /// The overlay's text. It is always on screen and small, so it is not scaled with the windows. Without
+    /// the font's ligatures: they draw a dictated "->" and "<-" as arrows, and what was typed is not an arrow.
+    static func overlay(_ size: CGFloat) -> Font {
+        guard let font = NSFont(name: sans, size: size) else { return .custom(sans, size: size) }
+        let plain = font.fontDescriptor.addingAttributes([.featureSettings: [
+            [NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureTag as String): "liga",
+             NSFontDescriptor.FeatureKey(rawValue: kCTFontOpenTypeFeatureValue as String): 0],
+        ]])
+        return Font(CTFontCreateWithFontDescriptor(plain as CTFontDescriptor, size, nil))
     }
 }

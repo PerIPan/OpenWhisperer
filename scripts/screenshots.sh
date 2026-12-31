@@ -2,13 +2,13 @@
 # Draws the pictures for the README and the website: builds the app, and has it draw its own Settings
 # window and overlay into PNG files (`--render-screenshots`). Works on a Mac without a display.
 #
-#   scripts/screenshots.sh <folder> [theme]     theme: lightglass, darkglass, champagne, …
+#   scripts/screenshots.sh <folder> [theme]     theme: lightglass, darkglass, autopaper, …
 #
 # With no theme named the pictures are in Light Glass, as those in the README are. That is this script's
 # own choice, not the app's default: the default, Auto Glass (autoglass), follows the Mac, and such a
-# theme gives every picture twice, light and dark.
+# theme, as Auto Paper (autopaper) is too, gives every picture twice, light and dark.
 #
-# The app is run from a folder shaped like its bundle, where its fonts, its logo and its hooks are, and
+# The app is run from a folder shaped like its bundle, where its fonts and its hooks are, and
 # with a home folder made for it, so that no setting of this Mac is read or changed.
 set -euo pipefail
 
@@ -50,9 +50,14 @@ APP="$ROOT/app/.build/screenshots.app/Contents"
 rm -rf "$ROOT/app/.build/screenshots.app"
 mkdir -p "$APP/MacOS" "$APP/Resources"
 cp "$ROOT/app/.build/debug/OpenWhisperer" "$APP/MacOS/"
+# macOS draws the titlebar and its own controls by the SDK the binary records: without this the pictures
+# show a look that no release has (see sdk-select.sh).
+ow_record_sdk "$APP/MacOS/OpenWhisperer" || fail "the pictures would not look like a release"
 cp "$ROOT/app/Resources/Info.plist" "$APP/"
-cp "$ROOT"/app/Resources/*.ttf "$ROOT/app/Resources/AppIcon.icns" "$APP/Resources/"
+cp "$ROOT"/app/Resources/*.ttf "$APP/Resources/"
 cp -R "$ROOT/hooks" "$ROOT/pi" "$APP/Resources/"
+# macOS does not start a changed binary that is not signed again.
+said="$(codesign --force --sign - "$ROOT/app/.build/screenshots.app" 2>&1)" || fail "the app could not be signed: $said"
 
 STAND_IN_HOME="$(mktemp -d "${TMPDIR:-/tmp}/ow-screenshots.XXXXXX")"
 trap 'rm -rf "$STAND_IN_HOME"' EXIT

@@ -251,6 +251,8 @@ final class StagedApp {
             scenes.append(Scene(name: "setup-\(pane)", condition: condition) { self.setup(pane) })
             scenes.append(Scene(name: "setup-\(pane)-whole", condition: condition, whole: true) { self.setup(pane, scrolls: false) })
         }
+        scenes.append(Scene(name: "setup-agent-connected") { self.setupAfterConnect() })
+        scenes.append(Scene(name: "setup-agent-connected-whole", whole: true) { self.setupAfterConnect(scrolls: false) })
         scenes.append(Scene(name: "setup-permissions-problems", condition: .problems) { self.setup(.permissions) })
         scenes.append(Scene(name: "recording") { RecordingWindow.make() })
         scenes.append(Scene(name: "vocabulary") { VocabularyWindow.make() })
@@ -265,8 +267,17 @@ final class StagedApp {
                             accessibility: accessibility, scrolls: scrolls)
     }
 
-    private func setup(_ pane: FirstRunPane, scrolls: Bool = true) -> NSWindow {
+    /// The last pane after Connect was pressed for Codex, whose answer is the longest. The answer comes
+    /// when the pane is up, as after a press, so that the picture shows what the strip leaves of the list.
+    private func setupAfterConnect(scrolls: Bool = true) -> NSWindow {
         let selection = FirstRunSelection()
+        let window = setup(.agent, scrolls: scrolls, selection: selection)
+        WindowSnapshotMode.settle(window)
+        selection.answer = FirstRunAnswer(platform: .codexCLI, ok: true, message: "Connected: the hook and the speak tool are in place.")
+        return window
+    }
+
+    private func setup(_ pane: FirstRunPane, scrolls: Bool = true, selection: FirstRunSelection = FirstRunSelection()) -> NSWindow {
         selection.pane = pane
         return FirstRunWindow.make(selection, server: server, dictation: dictation,
                                    accessibility: accessibility, scrolls: scrolls)

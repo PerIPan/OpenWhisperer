@@ -22,6 +22,8 @@ final class ThemeManager: ObservableObject, Observable {
     /// A glass theme is in force, see-through or not: with Reduce Transparency its windows are
     /// solid, and its lines and controls stay its own.
     static var isGlassTheme: Bool { shared.look.isGlassTheme }
+    /// The windows are one flat page with lines in place of cards (`OWTheme.structure`).
+    static var drawsLines: Bool { shared.look.structure == .lines }
     /// Reduce Transparency is on in macOS. Observed like the others: a view that says so changes
     /// with the switch.
     static var reducesTransparency: Bool { shared.look.reducesTransparency }
@@ -41,6 +43,7 @@ final class ThemeManager: ObservableObject, Observable {
     private struct Look {
         let palettes: (light: OWPalette, dark: OWPalette)
         let surfaces: OWSurfaces
+        let structure: OWTheme.Structure
         let isGlassTheme: Bool
         let reducesTransparency: Bool
     }
@@ -73,6 +76,7 @@ final class ThemeManager: ObservableObject, Observable {
             theme: theme,
             reduceTransparency: reduces,
             increaseContrast: options.accessibilityDisplayShouldIncreaseContrast),
+            structure: theme.structure,
             isGlassTheme: theme.isGlass, reducesTransparency: reduces)
     }
 
@@ -141,8 +145,11 @@ final class ThemeManager: ObservableObject, Observable {
         backdrop?.paint(surfaces)
         window.isOpaque = !glass
         window.backgroundColor = glass ? groundClear : .ow(activePalettes.light.page, activePalettes.dark.page)
-        window.titlebarAppearsTransparent = glass
-        window.titlebarSeparatorStyle = glass ? .none : .automatic
+        // The backdrop draws under the title, or the system does. In a theme of lines that is the strip
+        // the tabs stand on, and the window stays solid: only the two lines above make it see-through.
+        let drawsTitlebar = glass || drawsLines
+        window.titlebarAppearsTransparent = drawsTitlebar
+        window.titlebarSeparatorStyle = drawsTitlebar ? .none : .automatic
         // Set, even to false, this ends the system's own rule for a see-through window, which lets
         // a press on a transparent point through to the app behind.
         if glass { window.ignoresMouseEvents = false }

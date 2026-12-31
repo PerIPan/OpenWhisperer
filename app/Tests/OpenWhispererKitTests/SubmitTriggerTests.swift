@@ -42,6 +42,7 @@ struct KitTestRunner {
         failures += firstRunPaneFailures()
         failures += owThemeFailures()
         failures += owSurfacesFailures()
+        failures += owStructureFailures()
         failures += voiceServerStatusFailures()
         failures += attentionItemFailures()
         failures += setupModelsFailures()

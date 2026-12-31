@@ -19,7 +19,7 @@ struct GeneralTab: View {
     @State private var diagnosticsCopied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        OWSections {
             modelLoadingBanner
             serverProblemBanner
             voiceProblemBanner
@@ -184,6 +184,7 @@ struct GeneralTab: View {
                         Button("Check now") { updates.checkNow() }
                             .buttonStyle(.link)
                             .foregroundColor(OWColor.link)   // else the ink colour every window sets
+                            .underline(ThemeManager.drawsLines, color: OWColor.checkboxBorder)
                             .font(OWFont.caption(11))
                     }
                 }
@@ -210,13 +211,14 @@ struct GeneralTab: View {
     /// and the headline features. The version used to sit in the tab bar, where it
     /// read as a fifth, disabled tab.
     private var aboutCard: some View {
-        OWCard {
+        // The version stands in the name's line, so on the flat page the description may run under it. Not
+        // while an update is shown: its link stands on the second line.
+        let runsUnder = ThemeManager.drawsLines && updates.available == nil
+        return OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
-                    if let icon = NSApp.applicationIconImage {
-                        OWAppLogo(icon: icon, side: 40)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
+                    OWAppLogo(side: ThemeManager.drawsLines ? 28 : 40).owMark(spacing: 10)
+                    VStack(alignment: .leading, spacing: ThemeManager.drawsLines ? 9 : 2) {
                         Text("Open Whisperer")
                             .font(OWFont.title(17))
                             .foregroundColor(OWColor.ink)
@@ -225,20 +227,26 @@ struct GeneralTab: View {
                             .foregroundColor(OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.trailing, runsUnder ? -26 : 0)   // the row's two gaps and the spacer
                     Spacer(minLength: 6)
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
-                            .font(OWFont.body(11))
-                            .foregroundColor(OWColor.inkSoft)
-                            .monospacedDigit()
+                            .font(OWFont.value())
+                            .foregroundColor(OWColor.value)
                         if let release = updates.available {
                             Button("\(release.version) available") { updates.openReleasePage() }
                                 .buttonStyle(.link)
                                 .foregroundColor(OWColor.link)   // else the ink colour every window sets
+                                .underline(ThemeManager.drawsLines, color: OWColor.checkboxBorder)
                                 .font(OWFont.caption(11))
                         }
                     }
+                    // Beside the name's line, whose letters are taller.
+                    .padding(.top, ThemeManager.drawsLines ? 6 : 0)
+                    .fixedSize(horizontal: runsUnder, vertical: false)
+                    .frame(width: runsUnder ? 0 : nil, alignment: .trailing)
                 }
+                .owMarkedRow(spacing: 10)
 
                 OWInternalDivider()
 
@@ -251,10 +259,12 @@ struct GeneralTab: View {
                 // copy in this card has already shipped stale once.
                 engineRow(icon: "waveform",
                           title: "Speech to text",
-                          detail: "\(dictationManager.speechModel.displayName): on this Mac, \(SettingsData.supportedLanguages.count) languages")
+                          name: dictationManager.speechModel.displayName,
+                          detail: "on this Mac, \(SettingsData.supportedLanguages.count) languages")
                 engineRow(icon: "speaker.wave.2",
                           title: "Text to speech",
-                          detail: "Pocket TTS: \(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
+                          name: "Pocket TTS",
+                          detail: "\(TTSVoiceRegistry.allVoices.count) voices across \(TTSVoiceRegistry.languageCount) languages, on the CPU")
 
                 OWInternalDivider()
 
@@ -266,22 +276,19 @@ struct GeneralTab: View {
         }
     }
 
-    private func engineRow(icon: String, title: String, detail: String) -> some View {
+    private func engineRow(icon: String, title: String, name: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(OWColor.accentDeep)
-                .frame(width: 14)
+            OWSign(symbol: icon, inRow: true).owMark(width: 14, spacing: 8)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
                     .font(OWFont.body(11))
                     .foregroundColor(OWColor.ink)
-                Text(detail)
-                    .font(OWFont.caption(11))
+                (Text(name).font(ThemeManager.drawsLines ? OWFont.value() : OWFont.caption(11)).foregroundColor(OWColor.value) + Text(": " + detail).font(OWFont.caption(11)))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .owMarkedRow(spacing: 8)
     }
 
     // MARK: - First-run signals
@@ -301,10 +308,12 @@ struct GeneralTab: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 11))
                             .foregroundColor(OWColor.danger)
+                            .owMark(spacing: 6)
                         Text("Speech model failed to load")
                             .font(OWFont.body(11).weight(.semibold))
                             .foregroundColor(OWColor.ink)
                     }
+                    .owMarkedRow(spacing: 6)
                     Text(dictationManager.sttStatus ?? "Speech model failed to load.")
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.inkSoft)
@@ -336,20 +345,22 @@ struct GeneralTab: View {
                         .buttonStyle(OWRowButtonStyle())
                     }
                     if ttsLoading {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
+                        HStack(alignment: ThemeManager.drawsLines ? .top : .center, spacing: 6) {
+                            ProgressView().controlSize(.small).frame(height: ThemeManager.drawsLines ? 17 : nil).owMark(spacing: 6)
                             Text(voiceLoadingLine)
                                 .font(OWFont.caption(11))
                                 .foregroundColor(OWColor.inkSoft)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
+                        .owMarkedRow(spacing: 6)
                     }
                 }
             }
         } else if sttLoading || ttsLoading {
             OWCard {
-                HStack(spacing: 9) {
-                    ProgressView().controlSize(.small)
-                    VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: ThemeManager.drawsLines ? .top : .center, spacing: 9) {
+                    ProgressView().controlSize(.small).frame(height: ThemeManager.drawsLines ? 17 : nil).owMark(spacing: 9)
+                    VStack(alignment: .leading, spacing: ThemeManager.drawsLines ? 6 : 1) {
                         Text("Preparing models…")
                             .font(OWFont.body(11).weight(.semibold))
                             .foregroundColor(OWColor.ink)
@@ -368,6 +379,7 @@ struct GeneralTab: View {
                     }
                     Spacer(minLength: 0)
                 }
+                .owMarkedRow(spacing: 9)
             }
         }
     }
@@ -391,10 +403,12 @@ struct GeneralTab: View {
                         Image(systemName: "speaker.slash.fill")
                             .font(.system(size: 11))
                             .foregroundColor(OWColor.warn)
+                            .owMark(spacing: 6)
                         Text("Replies are not spoken")
                             .font(OWFont.body(11).weight(.semibold))
                             .foregroundColor(OWColor.ink)
                     }
+                    .owMarkedRow(spacing: 6)
                     Text(serverManager.lastError)
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.inkSoft)
@@ -425,10 +439,12 @@ struct GeneralTab: View {
                         Image(systemName: "speaker.slash.fill")
                             .font(.system(size: 11))
                             .foregroundColor(OWColor.warn)
+                            .owMark(spacing: 6)
                         Text("Replies are not spoken")
                             .font(OWFont.body(11).weight(.semibold))
                             .foregroundColor(OWColor.ink)
                     }
+                    .owMarkedRow(spacing: 6)
                     Text(serverManager.voiceStatusLine() + ".")
                         .font(OWFont.caption(11))
                         .foregroundColor(OWColor.inkSoft)

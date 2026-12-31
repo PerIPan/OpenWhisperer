@@ -57,12 +57,17 @@ enum ScreenshotMode {
             report.append(([line] + faults).joined(separator: ", "))
         }
 
-        for form in WindowSnapshotMode.forms(of: theme) {
-            // For the overlay too, which follows the Mac in a theme that does. No menubar icon here.
-            NSApplication.shared.appearance = form.appearance
-            let suffix = form.appearance == nil ? "" : form.name.dropFirst(theme.rawValue.count)
-            var common: NSSize?
-            for shot in Shot.allCases {
+        /// The end of a file's name: "-light" or "-dark" in a theme that follows the Mac.
+        func suffix(of form: (name: String, appearance: NSAppearance?)) -> Substring {
+            form.appearance == nil ? "" : form.name.dropFirst(theme.rawValue.count)
+        }
+        var common: NSSize?
+        // Light and dark of one picture before the next one, and the overlay last. From `integrations` on
+        // hcGUI counts as connected, and once the overlay was staged, Settings → Dictation says "Off".
+        for shot in Shot.allCases {
+            for form in WindowSnapshotMode.forms(of: theme) {
+                // No menubar icon here, so the app itself may have a look.
+                NSApplication.shared.appearance = form.appearance
                 // Each window and its views are freed before the next is made.
                 autoreleasepool {
                     if shot == .integrations { TTSHTTPServer.integrationCalls.note(userAgent: Integration.hcGUI.product) }
@@ -73,14 +78,18 @@ enum ScreenshotMode {
                     if shot == .integrations, !scrollToEnd(window) { faults.append("HAS NOTHING TO SCROLL: Integrations is closed") }
                     if window.frame.size != common ?? window.frame.size { faults.append("HAS ANOTHER SIZE than the first") }
                     common = common ?? window.frame.size
-                    save(picture(of: window), as: shot.rawValue + suffix, window.frame.size, faults: faults)
+                    save(picture(of: window), as: shot.rawValue + suffix(of: form), window.frame.size, faults: faults)
                     window.contentViewController = nil
                     window.close()
                 }
             }
+        }
+        for form in WindowSnapshotMode.forms(of: theme) {
+            // The overlay follows the Mac in a theme that does.
+            NSApplication.shared.appearance = form.appearance
             autoreleasepool {
                 let staged = TranscriptionOverlay.shared.stage(overlay, screen: OverlaySnapshotMode.screen)
-                save(staged.flatMap(picture), as: overlay.name + suffix, staged?.size ?? .zero,
+                save(staged.flatMap(picture), as: overlay.name + suffix(of: form), staged?.size ?? .zero,
                      faults: SnapshotDrawing.blur(of: staged?.content).map { [$0] } ?? [])
             }
         }

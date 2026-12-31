@@ -15,6 +15,8 @@ extension View {
         background {
             if ThemeManager.surfaces.isGlass {
                 OWCardFace().padding(inset)
+            } else if ThemeManager.drawsLines {
+                OWCardFace().offset(y: 1)   // the line under the titlebar's strip
             }
         }
     }
@@ -25,6 +27,12 @@ extension View {
     func owPlate() -> some View {
         background(OWColor.plate, ignoresSafeAreaEdges: [])
     }
+
+    /// The strip right under the titlebar, the tabs and setup's steps. In a theme of lines it goes on
+    /// from the titlebar in one colour; elsewhere it is a plate like the others.
+    func owTopStrip() -> some View {
+        background(ThemeManager.drawsLines ? OWColor.pillFill : OWColor.plate, ignoresSafeAreaEdges: [])
+    }
 }
 
 /// What a card is drawn with, in every window.
@@ -32,8 +40,21 @@ extension View {
 /// In a glass theme its line is champagne, and lit from above: full at the top, softer at the
 /// bottom, as light runs along the rim of a glass. It is what tells a white card from a white
 /// desktop. No shadow under a see-through fill: it would show through and grey the card.
+///
+/// In a theme of lines a card is a section of the page: no fill, no edge, and one line across the window
+/// above it. The line stands one point higher than the section, so that the first one falls on the line
+/// under the tabs and is not a second line beside it. There is none under the last section.
 struct OWCardFace: View {
     var body: some View {
+        if ThemeManager.drawsLines {
+            OWColor.line.frame(height: 1).frame(maxHeight: .infinity, alignment: .top).offset(y: -1)
+        } else {
+            card
+        }
+    }
+
+    @ViewBuilder
+    private var card: some View {
         let glass = ThemeManager.isGlassTheme
         let shape = RoundedRectangle(cornerRadius: glass ? 14 : 12, style: .continuous)
         shape
@@ -53,11 +74,26 @@ struct OWCardFace: View {
 
 private struct OWWindowBackdrop: ViewModifier {
     func body(content: Content) -> some View {
-        content
+        WholePoints { content }
             // For every label that sets no colour: the system's own is black or white by the
             // window's appearance, and no contrast check covers it.
             .foregroundColor(OWColor.ink)
             .background(Backdrop().ignoresSafeArea().accessibilityHidden(true))
+    }
+
+    /// The content, as wide and as high as a whole number of points, from the top down. A window
+    /// has no other size, and one that is half a point larger than its content centres it: with that
+    /// half point above the content the backdrop no longer touches the titlebar, and ends under it.
+    private struct WholePoints: Layout {
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let size = subviews.first?.sizeThatFits(proposal) ?? .zero
+            func whole(_ length: CGFloat) -> CGFloat { (length - 0.01).rounded(.up) }   // 28.000001 is 28
+            return CGSize(width: whole(size.width), height: whole(size.height))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, proposal: proposal)
+        }
     }
 
     private struct Backdrop: NSViewRepresentable {
@@ -167,9 +203,12 @@ private final class OWBackdropFills: NSView {
         let palettes = ThemeManager.activePalettes
         ground.color = .ow(palettes.light.page, palettes.dark.page,
                            opacity: (surfaces.light.wash, surfaces.dark.wash))
-        titlePlate.color = .ow(palettes.light.page, palettes.dark.page,
+        // In a theme of lines the title stands on the strip that goes on under the tabs (`owTopStrip`).
+        let lines = ThemeManager.drawsLines
+        let strip: KeyPath<OWPalette, UInt32> = lines ? \.pillFill : \.page
+        titlePlate.color = .ow(palettes.light[keyPath: strip], palettes.dark[keyPath: strip],
                                opacity: (surfaces.light.plate, surfaces.dark.plate))
-        titlePlate.isHidden = !surfaces.isGlass
+        titlePlate.isHidden = !surfaces.isGlass && !lines
         needsLayout = true
     }
 

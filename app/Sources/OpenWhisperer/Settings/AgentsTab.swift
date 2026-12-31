@@ -15,10 +15,10 @@ struct AgentsTab: View {
     @State private var selectedPersona = VoicePersona.automatic
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        OWSections {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    OWCardHeader(title: "Coding agents", icon: "wand.and.stars",
+                    OWCardHeader(title: "Coding agents", icon: OWSymbol.agents,
                                  help: "Connect an agent so its replies are spoken aloud. Connecting adds a hook and a speak tool to that agent's own settings, and Disconnect removes them. Only each agent's standard folder is used. An agent that runs with another settings folder, such as one set in CLAUDE_CONFIG_DIR or CODEX_HOME, gets no voice until the same lines are added there by hand: the question mark next to its name shows them.")
 
                     ForEach(Array(Platform.allCases.enumerated()), id: \.element) { index, platform in
@@ -68,15 +68,18 @@ struct AgentsTab: View {
             if let result = lastResult {
                 OWCard {
                     VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
+                        // Disconnect answers in two lines or three: the mark stands on the first, as OWStatusLine's.
+                        HStack(alignment: ThemeManager.drawsLines ? .firstTextBaseline : .center, spacing: 6) {
                             Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                                 .font(.system(size: 10))
                                 .foregroundColor(result.ok ? OWColor.live : OWColor.danger)
+                                .owMark(spacing: 6)
                             Text(result.message)
                                 .font(OWFont.body(11))
                                 .foregroundColor(OWColor.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        .owMarkedRow(spacing: 6)
                         // The post-connect step is a hard blocker, so it stays on screen
                         // instead of living in a tooltip.
                         if let step = result.step {
@@ -100,11 +103,14 @@ struct AgentsTab: View {
     private func agentRow(_ platform: Platform) -> some View {
         let connection = connections[platform] ?? .notConnected
         let isConnected = connection == .connected
-        return HStack(spacing: 8) {
+        // On the flat page the mark stands on the name's line, and the buttons in the middle of the row.
+        let lines = ThemeManager.drawsLines
+        return HStack(alignment: lines ? .top : .center, spacing: 8) {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
                 .foregroundColor(isConnected ? OWColor.live : OWColor.inkFaint)
-                .frame(width: 14)
+                .frame(height: lines ? 17 : nil)
+                .owMark(width: 14, spacing: 8)
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
@@ -141,12 +147,16 @@ struct AgentsTab: View {
             Button(isConnected ? "Reconnect" : "Connect") { connect(platform) }
                 .buttonStyle(OWRowButtonStyle(tinted: isConnected, urgent: !isConnected))
                 .accessibilityLabel("\(isConnected ? "Reconnect" : "Connect") \(platform.label)")
+                .frame(maxHeight: lines ? .infinity : nil)
             if connection.hasEntries {
                 Button("Disconnect") { disconnect(platform) }
                     .buttonStyle(OWRowButtonStyle())
                     .accessibilityLabel("Disconnect \(platform.label)")
+                    .frame(maxHeight: lines ? .infinity : nil)
             }
         }
+        .fixedSize(horizontal: false, vertical: lines)
+        .owMarkedRow(spacing: 8)
     }
 
     /// Re-read on every appear: the voice is chosen on another tab, and changing it can
@@ -171,6 +181,7 @@ struct AgentsTab: View {
     }
 
     private func connect(_ platform: Platform) {
+        if OWClick.isRepeated() { return }   // a double click on Disconnect: Connect comes where it was
         let result = ConfigManager.applyHook(for: platform)
         lastResult = (result.success, result.message, result.success ? nextStep(for: platform) : nil)
         // Keep `selected_platform` pointing at the most recently connected agent —
@@ -180,6 +191,7 @@ struct AgentsTab: View {
     }
 
     private func disconnect(_ platform: Platform) {
+        if OWClick.isRepeated() { return }   // a double click on Connect: Disconnect comes where it was
         let result = ConfigManager.disconnect(platform)
         lastResult = (result.success, "\(platform.label): \(result.message)", nil)
         refreshAll()

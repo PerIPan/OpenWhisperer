@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 /// Things in the app target that only its source can show (it is not unit-testable here).
 ///
@@ -7,7 +8,8 @@ import Foundation
 /// - Every titled window has the backdrop, and only `ThemeManager` makes one see-through, only
 ///   while the backdrop draws glass in it: `windowGlassFailures`.
 /// - What stands in the system's glass has the look of its window, given in one place: `glassLookFailures`.
-/// - The logo is drawn by `OWAppLogo`, which cuts off the white corners of the icon file.
+/// - The logo in a window is `OWAppLogo`'s four diamonds, never the app's icon, whose tile is white in
+///   every theme; and on the selected tab they are seen: `logoFailures`.
 /// - The trigger key is stored in one place, which also puts it in force. Through 2.1.1 two pickers
 ///   stored it and neither did, so the new key worked only after a restart.
 /// - The menubar holds "Recent Dictations", which the messages for a dictation that was not typed name.
@@ -37,10 +39,9 @@ func appWindowFailures() -> [String] {
         if made > count(#"\bThemeManager\.style\("#, in: text) {
             failures.append("\(name) makes a window without ThemeManager.style(_:) — its labels can be invisible in Dark Mode")
         }
-        // SnapshotHome sets the icon, for the pictures.
-        if name != "SnapshotHome.swift",
-           count(#"\bapplicationIconImage\b"#, in: text) > count(#"\bOWAppLogo\("#, in: text) {
-            failures.append("\(name) draws the app's icon without OWAppLogo — it is a white square there")
+        // NSApp.applicationIconImage, and NSImage.applicationIconName: the same picture.
+        if text.contains("applicationIcon") || text.contains("\"AppIcon\"") {
+            failures.append("\(name) takes the app's icon: in a window it is a white tile, and the logo is OWAppLogo's four diamonds")
         }
         if name != "TriggerKey.swift", text.contains("Paths.pttHotkey") {
             failures.append("\(name) uses Paths.pttHotkey — only TriggerKey may, so that a chosen key works at once")
@@ -50,9 +51,7 @@ func appWindowFailures() -> [String] {
     failures += windowGlassFailures(in: code, count: count)
     failures += glassLookFailures(in: code, count: count)
 
-    if code["SettingsControls.swift"]?.contains(".clipShape(RoundedRectangle(cornerRadius: side * 0.2237, style: .continuous))") != true {
-        failures.append("OWAppLogo must cut the icon to the shape macOS gives it: the file has white corners")
-    }
+    failures += logoFailures(in: code)
 
     let trigger = code["TriggerKey.swift"] ?? ""
     let choose = functionBody(named: "choose", in: trigger) ?? ""
@@ -102,9 +101,27 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
         if count(#"\.buttonStyle\(\.link\)"#, text) > count(#"\.foregroundColor\(OWColor\.link\)"#, text) {
             failures.append("\(name) has a link without .foregroundColor(OWColor.link) — it looks like plain text")
         }
+        // The owner, 30 Dec 2026: "change the existing 'Agents' symbol to a >|, but in the same style as now".
+        if text.contains("wand.and.stars") {
+            failures.append("\(name) draws wand.and.stars: the symbol of the agents is OWSymbol.agents")
+        }
         if count(#"\bNSAlert\s*\("#, text) > count(#"\bThemeManager\.styleAlert\("#, text) {
             failures.append("\(name) shows an alert without ThemeManager.styleAlert(_:) — it opens white over a dark theme")
         }
+    }
+
+    // Which symbol it is, is said once, so that one word brings Apple's own back.
+    for (name, text) in code {
+        let wanted = ["Settings/SettingsTab.swift", "Settings/AgentsTab.swift"].contains(name) ? 1 : 0
+        if count(#"\bOWSymbol\.agents\b"#, text) != wanted {
+            failures.append("\(name) must name OWSymbol.agents \(wanted == 1 ? "once" : "nowhere"): the tab and its first header show the symbol of the agents, and nothing else does")
+        }
+        if count(#""(?:>\||chevron\.right\.to\.line)""#, text) != (name == "SettingsControls.swift" ? 2 : 0) {
+            failures.append("\(name) must \(name == "SettingsControls.swift" ? "say what the symbol of the agents is in OWSymbol.agents and draw it in OWSymbol.body" : "not write the symbol of the agents itself: OWSymbol.agents says what it is")")
+        }
+    }
+    if count(#"static let agents = "(?:>\||chevron\.right\.to\.line)""#, code["SettingsControls.swift"] ?? "") != 1 {
+        failures.append("OWSymbol.agents must be >|, or Apple's chevron.right.to.line")
     }
 
     // With Reduce Transparency a glass theme's windows are solid, and its details stay its own:
@@ -131,7 +148,7 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
     for line in [
         "static var isGlassTheme: Bool { shared.look.isGlassTheme }",
         "let reduces = options.accessibilityDisplayShouldReduceTransparency",
-        "isGlassTheme: theme.isGlass, reducesTransparency: reduces)",
+        "structure: theme.structure,\n            isGlassTheme: theme.isGlass, reducesTransparency: reduces)",
         "registrar.access(self, keyPath: \\.look)",
         "forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main\n        ) { [weak self] _ in self?.apply() }",
     ] where !manager.contains(line) {
@@ -143,12 +160,49 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
     }
     let ground = functionBody(named: "paintGround", in: manager) ?? ""
     for line in ["let glass = backdrop != nil && surfaces.isGlass", "window.isOpaque = !glass",
-                 "window.backgroundColor = glass ? groundClear :", "window.titlebarAppearsTransparent = glass"]
+                 "window.backgroundColor = glass ? groundClear :", "let drawsTitlebar = glass || drawsLines\n",
+                 "window.titlebarAppearsTransparent = drawsTitlebar\n"]
     where !ground.contains(line) {
-        failures.append("ThemeManager.paintGround must hold \"\(line)\": a window is see-through only while its backdrop draws glass")
+        failures.append("ThemeManager.paintGround must hold \"\(line)\": a window is see-through only while its backdrop draws glass, and its titlebar is the backdrop's there and in the themes of lines only")
     }
     if count(#"\.isOpaque\s*="#, manager) != 1 || count(#"\.titlebarAppearsTransparent\s*="#, manager) != 1 {
         failures.append("ThemeManager must decide in one place, paintGround, whether a window is see-through")
+    }
+    // A window is a whole number of points high, and centres content that is half a point less. With that
+    // half point above it the content no longer touches the titlebar, and the backdrop ended there.
+    if code["OWBackdrop.swift"]?.contains("WholePoints { content }") != true {
+        failures.append("owWindowBackdrop must give a window's content whole points (WholePoints), or its titlebar can be left without a ground")
+    }
+    return failures
+}
+
+/// The logo's own gold can't be seen on the gold behind a selected tab, so the tab bar gives it the colour of
+/// the words there, and the four diamonds take it in four strengths: all different, or they read as one, and
+/// the weakest still at 3:1 in every theme that has such a tab.
+private func logoFailures(in code: [String: String]) -> [String] {
+    var failures: [String] = []
+    let tabs = code["Settings/OWTabBar.swift"] ?? "", controls = oneSpaced(code["SettingsControls.swift"] ?? "")
+    if !tabs.contains("OWAppLogo(side: 24, tint: isSelected && !lines ? OWColor.onAccent : nil)") {
+        failures.append("the tab bar must give its logo the colour of the words on the selected tab's fill: the diamonds' own gold can't be seen on it")
+    }
+    let strengths = captures(#"\(\d+, \d+, 0x[0-9A-F]{6}, ([0-9.]+)\)"#, in: controls).compactMap { Double($0[0]) }
+    if !controls.contains(".fill(tint?.opacity(square.strength) ?? .ow(square.colour, square.colour))") || Set(strengths).count != 4 {
+        failures.append("OWAppLogo must draw its four diamonds in its tint, in four strengths, or in their own colours (\(strengths) found)")
+    }
+    func light(_ colour: [Double]) -> Double {
+        let linear = colour.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+    func parts(_ hex: UInt32) -> [Double] { [16, 8, 0].map { Double(hex >> $0 & 0xFF) / 255 } }
+    for theme in OWTheme.allCases where theme.structure == .cards {
+        for palette in [theme.palettes.light, theme.palettes.dark] {
+            let fill = parts(palette.accent), words = parts(palette.onAccent), weakest = strengths.min() ?? 0
+            let drawn = zip(words, fill).map { $0 * weakest + $1 * (1 - weakest) }
+            let ratio = (max(light(drawn), light(fill)) + 0.05) / (min(light(drawn), light(fill)) + 0.05)
+            if ratio < 3 {
+                failures.append("OWAppLogo's weakest diamond is \(String(format: "%.2f", ratio)):1 on the selected tab of \(theme.label), below 3:1")
+            }
+        }
     }
     return failures
 }

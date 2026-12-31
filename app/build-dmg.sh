@@ -45,6 +45,9 @@ mkdir -p "$APP_BUNDLE/Contents/Resources/pi"
 
 # Copy binary
 cp "$BINARY" "$APP_BUNDLE/Contents/MacOS/OpenWhisperer"
+# So that macOS draws its windows as it draws a release's (see sdk-select.sh). It changes the binary, so
+# it comes before the signing below. Without vtool the app is as good, and only looks different.
+ow_record_sdk "$APP_BUNDLE/Contents/MacOS/OpenWhisperer" || true
 
 # Copy SwiftPM resource bundles (e.g. swift-transformers Hub, swift-crypto) so
 # `Bundle.module` resolves them at runtime. WhisperKit pulls these in; without them
@@ -58,7 +61,7 @@ done
 # Copy Info.plist, icon, and fonts
 cp "$SCRIPT_DIR/Resources/Info.plist" "$APP_BUNDLE/Contents/"
 cp "$SCRIPT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/"
-cp "$SCRIPT_DIR/Resources/Outfit-VariableFont_wght.ttf" "$APP_BUNDLE/Contents/Resources/"
+cp "$SCRIPT_DIR/Resources/HankenGrotesk-wght.ttf" "$APP_BUNDLE/Contents/Resources/"
 cp "$SCRIPT_DIR/Resources/Fraunces.ttf" "$APP_BUNDLE/Contents/Resources/"
 # The licence texts THIRD_PARTY_NOTICES.md points to.
 cp -R "$SCRIPT_DIR/Resources/licenses" "$APP_BUNDLE/Contents/Resources/"
