@@ -3478,7 +3478,43 @@ mended, 12 should be, 35 could be.
 - Two texts of setup that take a line more in the themes of lines (the third is P3): shorter words are the owner's.
 - A copy with Cream stored, the overlay's face "Theme colour" and LED Bars has its bars on Paper's light page when the Mac
   is set to light, where Cream had a dark one: by design (section 9). The release note names the way round, Overlay face: Glass.
-- The README's `general.png` says v2.3.0 beside the new fonts: the seven pictures are drawn after the version is raised.
+- The README's `general.png` said v2.3.0 beside the new fonts until the version was raised; the pictures were drawn after it.
+
+**The independent check.** Five readers who had built nothing of it read ec62eec: Settings; setup and the small windows;
+the themes of cards; the Swift code and the checks; the documents. Two of them found that a window ordered in with
+`alphaValue` 0 takes real mouse events on this Mac, so clicks could be tried from then on.
+
+**Taken,** by the ids of that round:
+
+- **cc4d920**, V1 (every theme): the second click of a double click on Connect, Reconnect or Disconnect does nothing.
+  In setup the page moved for the answer, and that click connected another agent (21 of 36 in Light Glass, 6 of 36 in
+  Paper; none now). In Settings it pressed Disconnect, which stands where Connect stood (36 of 36; none now). 2.3.0's own
+  code did both too, tried in a copy, so the release note says it.
+- **af7ff50**
+  - V2 (lines): the symbol of Integrations opens the section. The negative margin of K2 stood inside the button's label,
+    and a button takes no click outside of its own frame.
+  - V4 (lines): a permission row takes clicks over 25 pt again, not 20, for the same reason.
+- **af330b6** (lines)
+  - V3: the mark of the last answer in Settings → Agents stands on the first line of its text.
+  - V5: so does the spinner of the banner "Speech model failed to load" while the voice still downloads.
+- **bab7055** (checks only)
+  - V6: `ow_record_sdk` is tried with a `vtool` of the check's own, so that it does not depend on the runner's Xcode.
+  - V7: the app's icon is found under its other name too. V8: a text in the system's font also behind other modifiers.
+- **4c04d49**, the documents. The largest: the 14.0 is written by SwiftPM's build engine, not by the linker, and with full
+  Xcode 27.2 too, so `ow_record_sdk` is for a release as well.
+- **6f3fd65**: a check that a version has its note in both files, and that the README's two are the two on top of
+  `CHANGELOG.md`, word for word.
+
+The pictures of all eight themes and of the overlay in Light Glass, drawn after V1 to V8, are the same files as before.
+
+**Left after that check, and why:**
+
+- The picture of setup after Connect stages the answer only, above rows that say "Not detected". Staging it whole means
+  connecting an agent inside a picture mode. AGENTS.md says so.
+- Seen by the builder and not decided: a double click on Next in setup skips a pane, and on the third one it closes setup,
+  because Done takes its place (2.3.0 has the same button). Setup's own answer has its mark in the middle of the text
+  in the themes of lines. A permission row's hover is there 6 pt wider on each side than what takes a click. No check
+  holds the guard of V1.
 
 **Where it stands:**
 
@@ -3486,11 +3522,14 @@ mended, 12 should be, 35 could be.
 - [x] The findings mended: five commits, the gate green at 21ccdf5
 - [x] The windows drawn again in all eight themes and the overlay in four (Auto Paper, Light Glass, Dark Glass, Pastel), each with exit 0
 - [x] AGENTS.md, the design, this plan and the README outside "What's New" say what is built
-- [ ] The mended places read once more by somebody who did not build them
+- [x] The mended places read once more by somebody who did not build them (ec62eec, five readers)
+- [x] What they found mended: V1 to V8 and the documents
+- [ ] V1 to V8, the note and the documents of the release read by somebody who did not make them
 - [x] The two commits of `paper-readme` brought over (29c84ed, ec62eec)
-- [ ] The version, 2.3.1, in both keys of `Info.plist`
-- [ ] The release note, in the README and in `CHANGELOG.md`: also what a stored Light, Dark, Cream or Champagne opens in, and the way round for LED Bars
-- [ ] The README's seven pictures drawn again, with `scripts/screenshots.sh`
+- [x] The version, 2.3.1, in both keys of `Info.plist` (2e14b4d)
+- [x] The release note, in the README and in `CHANGELOG.md`: also what a stored Light, Dark, Cream or Champagne opens in, and the way round for LED Bars (2e14b4d)
+- [x] The README's seven pictures drawn again, with `scripts/screenshots.sh`, and two new ones, General in Paper and in Ink (757beab)
 - [ ] The pull request, its checks, the merge
 - [ ] The tag, the DMG from GitHub's build, looked at before it is published (its version, the SDK it records, the fonts and licences in it), and the release page
 - [ ] The website: the entry in its changelog, the links to the DMG, its copies of the pictures
+- [ ] The owner's laptop: what to look at first is the design, section 10
