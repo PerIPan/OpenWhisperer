@@ -107,7 +107,7 @@ Glass on the app's windows, three glass themes, a faster wave, and hcGUI in Sett
 
 **After the update:** a copy whose theme was never changed opens in Light Glass; every other copy keeps its theme. Champagne, the default until now, is in Settings → General → Themes. The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
 
-**Earlier releases:** the notes back to 1.5.0 are in [CHANGELOG.md](CHANGELOG.md); the notes and the download of every release are on the [releases page on GitHub](https://github.com/PerIPan/OpenWhisperer/releases).
+**Earlier releases:** the notes that stood here, back to 1.5.0, are in [CHANGELOG.md](CHANGELOG.md); the notes and the download of every release are on the [releases page on GitHub](https://github.com/PerIPan/OpenWhisperer/releases).
 
 ## Install
 
