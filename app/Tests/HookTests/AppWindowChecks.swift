@@ -39,7 +39,8 @@ func appWindowFailures() -> [String] {
         if made > count(#"\bThemeManager\.style\("#, in: text) {
             failures.append("\(name) makes a window without ThemeManager.style(_:) — its labels can be invisible in Dark Mode")
         }
-        if text.contains("applicationIconImage") || text.contains("\"AppIcon\"") {
+        // NSApp.applicationIconImage, and NSImage.applicationIconName: the same picture.
+        if text.contains("applicationIcon") || text.contains("\"AppIcon\"") {
             failures.append("\(name) takes the app's icon: in a window it is a white tile, and the logo is OWAppLogo's four diamonds")
         }
         if name != "TriggerKey.swift", text.contains("Paths.pttHotkey") {

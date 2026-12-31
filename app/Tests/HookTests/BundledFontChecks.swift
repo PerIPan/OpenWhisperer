@@ -55,10 +55,12 @@ func bundledFontFailures() -> [String] {
         if name != "Theme.swift", code.contains(".custom(") {
             failures.append("\(name) names a font: OWFont does that, so that a change of font reaches every text")
         }
-        // A text in a style or a size of the system's is in the system's font. A symbol may have one.
+        // A text in a style or a size of the system's is in the system's font, also behind other modifiers.
+        // A symbol may have one, and what may be monospaced is said below.
         let flat = oneSpaced(code)
+        let inBrackets = (1...6).reduce(#"\([^()]*\)"#) { inner, _ in #"\((?:[^()]|\#(inner))*\)"# }   // and brackets in it
         for pattern in [#"(\.font\(\.(?:body|callout|caption2?|headline|subheadline|footnote|largeTitle|title[23]?)\))"#,
-                        #"(\bText\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\) ?\.font\(\.system\(size:)"#] where !captures(pattern, in: flat).isEmpty {
+                        #"(\bText\#(inBrackets)(?: ?\.\w+\#(inBrackets))* ?\.font\(\.system\((?:size:|\.\w+\)))"#] where !captures(pattern, in: flat).isEmpty {
             failures.append("\(name) draws a text in the system's font: OWFont has a helper for each kind of text")
         }
         // What may be monospaced without being a value: a list the user types, and lines to copy.

@@ -150,8 +150,16 @@ func sdkSelectFailures() -> [String] {
     func recorded() -> [String] {
         bash(#"vtool -show-build "$2" | awk '$1 == "minos" || $1 == "sdk" { print $2 }'"#, [program.path]).out.components(separatedBy: "\n")
     }
-    func record(_ sdk: String, path: String = "/usr/bin:/bin") -> Run {
-        bash(#". "$1"; ow_record_sdk "$2""#, [program.path], env: ["SDKROOT": new.appendingPathComponent("MacOSX\(sdk).sdk").path, "PATH": path])
+    // Apple's /usr/bin/vtool looks for the tool in the SDK that SDKROOT names. Here that is a made-up folder, and
+    // whether full Xcode takes one is up to that Xcode: so vtool is run without it, by a stand-in in front.
+    let tools = base.appendingPathComponent("tools")
+    let vtool = tools.appendingPathComponent("vtool")
+    try? fm.createDirectory(at: tools, withIntermediateDirectories: true)
+    try? "#!/bin/bash\nunset SDKROOT\nexec /usr/bin/vtool \"$@\"\n".write(to: vtool, atomically: true, encoding: .utf8)
+    try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: vtool.path)
+    func record(_ sdk: String, path: String? = nil) -> Run {
+        bash(#". "$1"; ow_record_sdk "$2""#, [program.path],
+             env: ["SDKROOT": new.appendingPathComponent("MacOSX\(sdk).sdk").path, "PATH": path ?? "\(tools.path):/usr/bin:/bin"])
     }
     let before = recorded()
     let untouched = try? Data(contentsOf: program)
