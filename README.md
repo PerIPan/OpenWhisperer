@@ -50,9 +50,9 @@ Three themes drawn with lines in place of cards, a new font in every theme, a lo
 - **A double click on Connect or Disconnect presses that button only.** In Settings → Agents the second click could press the other one, which had taken its place: a new connection was removed again, a removed one came back. In first-run setup it could connect another agent.
 
 **Building from source**
-- **An app built with `build-dmg.sh` has the titlebar of a release.** The script writes into the app which macOS SDK it was built with. With Swift 6.4.2 the app said 14.0 there, and macOS 27.2 drew its windows with a titlebar 28 points high in place of 32, and the title in the middle.
+- **An app built with `build-dmg.sh` has the titlebar of a release.** The script writes into the app which macOS SDK it was built with. With Swift 6.4.2 the app said 14.0 there, and macOS 27.2 drew its titlebars 28 points high, not 32, with the title in the middle, not on the left.
 
-**Known:** a copy that was set to Cream now draws the styles LED Bars, Graph and Curtain on Paper's light page on a Mac set to light, where they stood on a dark one. That is so with **Overlay face** set to **Theme colour**, and with Reduce Transparency on in macOS. In LED Bars and Curtain, yellow and green are faint there. The way round is **Glass** in Settings → Dictation → **Overlay face**; with Reduce Transparency on, it is the style **Wave** or the theme **Ink**.
+**Known:** a copy that was set to Cream now draws the styles LED Bars, Graph and Curtain on Paper's light page on a Mac set to light, where they stood on a dark one. That is so only with **Overlay face** set to **Theme colour**, or with Reduce Transparency on in macOS. In LED Bars and Curtain, yellow and green are faint there. The way round is **Glass** in Settings → Dictation → **Overlay face**; with Reduce Transparency on, it is the style **Wave** or the theme **Ink**.
 
 **After the update:** a copy whose theme was never picked opens in Auto Glass, as in 2.3.0, and a picked theme that is still there is kept. Accessibility and Microphone have to be allowed again, as after every update ([how](#first-launch-on-a-new-mac)). The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
 
