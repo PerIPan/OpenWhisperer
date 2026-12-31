@@ -81,7 +81,7 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// The system's glass (`NSGlassEffectView`, macOS 26 and later). Held as a plain view: the
     /// class does not exist before 26.
     private var glassView: NSView?
-    /// Tells when the window's look changes, on screen or not: Auto Glass, Auto Paper and Cream
+    /// Tells when the window's look changes, on screen or not: Auto Glass and Auto Paper
     /// follow the Mac. The window is asked and not the content, which in the glass keeps the look it was
     /// given last (`OWGlass.repaint`) and does not hear of the window's.
     private var lookWatch: NSKeyValueObservation?
@@ -1772,7 +1772,7 @@ struct WaveformBar: View {
 
     private var marqueeColor: Color {
         guard onDarkPlate else { return statusIsError ? OWColor.danger : OWColor.accent }
-        let dark = OWTheme.cream.palettes.dark
+        let dark = OWTheme.smokedPlate
         return statusIsError ? Color.ow(dark.recording, dark.recording) : Color.ow(dark.accent, dark.accent)
     }
 

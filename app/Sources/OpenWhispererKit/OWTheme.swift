@@ -62,11 +62,10 @@ public struct OWPalette: Sendable, Equatable {
 /// The order of the cases is the order of the picker, and the default leads it, as in the Mode
 /// pickers.
 ///
-/// **Cream** is the original Open Whisperer identity and follows the Mac's light and dark setting
-/// too, because that is how the app behaved before themes existed. The other five are ports of the
-/// Authé design system's palettes (`apps/authe-app/app/globals.css` — `:root`, `.dark`, `.pastel`,
-/// `.champ`, `.sky-champ`), whose OKLCH values were converted to sRGB. A fixed theme deliberately
-/// does *not* follow the Mac: picking "Dark" means dark, not "dark unless macOS says otherwise".
+/// **Pastel** and **Sky** are ports of the Authé design system's palettes
+/// (`apps/authe-app/app/globals.css`: `.pastel`, `.sky-champ`), whose OKLCH values were converted to
+/// sRGB. A fixed theme deliberately does *not* follow the Mac: picking "Ink" means dark, not "dark
+/// unless macOS says otherwise". Four older themes left on 31 Dec 2026 (`successors`).
 ///
 /// The raw values are what `ui_theme` holds. They are written out, in lowercase, because `parse`
 /// lowercases what it reads: the implicit "darkGlass" would never be found again, and picking Dark
@@ -78,11 +77,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     case autoPaper = "autopaper"
     case paper
     case ink
-    case cream
-    case light
-    case dark
     case pastel
-    case champagne
     case sky
 
     /// What a copy with no stored theme gets, so a copy that never chose one moves to it at the
@@ -98,11 +93,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         case .autoPaper: return "Auto Paper"
         case .paper: return "Paper"
         case .ink: return "Ink"
-        case .cream: return "Cream"
-        case .light: return "Light"
-        case .dark: return "Dark"
         case .pastel: return "Pastel"
-        case .champagne: return "Champagne"
         case .sky: return "Sky"
         }
     }
@@ -117,9 +108,9 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     /// `default:` stood here, and a new dark theme would silently have had light controls.
     public var appearance: Appearance {
         switch self {
-        case .autoGlass, .autoPaper, .cream: return .followsSystem
-        case .darkGlass, .ink, .dark: return .dark
-        case .lightGlass, .paper, .light, .pastel, .champagne, .sky: return .light
+        case .autoGlass, .autoPaper: return .followsSystem
+        case .darkGlass, .ink: return .dark
+        case .lightGlass, .paper, .pastel, .sky: return .light
         }
     }
 
@@ -127,7 +118,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public var isGlass: Bool {
         switch self {
         case .lightGlass, .darkGlass, .autoGlass: return true
-        case .autoPaper, .paper, .ink, .cream, .light, .dark, .pastel, .champagne, .sky: return false
+        case .autoPaper, .paper, .ink, .pastel, .sky: return false
         }
     }
 
@@ -145,7 +136,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public var structure: Structure {
         switch self {
         case .autoPaper, .paper, .ink: return .lines
-        case .autoGlass, .lightGlass, .darkGlass, .cream, .light, .dark, .pastel, .champagne, .sky: return .cards
+        case .autoGlass, .lightGlass, .darkGlass, .pastel, .sky: return .cards
         }
     }
 
@@ -169,16 +160,8 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
             return "Near-black text on flat paper, thin lines in place of cards. Stays light whatever your Mac is set to."
         case .ink:
             return "Warm white text on flat near-black, thin lines in place of cards. Stays dark whatever your Mac is set to."
-        case .cream:
-            return "The original warm cream and gold. Light or dark, as your Mac is set."
-        case .light:
-            return "Neutral greys on white. Stays light whatever your Mac is set to."
-        case .dark:
-            return "Neutral greys on near-black. Stays dark whatever your Mac is set to."
         case .pastel:
             return "Soft blue and rose. Stays fixed whatever your Mac is set to."
-        case .champagne:
-            return "Cream with champagne gold and a sky-blue tint. Stays fixed whatever your Mac is set to."
         case .sky:
             return "Soft sky blue with a champagne accent. Stays fixed whatever your Mac is set to."
         }
@@ -194,16 +177,22 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public static let explanation = "The colours of Settings, the app's other windows and the overlay. "
         + "In Light Glass, Dark Glass and Auto Glass, what is behind a window shows through it, and text stays on cards and plates of the theme's colour. "
         + "In Auto Paper, Paper and Ink a window is one flat page, with thin lines in place of cards. "
-        + "Auto Glass, Auto Paper and Cream follow your Mac's light and dark setting; every other theme never changes. "
+        + "Auto Glass and Auto Paper follow your Mac's light and dark setting; every other theme never changes. "
         + "With Reduce Transparency on in macOS, every window is filled."
 
     /// Parse a persisted value, falling back to the default for anything unrecognised so a
     /// hand-edited or stale pref can never leave the UI unstyled.
     public static func parse(_ raw: String?) -> OWTheme {
-        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
-              !trimmed.isEmpty, let theme = OWTheme(rawValue: trimmed) else { return .default }
-        return theme
+        let stored = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        return OWTheme(rawValue: stored) ?? successors[stored] ?? .default
     }
+
+    /// The four themes that left on 31 Dec 2026, and what a copy that has one of them stored opens in:
+    /// the theme nearest to it, which follows the Mac where the old one did. The file is only read
+    /// differently. It is written when somebody picks a theme, and by nothing else.
+    public static let successors: [String: OWTheme] = [
+        "light": .paper, "champagne": .paper, "dark": .ink, "cream": .autoPaper,
+    ]
 
     /// The palettes for this theme. They differ only when the theme follows the Mac — every other
     /// theme returns the same palette for both, so it holds its look regardless of the setting.
@@ -215,11 +204,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         case .autoPaper: return (Self.paperPalette, Self.inkPalette)
         case .paper: return (Self.paperPalette, Self.paperPalette)
         case .ink: return (Self.inkPalette, Self.inkPalette)
-        case .cream: return (Self.creamLight, Self.creamDark)
-        case .light: return (Self.neutralLight, Self.neutralLight)
-        case .dark: return (Self.neutralDark, Self.neutralDark)
         case .pastel: return (Self.pastelPalette, Self.pastelPalette)
-        case .champagne: return (Self.champagnePalette, Self.champagnePalette)
         case .sky: return (Self.skyPalette, Self.skyPalette)
         }
     }
@@ -240,7 +225,7 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     // `OWThemeChecks` holds each pair at 4.5:1 there, over a black and over a white desktop, with no
     // help from the glass's blur. A checkbox's edge is held at 3:1; the lines are not.
     //
-    // `warn` is more orange than in the solid themes, away from `accentDeep`: beside gold links, an
+    // `warn` is more orange than in Pastel and Sky, away from `accentDeep`: beside gold links, an
     // amber warning reads as one more link.
 
     /// Light Glass: white cards, a page a shade warmer than white, near-black text.
@@ -282,41 +267,15 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         pillFill: 0x181B20, pickerBg: 0x0F1114, pickerBorder: 0x3A3F48, checkboxBorder: 0x757B84,
         recording: 0xFF8B80, warn: 0xF7AE5A, live: 0x6FD08C)
 
-    /// Open Whisperer's own identity, unchanged from 1.x.
-    static let creamLight = OWPalette(
-        page: 0xFAF7F1, surface: 0xFFFFFF, line: 0xDCCFB8,
-        ink: 0x2A2520, inkSoft: 0x6A6157, inkFaint: 0x786F64,
-        // accentDeep darkened from the historic 0x98763F: it is link text ("Grant") on the white
-        // card, a button's text on its own tint, and "Speaking..." on the page, and all three
-        // need WCAG AA's 4.5:1. Same gold, a shade deeper.
-        accent: 0xC0A06A, accentDeep: 0x836334, onAccent: 0x2A2520,
-        pillFill: 0xEADFC8, pickerBg: 0xF3EBDD, pickerBorder: 0xE0D4BD, checkboxBorder: 0xCBBFA9,
-        recording: 0xCC3D33, warn: 0x8A6122, live: 0x5E8C4E, speaking: 0x548244)
-
-    static let creamDark = OWPalette(
+    /// What LED Bars, Graph and Curtain stand on where the overlay is glass, in every theme, and the
+    /// light ink of a name under them (`OverlayFace.ground`): their colours were made for this dark. No
+    /// theme of its own. It was the dark half of Cream, which left on 31 Dec 2026.
+    public static let smokedPlate = OWPalette(
         page: 0x1E1B16, surface: 0x2A2520, line: 0x3A332B,
         ink: 0xF3ECDF, inkSoft: 0xB6AC9C, inkFaint: 0x978B7C,
         accent: 0xCBA86A, accentDeep: 0xD8B677, onAccent: 0x211B12,
         pillFill: 0x342D24, pickerBg: 0x332C23, pickerBorder: 0x423A30, checkboxBorder: 0x4A4136,
         recording: 0xE2675A, warn: 0xE0B25C, live: 0x86C06A)
-
-    /// Authé `:root`. Zero-chroma greys; the page is nudged off pure white so the white cards
-    /// still read as raised rather than dissolving into the background. The two greys are close
-    /// because `inkFaint` can't be lighter and stay readable.
-    static let neutralLight = OWPalette(
-        page: 0xFAFAFA, surface: 0xFFFFFF, line: 0xE5E5E5,
-        ink: 0x0A0A0A, inkSoft: 0x6B6B6B, inkFaint: 0x737373,
-        accent: 0x0A0A0A, accentDeep: 0x262626, onAccent: 0xFAFAFA,
-        pillFill: 0xF0F0F0, pickerBg: 0xF5F5F5, pickerBorder: 0xE5E5E5, checkboxBorder: 0xD4D4D4,
-        recording: 0xCB4242, warn: 0x8A611A, live: 0x4F8A3D, speaking: 0x4C863A)
-
-    /// Authé `.dark`, with its chart-palette red/amber/green for status.
-    static let neutralDark = OWPalette(
-        page: 0x0A0A0A, surface: 0x171717, line: 0x2E2E2E,
-        ink: 0xFAFAFA, inkSoft: 0xA1A1A1, inkFaint: 0x818181,
-        accent: 0xFAFAFA, accentDeep: 0xE5E5E5, onAccent: 0x0A0A0A,
-        pillFill: 0x262626, pickerBg: 0x262626, pickerBorder: 0x3A3A3A, checkboxBorder: 0x454545,
-        recording: 0xE5604D, warn: 0xE0A54D, live: 0x3FB88A)
 
     /// Authé `.pastel`.
     static let pastelPalette = OWPalette(
@@ -325,15 +284,6 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         accent: 0x3B5D96, accentDeep: 0x2F4A78, onAccent: 0xFCFCFC,
         pillFill: 0xF3E3EA, pickerBg: 0xE7F0F8, pickerBorder: 0xDFD2E2, checkboxBorder: 0xCBBBD0,
         recording: 0xC04646, warn: 0x875E19, live: 0x4F8A6B, speaking: 0x478163)
-
-    /// Authé `.champ` — the brand's champagne gold over cream. Its translucent `rgba` tokens
-    /// are flattened here against the cream page, since these surfaces are opaque.
-    static let champagnePalette = OWPalette(
-        page: 0xFBF4EA, surface: 0xFFFFFF, line: 0xCDE6F5,
-        ink: 0x162330, inkSoft: 0x465865, inkFaint: 0x627182,
-        accent: 0xC29E6B, accentDeep: 0x806339, onAccent: 0x0B1017,
-        pillFill: 0xEDF3F5, pickerBg: 0xF2F6F8, pickerBorder: 0xCDE6F5, checkboxBorder: 0xB8D9EC,
-        recording: 0xBF4646, warn: 0x8A611A, live: 0x5E8C4E, speaking: 0x538043)
 
     /// Authé `.sky-champ` — sky blue leads and champagne accents, matching the source's
     /// `--primary` / `--accent` split. `accentDeep` carries the champagne (darkened from

@@ -83,13 +83,13 @@ what was changed and why.
 - [x] 7.4 Commit
 
 **8. Four themes leave (one commit that can be dropped)**
-- [ ] 8.1 Patch 8 applied, build and both test targets pass
-- [ ] 8.2 A stored `champagne`, `light`, `dark` and `cream` open in their successors
-- [ ] 8.3 Overlay in Light Glass is the same as before the phase
-- [ ] 8.4 Commit
+- [x] 8.1 Patch 8 applied, build and both test targets pass
+- [x] 8.2 A stored `champagne`, `light`, `dark` and `cream` open in their successors
+- [x] 8.3 Overlay in Light Glass is the same as before the phase
+- [x] 8.4 Commit
 
 **After**
-- [ ] 9.1 Report to the lead: commits, what differs from this plan, what was looked at
+- [x] 9.1 Report to the lead: commits, what differs from this plan, what was looked at
 - [ ] 9.2 (the lead) The test build: made, its own program run once, handed over
 
 ## Rules
@@ -3002,6 +3002,12 @@ index d720910..834b7a6 100644
 - **8.3** `overlay lightglass` into `$R/8-overlay-lightglass`; `same` with the folder before names nothing but what
   0.4 named: the dark plate of LED Bars, Graph and Curtain has kept its colours under its new name.
 - **8.4** `feat(theme): Light, Dark, Cream and Champagne leave`
+
+**Differed:** the patch applied as written, and every step printed what it should. One comment in `OWTheme.swift` was
+changed beyond it: `warn` is more orange than in Pastel and Sky, not than "in the solid themes", since Paper and Ink
+have the `warn` of the glass themes. Beyond the steps: with an old name stored, every window picture is the same file
+as in its successor, and the windows of the eight themes that stay, and their overlay in Light Glass, Dark Glass,
+Auto Paper, Ink, Pastel and Sky, are the same files as before the phase.
 
 ~~~~diff phase-8
 diff --git a/AGENTS.md b/AGENTS.md

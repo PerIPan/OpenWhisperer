@@ -66,11 +66,9 @@ public enum OverlayFace: String, CaseIterable, Equatable {
 
     /// What LED Bars, Graph and Curtain stand on, in a light window and in a dark one: `page` is the
     /// ground, and `ink` is what a line of text takes there (`OWThemeChecks`: 4.5:1). On glass that is
-    /// their dark plate, in every theme. The filled face has the theme's own page, but Cream keeps its
-    /// historic smoked-dark instrument face in both appearances.
+    /// their dark plate, in every theme. The filled face has the theme's own page.
     public func ground(theme: OWTheme) -> (light: OWPalette, dark: OWPalette) {
-        let smoked = OWTheme.cream.palettes.dark
-        return self == .glass || theme == .cream ? (smoked, smoked) : theme.palettes
+        self == .glass ? (OWTheme.smokedPlate, OWTheme.smokedPlate) : theme.palettes
     }
 }
 

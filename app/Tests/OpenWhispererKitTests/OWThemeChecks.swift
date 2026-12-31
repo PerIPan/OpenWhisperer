@@ -11,12 +11,18 @@ func owThemeFailures() -> [String] {
             failures.append("OWTheme.parse round-trip failed for '\(theme.rawValue)'")
         }
     }
-    for raw in ["CREAM", " dark\n", "Sky"] where OWTheme.parse(raw) == .cream && raw != "CREAM" {
-        // case/whitespace normalisation should resolve these to a real theme
+    for (raw, theme) in [("INK", OWTheme.ink), (" paper\n", .paper), ("Sky", .sky), (" AutoPaper ", .autoPaper)]
+    where OWTheme.parse(raw) != theme {
         failures.append("OWTheme.parse did not normalise '\(raw)'")
     }
-    if OWTheme.parse("CREAM") != .cream { failures.append("OWTheme.parse: uppercase cream") }
-    if OWTheme.parse(" dark\n") != .dark { failures.append("OWTheme.parse: whitespace dark") }
+    // The four that left: read as the theme nearest to them, never as the default.
+    for (raw, theme) in [("light", OWTheme.paper), ("champagne", .paper), ("dark", .ink), ("cream", .autoPaper), (" Dark\n", .ink)]
+    where OWTheme.parse(raw) != theme {
+        failures.append("OWTheme.parse('\(raw)') must be \(theme.label), the successor of a theme that is gone")
+    }
+    for raw in OWTheme.successors.keys where OWTheme(rawValue: raw) != nil {
+        failures.append("OWTheme.successors names '\(raw)', which is a theme of the app")
+    }
     for raw in [nil, "", "   ", "nonsense", "solarized"] {
         if OWTheme.parse(raw) != .default {
             failures.append("OWTheme.parse(\(raw ?? "nil")) should fall back to the default")
@@ -54,8 +60,8 @@ func owThemeFailures() -> [String] {
             failures.append("OWTheme.\(theme.rawValue): must have a light page for light and a dark one for dark")
         }
     }
-    if OWTheme.allCases.filter({ $0.appearance == .followsSystem }) != [.autoGlass, .autoPaper, .cream] {
-        failures.append("Auto Glass, Auto Paper and Cream, and no other theme, follow the Mac's light and dark setting")
+    if OWTheme.allCases.filter({ $0.appearance == .followsSystem }) != [.autoGlass, .autoPaper] {
+        failures.append("Auto Glass and Auto Paper, and no other theme, follow the Mac's light and dark setting")
     }
     if OWTheme.autoGlass.palettes.light != OWTheme.lightGlass.palettes.light
         || OWTheme.autoGlass.palettes.dark != OWTheme.darkGlass.palettes.dark {
@@ -170,12 +176,15 @@ func owThemeFailures() -> [String] {
             for (name, p) in [("light", ground.light), ("dark", ground.dark)] {
                 let at = "LED Bars in \(theme.rawValue) [\(name)], \(face.rawValue)"
                 let isLight = relativeLuminance(p.page) > 0.55
-                if isLight, face == .glass || theme == .cream {
+                if isLight, face == .glass {
                     failures.append("\(at): the ground must be dark, the bars' colours were made for it")
                 }
-                if face == .themed, theme != .cream, p != (name == "light" ? theme.palettes.light : theme.palettes.dark) {
+                if face == .themed, p != (name == "light" ? theme.palettes.light : theme.palettes.dark) {
                     failures.append("\(at): the filled face must have the theme's own page")
                 }
+                // The bar that counts the pause stands under these bars too, on its own track.
+                let pause = contrastRatio(p[keyPath: OverlayWaveState.recording.colour], p.line)
+                if pause < 3 { failures.append("\(at): the pause bar on its track is \(String(format: "%.2f", pause)):1, below 3:1") }
                 let opacity = face == .glass ? OverlayFace.analyzerPlateOpacity : OverlayFace.filledOpacity(lightPage: isLight)
                 // Solid with Increase Contrast or Reduce Transparency.
                 for (behind, backdrop, drawn) in [("black", UInt32(0x000000), opacity), ("white", 0xFFFFFF, opacity), ("nothing", 0, 1)] {
