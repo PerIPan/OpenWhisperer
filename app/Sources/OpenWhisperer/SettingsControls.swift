@@ -900,14 +900,26 @@ struct OWStatusLine: View {
 
 // MARK: - OWClick
 
-/// For a button whose press puts another button in its place, or moves the page: the second click of a
-/// double click lands on what is there now, which nobody meant to press.
+/// For a button whose press puts another button in its place: the second click of a double click lands on
+/// what is there now, which nobody meant to press.
 enum OWClick {
-    /// Whether the second click of a double click is what presses now. The keyboard is another event, and a
-    /// press from VoiceOver or Voice Control is none: `currentEvent` is then still the last one, however old.
-    static var isRepeated: Bool {
-        guard let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount > 1 else { return false }
-        return ProcessInfo.processInfo.systemUptime - event.timestamp < 1
+    /// The last press that counted, and the last event that was looked at.
+    private static var taken: (time: TimeInterval, place: NSPoint)?
+    private static var seen: TimeInterval?
+
+    /// Whether this press comes too soon after the last one that counted: within a double click, and at its place.
+    ///
+    /// Not by `clickCount`: macOS counts from 1 again when the pointer moved 2 pt meanwhile, and counts a click
+    /// that only closed a list. The keyboard is another event. A press from VoiceOver or Voice Control is none:
+    /// `currentEvent` is then still the last one, so an event that was looked at once is not looked at again.
+    static func isRepeated() -> Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseUp, event.timestamp != seen else { return false }
+        let time = event.timestamp, place = event.locationInWindow
+        seen = time
+        if let taken, time - taken.time < NSEvent.doubleClickInterval + 0.2,   // that is from press to press
+           hypot(place.x - taken.place.x, place.y - taken.place.y) < 10 { return true }
+        taken = (time, place)
+        return false
     }
 }
 

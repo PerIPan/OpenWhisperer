@@ -246,35 +246,12 @@ struct FirstRunAgentPane: View {
                     }
                 }
             }
-
-            if let result = selection.answer {
-                OWCard {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .font(.system(size: 10))
-                                .foregroundColor(result.ok ? OWColor.live : OWColor.danger)
-                                .owMark(spacing: 6)
-                            Text(result.message)
-                                .font(OWFont.body(11))
-                                .foregroundColor(OWColor.ink)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .owMarkedRow(spacing: 6)
-                        // Codex silently skips untrusted hooks, so this is a hard blocker
-                        // rather than a nicety. AGENTS.md promised "the setup window says
-                        // so" for years while no setup window existed; this is that window.
-                        if result.ok, let step = nextStep(for: result.platform) {
-                            Text(step)
-                                .font(OWFont.caption(11))
-                                .foregroundColor(OWColor.inkSoft)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
         }
-        .onAppear(perform: refresh)
+        .onAppear {
+            // Once: Connect makes an agent's folder, and a list sorted again would move the rows under the pointer.
+            ordered = AgentDetection.orderedByPresence()
+            refresh()
+        }
     }
 
     private func row(_ platform: Platform) -> some View {
@@ -322,7 +299,7 @@ struct FirstRunAgentPane: View {
     }
 
     private func connect(_ platform: Platform) {
-        if OWClick.isRepeated { return }   // the page moves after a press, and another agent's button lies here
+        if OWClick.isRepeated() { return }   // a double click on Connect: Reconnect comes where it was
         let result = ConfigManager.applyHook(for: platform)
         selection.answer = FirstRunAnswer(platform: platform, ok: result.success, message: result.message)
         if result.success { platform.save() }
@@ -336,7 +313,43 @@ struct FirstRunAgentPane: View {
         }
         connected = next
         present = Set(AgentDetection.presentPlatforms())
-        ordered = AgentDetection.orderedByPresence()
+    }
+}
+
+/// What Connect answered, and what is left to do by hand: a strip under the list, over the download strip.
+struct FirstRunAnswerStrip: View {
+    let answer: FirstRunAnswer
+    /// Of the answers so far. With a lower one in its place the list would grow, and one that stands at its end
+    /// would move its rows under the pointer.
+    @State private var tallest: CGFloat = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: ThemeManager.drawsLines ? .firstTextBaseline : .center, spacing: 8) {
+                Image(systemName: answer.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .font(.system(size: 10))
+                    .foregroundColor(answer.ok ? OWColor.live : OWColor.danger)
+                    .owMark(width: 14, spacing: 8)
+                Text(answer.message)
+                    .font(OWFont.body(11))
+                    .foregroundColor(OWColor.ink)
+            }
+            .owMarkedRow(spacing: 8)
+            // Codex silently skips untrusted hooks, so this is a hard blocker
+            // rather than a nicety. AGENTS.md promised "the setup window says
+            // so" for years while no setup window existed; this is that window.
+            if answer.ok, let step = nextStep(for: answer.platform) {
+                Text(step)
+                    .font(OWFont.caption(11))
+                    .foregroundColor(OWColor.inkSoft)
+                    .owIndent(22)
+            }
+        }
+        // All of its text, however long: the list gives way.
+        .fixedSize(horizontal: false, vertical: true)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tallest = max(tallest, $0) }
+        .frame(maxWidth: .infinity, minHeight: tallest, alignment: .leading)
+        .owChrome(vertical: 10)
     }
 
     private func nextStep(for platform: Platform) -> String? {

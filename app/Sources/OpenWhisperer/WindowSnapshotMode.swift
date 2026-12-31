@@ -268,7 +268,7 @@ final class StagedApp {
     }
 
     /// The last pane after Connect was pressed for Codex, whose answer is the longest. The answer comes
-    /// when the pane is up, as after a press, so that the picture shows whether it is brought into view.
+    /// when the pane is up, as after a press, so that the picture shows what the strip leaves of the list.
     private func setupAfterConnect(scrolls: Bool = true) -> NSWindow {
         let selection = FirstRunSelection()
         let window = setup(.agent, scrolls: scrolls, selection: selection)

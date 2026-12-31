@@ -9,9 +9,7 @@ final class FirstRunSelection: ObservableObject {
     @Published var answer: FirstRunAnswer?
 }
 
-struct FirstRunAnswer: Equatable {
-    /// Every press gives a new one, though Reconnect pressed twice says the same twice.
-    let id = UUID()
+struct FirstRunAnswer {
     let platform: Platform
     let ok: Bool
     let message: String
@@ -47,18 +45,20 @@ struct FirstRunView: View {
             header.owTopStrip()
             Divider().overlay(OWColor.line)
 
-            if scrolls {
-                ScrollViewReader { scroll in
-                    ScrollView { page.id("page") }
-                        // What Connect answered comes last on the page, below the fold: it is brought up.
-                        .onChange(of: selection.answer) {
-                            if selection.answer != nil { scroll.scrollTo("page", anchor: .bottom) }
-                        }
+            VStack(alignment: .leading, spacing: 0) {
+                if scrolls {
+                    ScrollView { page }
+                } else {
+                    page.fixedSize(horizontal: false, vertical: true)   // the height it takes in a ScrollView
                 }
-                .frame(height: 330)
-            } else {
-                page.fixedSize(horizontal: false, vertical: true)   // the height it takes in a ScrollView
+                // Under the list, which gives it the room and stays where it is: no code moves the page. Moved
+                // for the answer, it put another agent's button under the pointer.
+                if let answer = selection.answer {
+                    Divider().overlay(OWColor.line)
+                    FirstRunAnswerStrip(answer: answer).owPlate()
+                }
             }
+            .frame(height: scrolls ? 330 : nil)
 
             Divider().overlay(OWColor.line)
             downloadStrip.owPlate()
