@@ -33,9 +33,9 @@ what was changed and why.
 - [x] 1.4 Commit
 
 **2a. One face for the closed lists**
-- [ ] 2a.1 Patch 2a applied, build and tests pass
-- [ ] 2a.2 The three themes are the same as in 0.4
-- [ ] 2a.3 Commit
+- [x] 2a.1 Patch 2a applied, build and tests pass
+- [x] 2a.2 The three themes are the same as in 0.4
+- [x] 2a.3 Commit
 
 **2b. Fonts, in every theme**
 - [ ] 2.1 Font and licence in, Outfit's out

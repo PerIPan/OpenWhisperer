@@ -140,6 +140,30 @@ struct OWInternalDivider: View {
     }
 }
 
+// MARK: - OWListFace
+
+/// A closed list: what is chosen, and the arrows that say it opens. The three pickers share it.
+struct OWListFace: View {
+    let value: String
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        HStack(spacing: 4) {
+            Text(value)
+                .font(OWFont.body(11))
+                .foregroundColor(OWColor.ink)
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 8, weight: .medium))
+                .foregroundColor(OWColor.listArrows)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(shape.fill(OWColor.pickerBg)
+            .overlay(shape.strokeBorder(OWColor.listBorder, lineWidth: 1)))
+    }
+}
+
 // MARK: - OWMenuPicker (custom SwiftUI dropdown — avoids dark AppKit NSPopUpButton)
 
 struct OWMenuPicker<T: Hashable>: View {
@@ -160,25 +184,7 @@ struct OWMenuPicker<T: Hashable>: View {
                 }
             }
         } label: {
-            HStack(spacing: 4) {
-                Text(currentLabel)
-                    .font(OWFont.body(11))
-                    .foregroundColor(OWColor.ink)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.listArrows)
-            }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(OWColor.pickerBg)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
-                    )
-            )
+            OWListFace(value: currentLabel)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -248,27 +254,7 @@ struct OWSearchablePicker: View {
         Button {
             showPopover.toggle()
         } label: {
-            HStack(spacing: 4) {
-                Text(currentLabel)
-                    .font(OWFont.body(11))
-                    .foregroundColor(OWColor.ink)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.listArrows)
-            }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(OWColor.pickerBg)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
-                    )
-            )
-            .contentShape(Rectangle())
+            OWListFace(value: currentLabel).lineLimit(1).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showPopover, arrowEdge: .bottom) {
@@ -423,27 +409,7 @@ struct OWAppPicker: View {
         Button {
             showPopover.toggle()
         } label: {
-            HStack(spacing: 4) {
-                Text(currentLabel)
-                    .font(OWFont.body(11))
-                    .foregroundColor(OWColor.ink)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 8, weight: .medium))
-                    .foregroundColor(OWColor.listArrows)
-            }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(OWColor.pickerBg)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(OWColor.listBorder, lineWidth: 1)
-                    )
-            )
-            .contentShape(Rectangle())
+            OWListFace(value: currentLabel).lineLimit(1).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .popover(isPresented: $showPopover, arrowEdge: .bottom) {
