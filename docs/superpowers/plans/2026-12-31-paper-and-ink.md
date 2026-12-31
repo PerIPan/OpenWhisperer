@@ -71,10 +71,10 @@ what was changed and why.
 - [x] 5.10 Commit
 
 **6. The overlay and the picture modes**
-- [ ] 6.1 Patch 6 applied, build and tests pass
-- [ ] 6.2 Overlay looked at in Auto Paper, both faces; and in Light Glass for the font
-- [ ] 6.3 `scripts/screenshots.sh` in Auto Paper
-- [ ] 6.4 Commit
+- [x] 6.1 Patch 6 applied, build and tests pass
+- [x] 6.2 Overlay looked at in Auto Paper, both faces; and in Light Glass for the font
+- [x] 6.3 `scripts/screenshots.sh` in Auto Paper
+- [x] 6.4 Commit
 
 **7. Documents**
 - [ ] 7.1 Patch 7 applied (AGENTS.md, README)
@@ -2798,6 +2798,12 @@ colours from the palette and its font from phase 2, so there is nothing to build
   Look at `agents` and `integrations`: Claude Code and Antigravity are connected there, so the ticks hang in the margin, "Reconnect" and the button beside it are
   whole, and no button has a fill of another colour. The logo is a white tile on Ink: known, question 8.
 - **6.4** `chore(ui): the picture script and comments know Auto Paper`
+
+**Differed:** 6.3 showed a fault that 2.3.0 has too, in every theme that follows the Mac: the dark pictures came after all the
+light ones and showed what those had left behind. In `agents-dark` Integrations was open, because hcGUI had called for
+`integrations-light`; in `dictation-dark` the overlay was "Off", because `overlay-light` had been staged. Mended in
+`ScreenshotMode.swift`: light and dark of one picture before the next one, and the overlay last. `pictureModeFailures()`
+holds the order. With a theme of one look the order is the same as before.
 
 ~~~~diff phase-6
 diff --git a/app/Sources/OpenWhisperer/SettingsControls.swift b/app/Sources/OpenWhisperer/SettingsControls.swift

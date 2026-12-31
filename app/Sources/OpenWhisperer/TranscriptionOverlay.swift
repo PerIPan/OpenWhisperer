@@ -81,9 +81,9 @@ class TranscriptionOverlay: NSObject, NSWindowDelegate, ObservableObject {
     /// The system's glass (`NSGlassEffectView`, macOS 26 and later). Held as a plain view: the
     /// class does not exist before 26.
     private var glassView: NSView?
-    /// Tells when the window's look changes, on screen or not: Auto Glass and Cream follow the Mac. The
-    /// window is asked and not the content, which in the glass keeps the look it was given last
-    /// (`OWGlass.repaint`) and does not hear of the window's.
+    /// Tells when the window's look changes, on screen or not: Auto Glass, Auto Paper and Cream
+    /// follow the Mac. The window is asked and not the content, which in the glass keeps the look it was
+    /// given last (`OWGlass.repaint`) and does not hear of the window's.
     private var lookWatch: NSKeyValueObservation?
     /// True while the window is replaced by one with another face: that close is not the user's.
     private var isRebuilding = false

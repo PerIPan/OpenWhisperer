@@ -205,6 +205,11 @@ func pictureModeFailures() -> [String] {
     for tab in tabs where !screenshots.contains("return .\(tab)") {
         failures.append("--render-screenshots does not draw the Settings tab \"\(tab)\": add it to ScreenshotMode.Shot")
     }
+    // Through 2.3.0 all light pictures came first: the dark `agents` then had Integrations open, from the
+    // light `integrations`, and the dark `dictation` had the overlay off, from the light `overlay`.
+    if !comes("for shot in Shot.allCases {", before: ["for form in WindowSnapshotMode.forms(of: theme) {", ".stage(overlay"], in: screenshots) {
+        failures.append("ScreenshotMode must draw light and dark of one picture before the next one, and the overlay last: else the dark ones show what the light ones left behind")
+    }
     return failures + screenshotScriptFailures()
 }
 

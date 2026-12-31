@@ -724,7 +724,7 @@ struct OWSlider: View {
     }
 }
 
-// MARK: - OWTextField (branded field — .roundedBorder draws a system bezel on cream)
+// MARK: - OWTextField (the app's own field: .roundedBorder draws the system's bezel)
 
 struct OWTextField: View {
     let placeholder: String
