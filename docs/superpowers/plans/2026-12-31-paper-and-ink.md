@@ -3447,7 +3447,7 @@ mended, 12 should be, 35 could be.
   - S14 and P2 (lines): the two permission rows stand nearer, each sentence in setup belongs to its row, and the
     pane's title has its 20 pt again.
   - P1 (every theme): after Connect in setup the answer is brought into view. Two new scenes of `--render-windows` show
-    it, so it draws 35 pictures, or 70 for a theme that follows the Mac.
+    it, so it draws 35 pictures, or 70 for a theme that follows the Mac. Built otherwise since: N1 below.
   - P3 (lines): a second gap of 8 pt in the rows with a problem is gone, so the first of the three stays on one line.
   - P4 (lines): the instructions and the events log have one left edge, 16 pt.
   - P5 (lines): the first term in Custom Vocabulary no longer stands in the corner of its field.
@@ -3481,7 +3481,7 @@ mended, 12 should be, 35 could be.
 - The README's `general.png` said v2.3.0 beside the new fonts until the version was raised; the pictures were drawn after it.
 
 **The independent check.** Five readers who had built nothing of it read ec62eec: Settings; setup and the small windows;
-the themes of cards; the Swift code and the checks; the documents. Two of them found that a window ordered in with
+the themes of cards; the Swift code and the checks; the documents. Three of them found that a window ordered in with
 `alphaValue` 0 takes real mouse events on this Mac, so clicks could be tried from then on.
 
 **Taken,** by the ids of that round:
@@ -3489,7 +3489,7 @@ the themes of cards; the Swift code and the checks; the documents. Two of them f
 - **cc4d920**, V1 (every theme): the second click of a double click on Connect, Reconnect or Disconnect does nothing.
   In setup the page moved for the answer, and that click connected another agent (21 of 36 in Light Glass, 6 of 36 in
   Paper; none now). In Settings it pressed Disconnect, which stands where Connect stood (36 of 36; none now). 2.3.0's own
-  code did both too, tried in a copy, so the release note says it.
+  code did both too, tried in a copy, so the release note says it. It held for a pointer that stands still only: CR-2 below.
 - **af7ff50**
   - V2 (lines): the symbol of Integrations opens the section. The negative margin of K2 stood inside the button's label,
     and a button takes no click outside of its own frame.
@@ -3512,9 +3512,31 @@ The pictures of all eight themes and of the overlay in Light Glass, drawn after 
 - The picture of setup after Connect stages the answer only, above rows that say "Not detected". Staging it whole means
   connecting an agent inside a picture mode. AGENTS.md says so.
 - Seen by the builder and not decided: a double click on Next in setup skips a pane, and on the third one it closes setup,
-  because Done takes its place (2.3.0 has the same button). Setup's own answer has its mark in the middle of the text
-  in the themes of lines. A permission row's hover is there 6 pt wider on each side than what takes a click. No check
-  holds the guard of V1.
+  because Done takes its place (2.3.0 has the same button). A permission row's hover is there, in the themes of lines,
+  6 pt wider on each side than what takes a click. Two more that stood here are mended by N1 and N3 below: the mark of
+  setup's own answer, and that no check held the guard of V1.
+
+**The second check, of c3c430d,** by readers who had built nothing of it. Two findings were faults in the code:
+
+- **CR-1:** in setup a click where the next agent's Connect had stood, any time after the first press, connected another
+  agent or nothing. The page was scrolled to the answer, and the list was sorted again after every press.
+- **CR-2:** the guard of V1 asked macOS for the click's count, which begins at 1 again when the pointer slips by more than
+  1.5 pt. So such a double click disconnected again.
+
+**Built for them:**
+
+- **N1** (every theme): the answer stands in a strip of its own under the list, no code scrolls the page, and the agents
+  are sorted once, when the pane comes. One thing more than decided: the strip keeps the height of the highest answer.
+  Without it a lower answer after a higher one moved a list that stood at its end, in 18 of 138 second presses.
+- **N2:** the guard goes by time and place: 0.2 s longer than a double click, and less than 10 pt from the last press.
+- **N3:** `connectPressFailures()` (HookTests) holds both. 18 faults were put into the sources, and it reported each.
+- Tried with clicks in windows that are never visible, in all eight themes, light and dark; the numbers are in AGENTS.md.
+  Of the 350 pictures of the windows only the 20 of setup after Connect changed.
+
+**Not taken in this round:**
+
+- The same guard on **Next**: by time and place, a fast click through the panes would lose every second click. Open.
+- The marks of the download strip's rows with a problem, which stand between two lines of text in the themes of lines. Later.
 
 **Where it stands:**
 
@@ -3524,7 +3546,9 @@ The pictures of all eight themes and of the overlay in Light Glass, drawn after 
 - [x] AGENTS.md, the design, this plan and the README outside "What's New" say what is built
 - [x] The mended places read once more by somebody who did not build them (ec62eec, five readers)
 - [x] What they found mended: V1 to V8 and the documents
-- [ ] V1 to V8, the note and the documents of the release read by somebody who did not make them
+- [x] V1 to V8, the note and the documents of the release read by somebody who did not make them (c3c430d)
+- [x] What they found mended: N1 to N3, the note and the documents
+- [ ] N1 to N3 read by somebody who did not make them
 - [x] The two commits of `paper-readme` brought over (29c84ed, ec62eec)
 - [x] The version, 2.3.1, in both keys of `Info.plist` (2e14b4d)
 - [x] The release note, in the README and in `CHANGELOG.md`: also what a stored Light, Dark, Cream or Champagne opens in, and the way round for LED Bars (2e14b4d)

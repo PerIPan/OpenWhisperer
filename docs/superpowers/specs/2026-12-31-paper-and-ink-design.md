@@ -56,7 +56,7 @@ glass)", he answered "2. yes". He has not confirmed in so many words that the fo
   gave the same files, byte for byte. Built: a few things more, each decided on 31 Dec: the logo (question 8) and the
   attention dot on its tab,
   the line that the tabs' words stand on (section 5), one sentence less under Light Glass and Dark Glass, no
-  ligatures in the overlay (section 4), and the answer brought into view after Connect in setup.
+  ligatures in the overlay (section 4), and the answer to Connect in setup, in a strip under the list (section 3).
 - **Last, and easy to drop:** Light, Dark, Cream and Champagne leave, in one commit of its own.
 
 ## Intent and goals
@@ -307,6 +307,12 @@ text edge, Next and Connect on the right one. The two other strips are the page'
 15 pt for a day, because the first pane scrolled with 20; since the sentences there stand nearer to their
 labels it has 20 again, and no pane scrolls as it opens.
 
+**After Connect,** in every theme (31 Dec, not in the first design). The answer stands in a strip of its own between
+the list and the download strip, drawn as that one: a plate, the mark in the margin in a theme of lines and in the same
+place as the download strip's on cards, the texts beside it. It takes its room from the list, so the window stays as it
+is, and no code scrolls the page. The agents are sorted once, when the pane comes. First the answer came last on the
+page, and the page was scrolled to it: that put another agent's Connect under the pointer. The numbers are in AGENTS.md.
+
 **The small windows** (`owGlassCard`): in a theme of lines one 1 pt line under the titlebar's strip and no
 card. They have no marks, so they have no margin for them: Vocabulary's text begins at 16 pt, the
 instructions' and the events log's at 28, Record Voice & Text is centred, and the words of an error badge begin
@@ -549,6 +555,9 @@ so the function is for every build, a release's too.
 9. The overlay in Paper on a white page, both faces.
 10. Added after the pictures were read: the grey buttons in Ink (`pillFill`, 1.10:1 on the page). Are they seen as
     buttons, or do the wide ones need an edge?
+11. Added after the clicks were tried: **Setup…** in the menu, the last step, Connect on one agent after the other. The
+    answer comes in a strip under the list, and no row should move. Is the fourth agent, which the strip then covers,
+    found by scrolling?
 
 Two things he will see and should know: the app's logo is a white tile on Ink, as on Dark Glass (question 8), and
 scrolling past the top moves the first line with the page. Built: the first is mended, the logo is the bare diamonds.
