@@ -9,6 +9,8 @@ import Foundation
 ///
 /// Version-agnostic wording (`OpenWhisperer-<version>.dmg`) is ignored on purpose — only a
 /// concrete `X.Y.Z` can go stale.
+///
+/// The version's release note is held too (`releaseNoteFailures`, below).
 func readmeVersionFailures() -> [String] {
     var failures: [String] = []
 
@@ -57,6 +59,47 @@ func readmeVersionFailures() -> [String] {
     }
     if seen == 0 {
         failures.append("README.md: no versioned download link found — the Install section lost its DMG link")
+    }
+    let changelog = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("CHANGELOG.md"), encoding: .utf8)) ?? ""
+    return failures + releaseNoteFailures(readme: readme, changelog: changelog, version: shortVersion)
+}
+
+/// A release has its note in both files, in the same words: `## X.Y.Z` on top of CHANGELOG.md, which keeps
+/// every note, and `### X.Y.Z` in the README, which keeps the two newest. Only the heading's level differs.
+/// Nothing else notices a version that was raised without a note, or a word mended in one file only.
+private func releaseNoteFailures(readme: String, changelog: String, version: String) -> [String] {
+    struct Note { let version: String; let line: Int; let body: [String] }
+    func notes(in lines: ArraySlice<String>, heading: String) -> [Note] {
+        var notes: [Note] = []
+        for (index, line) in zip(lines.indices, lines) {
+            if line.range(of: "^\(heading) \\d+\\.\\d+\\.\\d+$", options: .regularExpression) != nil {
+                notes.append(Note(version: String(line.dropFirst(heading.count + 1)), line: index + 1, body: []))
+            } else if let last = notes.popLast() {
+                notes.append(Note(version: last.version, line: last.line, body: last.body + [line]))
+            }
+        }
+        // The empty lines before the next heading are no words of the note.
+        return notes.map { Note(version: $0.version, line: $0.line, body: Array($0.body.reversed().drop { $0.isEmpty }.reversed())) }
+    }
+
+    let lines = readme.components(separatedBy: "\n")
+    guard let start = lines.firstIndex(of: "## What's New"),
+          let end = lines[start...].firstIndex(where: { $0.hasPrefix("**Earlier releases:**") }) else {
+        return ["README.md must have its notes between \"## What's New\" and \"**Earlier releases:**\""]
+    }
+    let short = notes(in: lines[start..<end], heading: "###")
+    let all = notes(in: changelog.components(separatedBy: "\n")[...], heading: "##")
+
+    var failures: [String] = []
+    if short.first?.version != version { failures.append("README.md: the first note under \"What's New\" must be \"### \(version)\", the version of Info.plist") }
+    if all.first?.version != version { failures.append("CHANGELOG.md: the first note must be \"## \(version)\", the version of Info.plist") }
+    if short.count != 2 || short.map(\.version) != all.prefix(2).map(\.version) {
+        failures.append("README.md keeps the two newest notes of CHANGELOG.md (\(all.prefix(2).map(\.version).joined(separator: ", "))), and has \(short.map(\.version).joined(separator: ", "))")
+    }
+    for note in short {
+        guard let whole = all.first(where: { $0.version == note.version }), whole.body != note.body else { continue }
+        let same = zip(note.body, whole.body).prefix { $0 == $1 }.count
+        failures.append("The note of \(note.version) must have the same words in both files: README.md:\(note.line + 1 + same) is not CHANGELOG.md:\(whole.line + 1 + same)")
     }
     return failures
 }
