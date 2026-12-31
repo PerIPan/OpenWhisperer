@@ -324,7 +324,7 @@ struct FirstRunAnswerStrip: View {
     @State private var tallest: CGFloat = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: ThemeManager.drawsLines ? .firstTextBaseline : .center, spacing: 8) {
                 Image(systemName: answer.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 10))
