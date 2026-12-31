@@ -25,7 +25,7 @@ swift run OpenWhisperer --serve-tts  # headless TTS server on :8000 (no GUI) for
 - **`ow_record_sdk` (`app/sdk-select.sh`) writes the SDK that built it into a program that says an older one.** It never lowers the number, and says in one line what it did. `build-dmg.sh` and `scripts/screenshots.sh` call it on their copy, before they sign it: a changed program that is not signed again does not start. Without `vtool` the DMG is built all the same, and the screenshots are refused. **It is for every build, a release's too:** full Xcode with that build engine needs it as well, so never take it out "for releases". `sdkSelectFailures()` (HookTests) holds the function, both calls and their place.
 - **A plain `swift build` is not corrected,** and neither is what `swift run OpenWhisperer` draws. For `--render-windows` take the app that `build-dmg.sh` made.
 - **A DMG built on this Mac is still never a release's.** The mark only makes its windows look like one.
-- **Every picture of a window drawn on this Mac before 0996388 (31 Dec 2026) has the old look,** those in the README of 2.3.0 included: each window is 4 pt higher now. The overlay's pictures are the same with either number, byte for byte.
+- **Every picture of a window drawn on this Mac before `ow_record_sdk` came (0996388, 31 Dec 2026) has the old look,** those in the README of 2.3.0 included: each window is 4 pt higher now. The overlay's pictures are the same with either number, byte for byte.
 
 Manual TTS smoke checks (server must be running, GUI or `--serve-tts`):
 
