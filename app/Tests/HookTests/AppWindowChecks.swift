@@ -102,9 +102,18 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
         if count(#"\.buttonStyle\(\.link\)"#, text) > count(#"\.foregroundColor\(OWColor\.link\)"#, text) {
             failures.append("\(name) has a link without .foregroundColor(OWColor.link) — it looks like plain text")
         }
+        // The owner, 30 Dec 2026: "change the existing 'Agents' symbol to a >|, but in the same style as now".
+        if text.contains("wand.and.stars") {
+            failures.append("\(name) draws wand.and.stars: the symbol of the agents is chevron.right.to.line")
+        }
         if count(#"\bNSAlert\s*\("#, text) > count(#"\bThemeManager\.styleAlert\("#, text) {
             failures.append("\(name) shows an alert without ThemeManager.styleAlert(_:) — it opens white over a dark theme")
         }
+    }
+
+    for name in ["Settings/SettingsTab.swift", "Settings/AgentsTab.swift"]
+    where count(#""chevron\.right\.to\.line""#, code[name] ?? "") != 1 {
+        failures.append("\(name) must draw the symbol of the agents, chevron.right.to.line, once: the tab and its first header show the same")
     }
 
     // With Reduce Transparency a glass theme's windows are solid, and its details stay its own:

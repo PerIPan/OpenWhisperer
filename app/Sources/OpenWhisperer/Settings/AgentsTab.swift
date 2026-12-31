@@ -18,7 +18,7 @@ struct AgentsTab: View {
         VStack(alignment: .leading, spacing: 12) {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    OWCardHeader(title: "Coding agents", icon: "wand.and.stars",
+                    OWCardHeader(title: "Coding agents", icon: "chevron.right.to.line",
                                  help: "Connect an agent so its replies are spoken aloud. Connecting adds a hook and a speak tool to that agent's own settings, and Disconnect removes them. Only each agent's standard folder is used. An agent that runs with another settings folder, such as one set in CLAUDE_CONFIG_DIR or CODEX_HOME, gets no voice until the same lines are added there by hand: the question mark next to its name shows them.")
 
                     ForEach(Array(Platform.allCases.enumerated()), id: \.element) { index, platform in

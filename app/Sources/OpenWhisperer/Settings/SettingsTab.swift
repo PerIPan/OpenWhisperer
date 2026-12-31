@@ -32,7 +32,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .general:   return "gearshape"
         case .dictation: return "mic"
         case .voice:     return "speaker.wave.2"
-        case .agents:    return "wand.and.stars"
+        case .agents:    return "chevron.right.to.line"
         case .advanced:  return "wrench.and.screwdriver"
         }
     }

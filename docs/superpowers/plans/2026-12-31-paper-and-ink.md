@@ -47,9 +47,9 @@ what was changed and why.
 - [x] 2.7 Commit
 
 **3. The Agents symbol**
-- [ ] 3.1 Patch 3 applied, build and tests pass
-- [ ] 3.2 Looked at: the tab and the header, in Light Glass and Dark
-- [ ] 3.3 Commit
+- [x] 3.1 Patch 3 applied, build and tests pass
+- [x] 3.2 Looked at: the tab and the header, in Light Glass and Dark
+- [x] 3.3 Commit
 - [ ] 3.4 The reference pictures for phases 4 to 6, drawn twice
 
 **4. Lines: the shared pieces and the tab bar**
