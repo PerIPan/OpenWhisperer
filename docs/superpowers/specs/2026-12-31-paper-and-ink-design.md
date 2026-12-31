@@ -1,6 +1,14 @@
 # Paper and Ink: design
 
-Status: for the owner to read, and for one builder to build from. Nothing is built in the app. What was
+Status: built on 31 Dec 2026 on the branch `paper-and-ink`, all of it, with what three readers of its pictures
+and four reviewers found afterwards. Run with it, on a Mac without a display: the build, both test targets, and
+the three picture modes (`--render-windows` in all eight themes, `--render-overlay` in four,
+`--render-screenshots` in Light Glass). Nothing of it had been seen on a display when this was written, and no
+dictation made with it. The text below is the design as it was before the building. Where the app came out
+differently, a sentence that begins with "Built:" says so; when and why is in the plan, under "Differed" of
+each phase and in its last section.
+
+Before the building: for the owner to read, and for one builder to build from. What was
 tried, in a copy outside the repo: the Kit with the new themes (its tests pass, with the four old themes
 and without them), the shared pieces drawn into pictures in Paper, Ink and four of today's themes, the
 type check of the whole app, and the 23 groups of `HookTests` that read the source. Three reviewers then read
@@ -41,10 +49,13 @@ glass)", he answered "2. yes". He has not confirmed in so many words that the fo
   Same rows, same words, same order.
 - **New fonts in every theme:** Hanken Grotesk in place of Outfit, Fraunces stays for titles, and a value
   (a mode, a key, a port, a version) is set in the system's monospaced face.
-- **The Agents symbol becomes >|** (`chevron.right.to.line`), in every theme.
+- **The Agents symbol becomes >|** (`chevron.right.to.line`), in every theme. Built: with a gap between the
+  two, a small drawing of our own (section 5).
 - **The other nine themes change in the fonts, in that symbol, and in the room the new fonts need** (the
   tables in section 4), and in nothing else. Four of them were tried before the reviews (Auto Glass in light, Cream, Dark, Champagne): the shared pieces, drawn before and after the change to lines,
-  gave the same files, byte for byte.
+  gave the same files, byte for byte. Built: a few things more, each decided on 31 Dec: the logo (question 8),
+  the line that the tabs' words stand on (section 5), one sentence less under Light Glass and Dark Glass, no
+  ligatures in the overlay (section 4), and the answer brought into view after Connect in setup.
 - **Last, and easy to drop:** Light, Dark, Cream and Champagne leave, in one commit of its own.
 
 ## Intent and goals
@@ -276,27 +287,40 @@ and three fixed gaps. Each gets the modifiers above, the colour of a value (sect
 | `AdvancedTab` | nothing but its root |
 | `GeneralTab` | the logo 28 pt (40) in the margin; the version 6 pt lower, on the name's line, and like the engines' names in `OWColor.value`; the two engine rows and the banners' marks in the margin |
 
+Built, after the pictures were read:
+- **A mark stands on the name's line,** not in the middle of a row of two: the agents here and in setup, and the
+  two models in Advanced. "Top-aligned as today" above was wrong: the agents' marks were in the middle, and
+  on cards they still are.
+- **General:** the logo is the four bare diamonds, 28 pt in a theme of lines and in 40 pt of room on a card. In a
+  theme of lines 9 pt lie between the name and the description, which runs to the right edge.
+- **"How you talk" and "Sound"** have an outline as their symbol in a theme of lines, like the other headers.
+- **Advanced** has 8 pt on both sides of a line inside the section, and the play button of Voice ends on the right edge.
+
 **First-run setup** (520 wide): header, strip and footer begin at 52 and end at 24. The header is the
 `pillFill` strip; the dots are `accentDeep`, `accentDeep` 0.6 for the steps done (0.35 in a theme
 of cards: on the flat strip that was 1.11:1 against a step to come, now 1.70) and `inkFaint` 0.3. The pane's title is
 Fraunces 15 on the page, 20 pt from above and below, then the first section's line. **The plate behind that title
 ends with the title in a theme of lines.** In a theme of cards it reaches 16 pt further on three sides, to cover the
 page's margin; here there is no margin, and it would lie over the header and past the window's edge. Back stands on the
-text edge, Next and Connect on the right one. The two other strips are the page's colour.
+text edge, Next and Connect on the right one. The two other strips are the page's colour. Built: the title had
+15 pt for a day, because the first pane scrolled with 20; since the sentences there stand nearer to their
+labels it has 20 again, and no pane scrolls as it opens.
 
 **The small windows** (`owGlassCard`): in a theme of lines one 1 pt line under the titlebar's strip and no
 card. They have no marks, so they have no margin for them: Vocabulary's text begins at 16 pt, the
 instructions' and the events log's at 28, Record Voice & Text is centred, and the words of an error badge begin
-6 pt inside its fill. That is meant so. Vocabulary: the editor has the page's colour and a 1 pt `checkboxBorder`
-edge (`.scrollContentBackground(.hidden)`). Instructions and the events log: the Copy button takes
-`OWRowButtonStyle`. Record Voice & Text: nothing.
+6 pt inside its fill. That is meant so. Built: the instructions and the events log begin at 16 too, as the Copy
+button under them does, and the badge is in Dictation, where its words begin at 58. Vocabulary: the editor has
+the page's colour and a 1 pt `checkboxBorder` edge (`.scrollContentBackground(.hidden)`). Instructions and the
+events log: the Copy button takes `OWRowButtonStyle`. Record Voice & Text: nothing.
 
 **What can't be done as in the concept:** nothing was left out for SwiftUI's sake. Two things differ on
 purpose: the marks (his word), and the edge of a text field, which the concept does not draw. What else of
 the concept is not in this build is listed in section 10.
 
 **Known, and left:** Try Again in setup is 26 pt high in a theme of lines and 27 on a card, so a setup window
-that is open with a problem changes by 1 pt a line when the theme is changed.
+that is open with a problem changes by 1 pt a line when the theme is changed. Built: every small button is at
+least 26 pt high in a theme of lines, and with three problems the window is 566 pt high there and 570 on cards.
 
 ## 4. The fonts
 
@@ -320,7 +344,7 @@ and `licenses/Outfit-OFL.txt`. `build-dmg.sh` line 61 copies the new file; the l
 | `title(_:)`, `serif(_:)` | `Fraunces SemiBold` | the app's name, headers, setup's titles in a theme of lines |
 | `body(_:)`, `caption(_:)` | `Hanken Grotesk` | everything else that is read |
 | `value(_ size: CGFloat = 10)` | the system's monospaced, 12 pt | a value |
-| `overlay(_:)`, new | `Hanken Grotesk`, not scaled | the overlay's five texts |
+| `overlay(_:)`, new | `Hanken Grotesk`, not scaled. Built: without its ligatures | the overlay's five texts |
 | `missingNote`, new | | nil, or which font is not there, and why that can be; the picture modes ask |
 
 `mono(_:)` goes: `value()` took its one call. The one line that limits values to some themes:
@@ -346,14 +370,16 @@ number of terms and the engines' names.
 | Volume | `VoiceTab` 102 to 106; `.monospacedDigit()` goes |
 | Version | `GeneralTab` 230 to 233; `.monospacedDigit()` goes |
 | Number of terms | `DictationTab` 315 to 317 |
-| The engines' names in General | `GeneralTab` 252 to 257: `engineRow` takes `name` and `detail`, and joins two `Text`s |
+| The engines' names in General | `GeneralTab` 252 to 257: `engineRow` takes `name` and `detail`, and joins two `Text`s. Built: in the themes of lines only; on a card the name stood in one grey sentence in two faces |
 
 Not values: the rows of an open list, a number in a sentence ("Reachable on port 8000"), the second line of
 a status row, who speaks in the overlay. The Vocabulary editor and the instructions keep the system's
 monospaced body text they have.
 
 **The overlay's own text:** the five `.custom("Outfit", size: n)` (TO:1463, 1573, 1609, 1688, 1712) become
-`OWFont.overlay(n)`, same sizes. **The menu bar's menu** and every open menu are macOS's own and use its font.
+`OWFont.overlay(n)`, same sizes. Built: Hanken Grotesk joins "->" and "<-" into arrows, and Outfit did not, so a
+dictated "main->dev" was typed right and shown with an arrow. The overlay draws without them. **The menu bar's
+menu** and every open menu are macOS's own and use its font.
 
 **Line heights,** measured in SwiftUI (Hanken Grotesk / Outfit): 14 / 14 at 11 pt, 16 / 15 at 12, 17 / 16 at
 13, 21 / 20 at 16. So in every theme a line of text and a button are up to 1 pt higher, and a tab or a pane
@@ -392,6 +418,11 @@ It is 2 pt less high than the wand, so in the themes of cards the word "Agents" 
 **In Apple's drawing the tip of the > touches the |.** The owner typed the two with a gap between them, as a prompt
 has it. Apple's is built because it is of one family with its neighbours ("in the same style as now"); one with a
 gap would be a drawing of our own. Question 6. The words under the four symbols were never level in those themes, and that is left alone.
+
+**Built, 31 Dec 2026: with the gap, and the words are level in every theme.** In the pictures Apple's read as a
+mirrored K or a skip button and was the smallest of the four. `OWSymbol` draws Apple's `chevron.right` and beside
+it a line of the same stroke and height, 2.3 to 2.5 pt apart. `OWSymbol.agents` is the one place that says which
+of the two is drawn.
 
 ## 6. The overlay and the menu bar icon
 
@@ -492,33 +523,38 @@ One commit that can be dropped (`git revert` once anything follows it); everythi
 **Not seen on a display:** all of it. This Mac has none. The pieces were looked at in pictures drawn off
 screen; the whole windows will be, by the builder. No picture shows the real titlebar and its buttons, the
 window's corners and shadow, open lists and menus, the pointer over a row, help bubbles, or a change of
-theme while a window is open.
+theme while a window is open. Built: the whole windows were looked at in pictures, in all eight themes.
 
 **A build from this Mac is not quite a release.** It records the SDK 14.0, a release a newer one, and macOS 26 and
 later choose parts of an app's look by that, the titlebar and the system's own controls above all. What looks
-wrong there is checked in a build from GitHub before it is changed.
+wrong there is checked in a build from GitHub before it is changed. Built: `build-dmg.sh` and
+`scripts/screenshots.sh` now write the SDK that was used into the app, so from then on both have the titlebar
+and the controls of a release. The first test build, from 3b466a9, had not.
 
 **On the laptop, in this order:**
 
 1. Settings → the logo tab → Themes → **Auto Paper.** The app opens in the theme you have now, and only the
-   fonts and the Agents symbol are new there.
+   fonts and the Agents symbol are new there. Built: and the logo. Where Light or Champagne was chosen it opens in
+   Paper, where Dark was in Ink, and where Cream was in Auto Paper.
 2. Settings in Paper, then Ink: does the titlebar run into the strip with the tabs, with no band between?
 3. Are the lines too faint, or too strong? (`line`: `0xDEDEDC`, `0x282C33`)
 4. The five tabs, top to bottom: every text on one edge, the marks beside it. In Hands-Free too: those rows are in no picture.
 5. The new font at its smallest, the grey lines under the rows, and the monospaced values.
 6. The Agents symbol, in the tab and in the header: is this the >| you mean?
 7. Auto Paper, with the Mac switched from light to dark while Settings is open.
-8. One old theme he knows: is it as it was, apart from the font and >|?
+8. One old theme he knows: is it as it was, apart from the font, >| and the logo?
 9. The overlay in Paper on a white page, both faces.
+10. Added after the pictures were read: the grey buttons in Ink (`pillFill`, 1.10:1 on the page). Are they seen as
+    buttons, or do the wide ones need an edge?
 
 Two things he will see and should know: the app's logo is a white tile on Ink, as on Dark Glass (question 8), and
-scrolling past the top moves the first line with the page.
+scrolling past the top moves the first line with the page. Built: the first is mended, the logo is the bare diamonds.
 
 **Of the concept, not in this build:** the caller's name in the monospaced face in the overlay; a 1 pt edge around
 the filled overlay; LED Bars in one green; the menu in Paper's colours (macOS draws it); a bare tick for a granted
 permission (it stays in its disc); 12 pt around a line inside a section (10, and 8 in Permissions and Models);
 grey marks (question 7); the four bare diamonds (question 8). The first four are the overlay's and the menu's,
-where the lead's D5 allows no new rule.
+where the lead's D5 allows no new rule. Built: the diamonds are in, in every theme.
 
 ## Reviewed
 
@@ -573,6 +609,9 @@ No two of them contradict each other. The palettes did not change.
 3. The name "Auto Paper"? Meanwhile: as it is.
 4. Monospaced values in every theme, or Paper and Ink only? Meanwhile: every theme (`OWFont.valuesAreMono`).
 5. Header symbols in ink, or gold? Meanwhile: ink (`OWSign`).
-6. Agents symbol: in Apple's >| the tip touches the bar. Right, or with a gap? Meanwhile: Apple's.
+6. Agents symbol: in Apple's >| the tip touches the bar. Right, or with a gap? Answered by the lead on 31 Dec,
+   after the pictures were read: with a gap, in every theme. One constant (`OWSymbol.agents`) brings Apple's back.
 7. Granted, connected, Overlay on: green, or grey as in the concept? Meanwhile: green.
-8. The logo on Ink: the icon with its white tile, or the four bare diamonds? Meanwhile: the icon.
+8. The logo on Ink: the icon with its white tile, or the four bare diamonds? Answered by the owner on 31 Dec:
+   "yes, bare diamond without the surrounding background frame... good catch". Built in every theme; he was asked
+   about Paper and Ink, and that it holds for the others is the lead's reading.
