@@ -322,6 +322,7 @@ struct FirstRunAgentPane: View {
     }
 
     private func connect(_ platform: Platform) {
+        if OWClick.isRepeated { return }   // the page moves after a press, and another agent's button lies here
         let result = ConfigManager.applyHook(for: platform)
         selection.answer = FirstRunAnswer(platform: platform, ok: result.success, message: result.message)
         if result.success { platform.save() }

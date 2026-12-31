@@ -180,6 +180,7 @@ struct AgentsTab: View {
     }
 
     private func connect(_ platform: Platform) {
+        if OWClick.isRepeated { return }   // a double click on Disconnect: Connect comes where it was
         let result = ConfigManager.applyHook(for: platform)
         lastResult = (result.success, result.message, result.success ? nextStep(for: platform) : nil)
         // Keep `selected_platform` pointing at the most recently connected agent —
@@ -189,6 +190,7 @@ struct AgentsTab: View {
     }
 
     private func disconnect(_ platform: Platform) {
+        if OWClick.isRepeated { return }   // a double click on Connect: Disconnect comes where it was
         let result = ConfigManager.disconnect(platform)
         lastResult = (result.success, "\(platform.label): \(result.message)", nil)
         refreshAll()

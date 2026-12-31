@@ -897,6 +897,19 @@ struct OWStatusLine: View {
     }
 }
 
+// MARK: - OWClick
+
+/// For a button whose press puts another button in its place, or moves the page: the second click of a
+/// double click lands on what is there now, which nobody meant to press.
+enum OWClick {
+    /// Whether the second click of a double click is what presses now. The keyboard is another event, and a
+    /// press from VoiceOver or Voice Control is none: `currentEvent` is then still the last one, however old.
+    static var isRepeated: Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseUp, event.clickCount > 1 else { return false }
+        return ProcessInfo.processInfo.systemUptime - event.timestamp < 1
+    }
+}
+
 // MARK: - Button Styles
 
 struct OWPrimaryButtonStyle: ButtonStyle {
