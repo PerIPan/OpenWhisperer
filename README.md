@@ -11,7 +11,7 @@ Full interactive Voice mode for [Claude Code](https://claude.ai/claude-code), [C
   <img src="docs/screenshots/voice.png" width="45%" alt="Settings, Voice tab: voice and volume, the length of spoken replies and when they are spoken">
 </p>
 <p align="center">
-  <img src="docs/screenshots/agents.png" width="45%" alt="Settings, Agents tab: Claude Code, Codex CLI, Pi and Antigravity, each with its own Connect button, the persona, and Integrations closed">
+  <img src="docs/screenshots/agents.png" width="45%" alt="Settings, Agents tab: Claude Code and Antigravity connected, Codex CLI and Pi with a Connect button, the persona, and Integrations closed">
   <img src="docs/screenshots/integrations.png" width="45%" alt="Settings, Agents tab at its end: Integrations open, hcGUI connected, with the link to its GitHub page">
 </p>
 <p align="center">
@@ -186,6 +186,12 @@ The light is also green while such a program has an open stream: a connection on
 **Advanced** — model status (Whisper STT / spoken replies), **Translate to English** (it swaps the speech model, so it lives with the model settings), the TTS server and port (connected agents follow a changed port), delete downloaded models, remove the old Kokoro and Supertonic-3 files (shown only while they are on disk), the events log, and Copy Diagnostics.
 
 **General** (the logo tab, on the right) — version and engine summary, first-run and model-loading progress, **Themes** (Auto Glass, the default · Light Glass · Dark Glass · Auto Paper (Paper in light, Ink in dark) · Paper · Ink · Pastel · Sky; Auto Glass and Auto Paper follow the light and dark setting of the Mac, the others never change; in Auto Paper, Paper and Ink a window is one flat page with thin lines in place of cards; on macOS 14 and 15 a blur takes the place of the glass, which comes with macOS 26; with Reduce Transparency on in macOS, every window is filled), launch at login, the daily update check (with **Check now**), and the permission list (Accessibility, Microphone, and Speech Recognition in Hands-Free). Each permission row opens the matching System Settings pane; the logo tab is badged whenever a grant is missing.
+
+<p align="center">
+  <img src="docs/screenshots/general-paper.png" width="45%" alt="Settings, General tab in Paper: near-black text on a light page, thin lines between the groups, the symbols in the left margin">
+  <img src="docs/screenshots/general-ink.png" width="45%" alt="Settings, General tab in Ink: the same page in warm white text on near-black">
+</p>
+<p align="center"><sub>The General tab in Paper and in Ink, the two themes drawn with lines in place of cards. The theme set here is Auto Paper: Paper in light, Ink in dark. Drawn by the app itself with <code>scripts/screenshots.sh</code>, not taken from a display: the backdrop is drawn by code.</sub></p>
 
 Hover the **ⓘ** on any section, or next to one of the overlay's settings, for in-app help.
 
