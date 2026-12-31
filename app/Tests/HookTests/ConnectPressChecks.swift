@@ -25,13 +25,16 @@ func connectPressFailures() -> [String] {
     if !view.contains("if scrolls { ScrollView { page } } else {") || !view.contains(strip) || !captures(#"(\.answer\b(?! =))"#, in: panes).isEmpty {
         failures.append("setup must draw the answer to Connect in FirstRunView, in a strip under the list, both in one place of 330 pt")
     }
+    if !view.contains("var pane: FirstRunPane = .permissions { didSet { answer = nil } }") {
+        failures.append("FirstRunSelection must forget the answer when the pane changes, or its strip stands under another pane")
+    }
     // It never gets lower: the list would grow, and one that stands at its end would move its rows.
     for line in ["{ tallest = max(tallest, $0) }", "minHeight: tallest,"] where !oneSpaced(panes).contains(line) {
         failures.append("FirstRunAnswerStrip must hold \"\(line)\": a lower answer after a higher one moves the list")
     }
 
     // The rows are sorted when the pane comes, and never by a press.
-    if captures(#"(\bordered\s*=(?!=))"#, in: panes).count != 1 || !oneSpaced(panes).contains(".onAppear { ordered = AgentDetection.orderedByPresence()")
+    if captures(#"(\bordered(?:\s*=(?!=)|\.(?:sort|swapAt|move|reverse|insert|remove|append)))"#, in: panes).count != 1 || !oneSpaced(panes).contains(".onAppear { ordered = AgentDetection.orderedByPresence()")
         || !panes.contains("ForEach(Array(ordered.enumerated()), id: \\.element)") {
         failures.append("setup must sort its agents once, in the pane's .onAppear: Connect makes an agent's folder, and the row would move up")
     }
@@ -45,8 +48,13 @@ func connectPressFailures() -> [String] {
         }
     }
     let controls = code("SettingsControls.swift", in: swiftFiles(in: app))
-    if !controls.contains("static func isRepeated() -> Bool {") || controls.contains("clickCount") {
+    let click = oneSpaced(functionBody(named: "isRepeated", in: controls) ?? "")
+    if click.contains("clickCount") {
         failures.append("OWClick must go by time and place: macOS counts a click from 1 again when the pointer moved 2 pt")
+    }
+    for part in ["event.type == .leftMouseUp, event.timestamp != seen else { return false }", "seen = time", "time - taken.time < NSEvent.doubleClickInterval + 0.2,",
+                 "hypot(place.x - taken.place.x, place.y - taken.place.y) < 10 { return true }", "taken = (time, place)"] where !click.contains(part) {
+        failures.append("OWClick.isRepeated() must hold \"\(part)\"")
     }
     return failures
 }
