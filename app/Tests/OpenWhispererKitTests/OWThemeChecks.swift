@@ -54,12 +54,20 @@ func owThemeFailures() -> [String] {
             failures.append("OWTheme.\(theme.rawValue): must have a light page for light and a dark one for dark")
         }
     }
-    if OWTheme.allCases.filter({ $0.appearance == .followsSystem }) != [.autoGlass, .cream] {
-        failures.append("Auto Glass and Cream, and no other theme, follow the Mac's light and dark setting")
+    if OWTheme.allCases.filter({ $0.appearance == .followsSystem }) != [.autoGlass, .autoPaper, .cream] {
+        failures.append("Auto Glass, Auto Paper and Cream, and no other theme, follow the Mac's light and dark setting")
     }
     if OWTheme.autoGlass.palettes.light != OWTheme.lightGlass.palettes.light
         || OWTheme.autoGlass.palettes.dark != OWTheme.darkGlass.palettes.dark {
         failures.append("Auto Glass must be Light Glass on a light Mac and Dark Glass on a dark one")
+    }
+    // The owner was asked on 31 Dec 2026 about "a Paper/Ink theme that follows the Mac", and said yes.
+    if OWTheme.autoPaper.palettes.light != OWTheme.paper.palettes.light
+        || OWTheme.autoPaper.palettes.dark != OWTheme.ink.palettes.dark {
+        failures.append("Auto Paper must be Paper on a light Mac and Ink on a dark one")
+    }
+    if Array(OWTheme.allCases.dropFirst(3).prefix(3)) != [.autoPaper, .paper, .ink] {
+        failures.append("Auto Paper, Paper and Ink must follow the three glass themes in OWTheme.allCases, in this order: it is the picker's")
     }
     if OWTheme.allCases.filter(\.isGlass) != [.autoGlass, .lightGlass, .darkGlass] {
         failures.append("Auto Glass, Light Glass and Dark Glass, and no other theme, are glass")
@@ -188,7 +196,7 @@ func owThemeFailures() -> [String] {
         failures.append("OWTheme has an empty summary")
     }
     // The themes the explanation names by label, and what the summaries promise about the Mac.
-    for theme in OWTheme.allCases where theme.isGlass || theme.appearance == .followsSystem {
+    for theme in OWTheme.allCases where theme.isGlass || theme.structure == .lines || theme.appearance == .followsSystem {
         if !OWTheme.explanation.contains(theme.label) {
             failures.append("OWTheme.explanation must name \(theme.label), as the picker does")
         }
@@ -291,6 +299,50 @@ func owSurfacesFailures() -> [String] {
                         failures.append("\(at): the sign in \(mark) on a card is \(String(format: "%.2f", ratio)):1, below 3:1")
                     }
                 }
+            }
+        }
+    }
+    return failures
+}
+
+/// The themes whose windows are one flat page with lines (`OWTheme.structure`): which they are, and that
+/// what has no card under it can still be read and seen.
+func owStructureFailures() -> [String] {
+    var failures: [String] = []
+    if OWTheme.allCases.filter({ $0.structure == .lines }) != [.autoPaper, .paper, .ink] {
+        failures.append("Auto Paper, Paper and Ink, and no other theme, are drawn with lines in place of cards")
+    }
+    for theme in OWTheme.allCases where theme.structure == .lines {
+        // On glass a text needs a card or a plate under it, and lines are neither.
+        if theme.isGlass { failures.append("OWTheme.\(theme.rawValue): a theme of lines can't be glass, its text would stand on the desktop") }
+        for (name, p) in [("light", theme.palettes.light), ("dark", theme.palettes.dark)] {
+            let at = "OWTheme.\(theme.rawValue) [\(name)]"
+            // One page: a card, a list or a field of another colour would be a box again.
+            if p.surface != p.page || p.pickerBg != p.page {
+                failures.append("\(at): page, surface and pickerBg must be one colour, the flat page")
+            }
+            let isDark = relativeLuminance(p.page) < 0.2
+            // The titlebar's text is black at 85% in a light window, white in a dark one.
+            let title = mix(isDark ? 0xFFFFFF : 0x000000, over: p.pillFill, 0.85)
+            var pairs: [(String, Double, Double)] = [
+                ("ink on the strip of tabs", contrastRatio(p.ink, p.pillFill), 4.5),
+                ("inkFaint on the strip", contrastRatio(p.inkFaint, p.pillFill), 4.5),
+                ("the window's title on its strip", contrastRatio(title, p.pillFill), 4.5),
+                ("onAccent on the button for the next step", contrastRatio(p.onAccent, p.accent), 4.5),
+                ("ink on an error badge", contrastRatio(p.ink, mix(p.recording, over: p.page, OWTheme.tintOpacity)), 4.5),
+                // Signs: a tick in the margin, and the edge of an empty checkbox or of a field.
+                ("live on the page", contrastRatio(p.live, p.page), 3),
+                ("checkboxBorder on the page", contrastRatio(p.checkboxBorder, p.page), 3),
+            ]
+            // Every button is the same grey, a darker one while it is held down, and what it is for is said by
+            // the colour of its words. On the strip, inkSoft is a tab, accentDeep the line under the selected one
+            // and warn the attention dot.
+            for (word, color) in [("inkSoft", p.inkSoft), ("accentDeep", p.accentDeep), ("warn", p.warn), ("recording", p.recording)] {
+                pairs.append(("\(word) on a button and on the strip", contrastRatio(color, p.pillFill), 4.5))
+                pairs.append(("\(word) on a button held down", contrastRatio(color, p.line), 4.5))
+            }
+            for (pair, ratio, needed) in pairs where ratio < needed {
+                failures.append("\(at): \(pair) is \(String(format: "%.2f", ratio)):1, below \(needed):1")
             }
         }
     }

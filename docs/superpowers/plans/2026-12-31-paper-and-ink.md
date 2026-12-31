@@ -27,10 +27,10 @@ what was changed and why.
 - [x] 0.5 The two documents are committed
 
 **1. Kit: the themes, the rule, the checks**
-- [ ] 1.1 Patch 1 applied
-- [ ] 1.2 Kit tests pass, build passes, HookTests pass
-- [ ] 1.3 Each new check seen to fail once
-- [ ] 1.4 Commit
+- [x] 1.1 Patch 1 applied
+- [x] 1.2 Kit tests pass, build passes, HookTests pass
+- [x] 1.3 Each new check seen to fail once
+- [x] 1.4 Commit
 
 **2a. One face for the closed lists**
 - [ ] 2a.1 Patch 2a applied, build and tests pass
@@ -165,7 +165,9 @@ A failure prints `❌` lines and ends with 1.
 - **0.5** `docs(plan): Paper and Ink, design and plan`
 
 **Differed:** 0.4 names no picture. Each of the four sets was drawn six times and every picture was the same file
-each time, those with a spinner too (`$R/unstable.txt`), so any `differs:` against `$R/0-…` is a real change.
+each time, those with a spinner too (`$R/unstable.txt`). A single letter can still get other soft edges when the
+same run drew something else before it (seen between Ink and Auto Paper's dark half, a box of 5 x 20 px):
+`$R/where.py A B` says where two pictures differ.
 
 ## Phase 1. Kit: the themes, the rule, the checks
 

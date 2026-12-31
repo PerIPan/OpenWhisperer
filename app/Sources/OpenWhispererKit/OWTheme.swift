@@ -56,6 +56,9 @@ public struct OWPalette: Sendable, Equatable {
 /// shows through it (`OWSurfaces`); in every other theme the windows are solid. Light Glass was the
 /// default of 2.2.1, Champagne from 2.0.1 to 2.2.0.
 ///
+/// **Auto Paper** is **Paper** or **Ink** in the same way (owner, 31 Dec 2026). The three are solid,
+/// and their windows are drawn with lines instead of cards (`structure`).
+///
 /// The order of the cases is the order of the picker, and the default leads it, as in the Mode
 /// pickers.
 ///
@@ -72,6 +75,9 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     case autoGlass = "autoglass"
     case lightGlass = "lightglass"
     case darkGlass = "darkglass"
+    case autoPaper = "autopaper"
+    case paper
+    case ink
     case cream
     case light
     case dark
@@ -89,6 +95,9 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         case .lightGlass: return "Light Glass"
         case .darkGlass: return "Dark Glass"
         case .autoGlass: return "Auto Glass"
+        case .autoPaper: return "Auto Paper"
+        case .paper: return "Paper"
+        case .ink: return "Ink"
         case .cream: return "Cream"
         case .light: return "Light"
         case .dark: return "Dark"
@@ -108,9 +117,9 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     /// `default:` stood here, and a new dark theme would silently have had light controls.
     public var appearance: Appearance {
         switch self {
-        case .autoGlass, .cream: return .followsSystem
-        case .darkGlass, .dark: return .dark
-        case .lightGlass, .light, .pastel, .champagne, .sky: return .light
+        case .autoGlass, .autoPaper, .cream: return .followsSystem
+        case .darkGlass, .ink, .dark: return .dark
+        case .lightGlass, .paper, .light, .pastel, .champagne, .sky: return .light
         }
     }
 
@@ -118,7 +127,25 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public var isGlass: Bool {
         switch self {
         case .lightGlass, .darkGlass, .autoGlass: return true
-        case .cream, .light, .dark, .pastel, .champagne, .sky: return false
+        case .autoPaper, .paper, .ink, .cream, .light, .dark, .pastel, .champagne, .sky: return false
+        }
+    }
+
+    /// How a window is put together.
+    public enum Structure: Sendable, Equatable {
+        /// Every group of settings stands on a card of its own, on the page.
+        case cards
+        /// One flat page: a line across the window between two groups, no card, no shadow, and the
+        /// marks in the margin, so that every text begins on one edge.
+        case lines
+    }
+
+    /// Asked by the shared pieces the windows are made of, never by what a window says or does: the
+    /// rows, their words and their order are the same in every theme. Exhaustive, as `isGlass` is.
+    public var structure: Structure {
+        switch self {
+        case .autoPaper, .paper, .ink: return .lines
+        case .autoGlass, .lightGlass, .darkGlass, .cream, .light, .dark, .pastel, .champagne, .sky: return .cards
         }
     }
 
@@ -136,6 +163,12 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
             return "Near-black cards on smoked glass, edged in champagne gold. What is behind a window shows around them. Stays dark whatever your Mac is set to."
         case .autoGlass:
             return "Light Glass or Dark Glass, as your Mac is set."
+        case .autoPaper:
+            return "Paper or Ink, as your Mac is set."
+        case .paper:
+            return "Near-black text on flat paper, thin lines in place of cards. Stays light whatever your Mac is set to."
+        case .ink:
+            return "Warm white text on flat near-black, thin lines in place of cards. Stays dark whatever your Mac is set to."
         case .cream:
             return "The original warm cream and gold. Light or dark, as your Mac is set."
         case .light:
@@ -160,7 +193,8 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     /// Under the ⓘ of Settings → General → Themes.
     public static let explanation = "The colours of Settings, the app's other windows and the overlay. "
         + "In Light Glass, Dark Glass and Auto Glass, what is behind a window shows through it, and text stays on cards and plates of the theme's colour. "
-        + "Auto Glass and Cream follow your Mac's light and dark setting; every other theme never changes. "
+        + "In Auto Paper, Paper and Ink a window is one flat page, with thin lines in place of cards. "
+        + "Auto Glass, Auto Paper and Cream follow your Mac's light and dark setting; every other theme never changes. "
         + "With Reduce Transparency on in macOS, every window is filled."
 
     /// Parse a persisted value, falling back to the default for anything unrecognised so a
@@ -178,6 +212,9 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         case .lightGlass: return (Self.lightGlassPalette, Self.lightGlassPalette)
         case .darkGlass: return (Self.darkGlassPalette, Self.darkGlassPalette)
         case .autoGlass: return (Self.lightGlassPalette, Self.darkGlassPalette)
+        case .autoPaper: return (Self.paperPalette, Self.inkPalette)
+        case .paper: return (Self.paperPalette, Self.paperPalette)
+        case .ink: return (Self.inkPalette, Self.inkPalette)
         case .cream: return (Self.creamLight, Self.creamDark)
         case .light: return (Self.neutralLight, Self.neutralLight)
         case .dark: return (Self.neutralDark, Self.neutralDark)
@@ -221,6 +258,28 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
         ink: 0xF6F4F0, inkSoft: 0xC6C8CD, inkFaint: 0xA2A6AE,
         accent: 0xD6B47E, accentDeep: 0xE8CB98, onAccent: 0x17130C,
         pillFill: 0x272B33, pickerBg: 0x1E222A, pickerBorder: 0x5F5748, checkboxBorder: 0x7F7969,
+        recording: 0xFF8B80, warn: 0xF7AE5A, live: 0x6FD08C)
+
+    // Paper and Ink are one design: a flat page, near-black or warm white text on it, and lines. The
+    // page, a list and a field are one colour (`surface` and `pickerBg` are `page`), so what is a
+    // control is told by its edge. `pillFill` is the one other ground: a button, and the strip with the
+    // window's title and the tabs. The gold and the three colours of state are those of Light Glass and
+    // Dark Glass: `OWThemeChecks` had already found them readable as text on a light and a dark ground.
+
+    /// Paper: a page a shade off white, neutral greys, champagne gold.
+    static let paperPalette = OWPalette(
+        page: 0xFCFCFB, surface: 0xFCFCFB, line: 0xDEDEDC,
+        ink: 0x17181A, inkSoft: 0x565B62, inkFaint: 0x5F656C,
+        accent: 0xC8A672, accentDeep: 0x78581F, onAccent: 0x17181A,
+        pillFill: 0xEEEEED, pickerBg: 0xFCFCFB, pickerBorder: 0xC6C7C5, checkboxBorder: 0x868A90,
+        recording: 0xB02A2A, warn: 0x8E4E00, live: 0x2F7D46)
+
+    /// Ink: the same at night. Near-black, not black, and warm white text.
+    static let inkPalette = OWPalette(
+        page: 0x0F1114, surface: 0x0F1114, line: 0x282C33,
+        ink: 0xF4F2EE, inkSoft: 0xC2C5CA, inkFaint: 0x9A9FA7,
+        accent: 0xD6B47E, accentDeep: 0xE8CB98, onAccent: 0x17181A,
+        pillFill: 0x181B20, pickerBg: 0x0F1114, pickerBorder: 0x3A3F48, checkboxBorder: 0x757B84,
         recording: 0xFF8B80, warn: 0xF7AE5A, live: 0x6FD08C)
 
     /// Open Whisperer's own identity, unchanged from 1.x.
