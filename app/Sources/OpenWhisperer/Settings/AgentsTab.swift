@@ -15,7 +15,7 @@ struct AgentsTab: View {
     @State private var selectedPersona = VoicePersona.automatic
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        OWSections {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
                     OWCardHeader(title: "Coding agents", icon: "chevron.right.to.line",

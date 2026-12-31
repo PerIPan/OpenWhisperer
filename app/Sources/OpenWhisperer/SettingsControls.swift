@@ -20,8 +20,8 @@ struct OWCard<Content: View>: View {
         content
             // Every card as wide as the tab, whatever it holds.
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(ThemeManager.drawsLines ? OWLines.section
+                                             : EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14))
             .background(OWCardFace())
     }
 }
@@ -42,6 +42,24 @@ struct OWAppLogo: View {
     }
 }
 
+// MARK: - OWSign
+
+/// The symbol of a card's header, or of a row that names a part of the app.
+struct OWSign: View {
+    let symbol: String
+    /// On the flat page a row's symbol is as grey as the row's text, so that it weighs less than a title's.
+    var inRow = false
+
+    var body: some View {
+        let lines = ThemeManager.drawsLines
+        Image(systemName: symbol)
+            // accentDeep at full opacity: bright accent at 0.75 on white is ~1.9:1. In a theme of lines
+            // it stands alone in the margin: the size of the text beside it, and the ink of a title.
+            .font(.system(size: lines ? 13 : 10, weight: lines ? .regular : .semibold))
+            .foregroundColor(!lines ? OWColor.accentDeep : (inRow ? OWColor.inkSoft : OWColor.ink))
+    }
+}
+
 // MARK: - OWCardHeader
 
 struct OWCardHeader: View {
@@ -51,13 +69,12 @@ struct OWCardHeader: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 1)
-                .fill(OWColor.accent)
-                .frame(width: 2, height: 13)
-            Image(systemName: icon)
-                // accentDeep at full opacity: bright accent at 0.75 on white is ~1.9:1.
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(OWColor.accentDeep)
+            if !ThemeManager.drawsLines {
+                RoundedRectangle(cornerRadius: 1)
+                    .fill(OWColor.accent)
+                    .frame(width: 2, height: 13)
+            }
+            OWSign(symbol: icon).owMark(spacing: 6)
             // The brand serif, at the top of the type scale, in full ink — headers were
             // 11pt inkSoft, i.e. lighter than the content beneath them.
             Text(title)
@@ -67,6 +84,7 @@ struct OWCardHeader: View {
                 OWInfoTip(text: help, subject: title)
             }
         }
+        .owMarkedRow(spacing: 6)
     }
 }
 
@@ -87,7 +105,7 @@ struct OWInfoTip: View {
         Button { show = true } label: {
             Image(systemName: "info.circle")
                 .font(.system(size: 11))
-                .foregroundColor(OWColor.accentDeep)
+                .foregroundColor(ThemeManager.drawsLines ? OWColor.inkFaint : OWColor.accentDeep)
                 .contentShape(Rectangle())
         }
             .buttonStyle(.plain)
@@ -136,7 +154,7 @@ struct OWInternalDivider: View {
     var body: some View {
         Rectangle()
             .fill(OWColor.line)
-            .frame(height: 0.5)
+            .frame(height: ThemeManager.drawsLines ? 1 : 0.5)
     }
 }
 
@@ -369,7 +387,7 @@ struct OWSearchablePicker: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: 9, weight: .bold))
                     .frame(width: 12)
-                    .foregroundColor(OWColor.accent)
+                    .foregroundColor(OWColor.listTick)
                     .opacity(option.id == selection ? 1 : 0)
                 Text(isSearching ? option.resolvedSearchLabel : option.label)
                     .font(OWFont.body(11))
@@ -494,7 +512,7 @@ struct OWAppPicker: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: 9, weight: .bold))
                     .frame(width: 12)
-                    .foregroundColor(OWColor.accent)
+                    .foregroundColor(OWColor.listTick)
                     .opacity(id == selection ? 1 : 0)
                 Text(label)
                     .font(OWFont.body(11))
@@ -516,24 +534,21 @@ struct OWAppPicker: View {
 struct OWCheckbox: View {
     let label: String
     @Binding var isOn: Bool
-    var tint: Color = OWColor.accent
 
     var body: some View {
         Button {
             isOn.toggle()
         } label: {
-            HStack(spacing: 5) {
+            let lines = ThemeManager.drawsLines
+            let shape = RoundedRectangle(cornerRadius: lines ? 3 : 4, style: .continuous)
+            HStack(spacing: lines ? 8 : 5) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(isOn ? tint : Color.clear)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .strokeBorder(
-                                    isOn ? tint : OWColor.checkboxBorder,
-                                    lineWidth: 1
-                                )
-                        )
-                        .frame(width: 13, height: 13)
+                    shape
+                        .fill(isOn ? OWColor.accent : Color.clear)
+                        .overlay(shape.strokeBorder(
+                            isOn ? (lines ? OWColor.accentDeep : OWColor.accent) : OWColor.checkboxBorder,
+                            lineWidth: 1))
+                        .frame(width: lines ? 14 : 13, height: lines ? 14 : 13)
                     if isOn {
                         Image(systemName: "checkmark")
                             .font(.system(size: 8, weight: .bold))
@@ -582,15 +597,17 @@ struct ModernStatusRow: View {
     let status: VoiceServerStatus
 
     var body: some View {
+        let lines = ThemeManager.drawsLines
         HStack(spacing: 8) {
             ZStack {
                 Circle()
-                    .fill(dotColor.opacity(0.18))
+                    .fill(dotColor.opacity(lines ? 0 : 0.18))
                     .frame(width: 18, height: 18)
                 Circle()
                     .fill(dotColor)
                     .frame(width: 7, height: 7)
             }
+            .owMark(spacing: 8)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
@@ -607,14 +624,15 @@ struct ModernStatusRow: View {
 
             Text(":\(port)")
                 .font(OWFont.value())
-                .foregroundColor(OWColor.inkSoft)
-                .padding(.horizontal, 5)
+                .foregroundColor(OWColor.value)
+                .padding(.horizontal, lines ? 0 : 5)
                 .padding(.vertical, 2)
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(OWColor.pillFill)
+                        .fill(lines ? Color.clear : OWColor.pillFill)
                 )
         }
+        .owMarkedRow(spacing: 8)
         .padding(.vertical, 4)
         // On screen only the dot's colour says it.
         .accessibilityElement(children: .combine)
@@ -644,7 +662,7 @@ struct OWSlider: View {
     var onCommit: (() -> Void)? = nil
 
     private static let knob: CGFloat = 13
-    private static let track: CGFloat = 4
+    private var track: CGFloat { ThemeManager.drawsLines ? 2 : 4 }
 
     var body: some View {
         GeometryReader { geo in
@@ -655,10 +673,10 @@ struct OWSlider: View {
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(OWColor.track)
-                    .frame(height: Self.track)
+                    .frame(height: track)
                 Capsule()
-                    .fill(OWColor.accent)
-                    .frame(width: x + Self.knob / 2, height: Self.track)
+                    .fill(ThemeManager.drawsLines ? OWColor.accentDeep : OWColor.accent)
+                    .frame(width: x + Self.knob / 2, height: track)
                 Circle()
                     .fill(OWColor.surface)
                     .overlay(Circle().stroke(OWColor.accentDeep, lineWidth: 1.5))
@@ -716,13 +734,7 @@ struct OWTextField: View {
             .font(OWFont.value())
             .foregroundColor(OWColor.ink)
             .frame(minHeight: 16)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 6).fill(OWColor.pickerBg))
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(isError ? OWColor.danger : OWColor.pickerBorder, lineWidth: 1)
-            )
+            .owFieldFace(isError: isError)
     }
 }
 
@@ -736,11 +748,17 @@ struct OWPermissionRow: View {
     @State private var isHovered = false
 
     var body: some View {
+        let lines = ThemeManager.drawsLines
+        // On a card a missing grant fills its row. On the flat page the triangle in the margin and
+        // "Grant" say it, and the row under the pointer is filled a little past its text.
+        let fill: Color = !granted && !lines ? OWColor.warn.opacity(0.10)
+            : (isHovered ? OWColor.pillFill.opacity(lines ? 1 : 0.6) : .clear)
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                     .font(.system(size: 10))
                     .foregroundColor(granted ? OWColor.live : OWColor.warn)
+                    .owMark(spacing: 6)
                 Text(label)
                     .font(OWFont.body(11))
                     .foregroundColor(granted ? OWColor.inkSoft : OWColor.ink)
@@ -754,12 +772,13 @@ struct OWPermissionRow: View {
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundColor(OWColor.inkFaint)
             }
-            .padding(.horizontal, 6)
+            .owMarkedRow(spacing: 6)
+            .padding(.horizontal, lines ? 0 : 6)
             .padding(.vertical, 4)
             .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(!granted ? OWColor.warn.opacity(0.10)
-                                   : (isHovered ? OWColor.pillFill.opacity(0.6) : Color.clear))
+                RoundedRectangle(cornerRadius: lines ? OWLines.corner : 6)
+                    .fill(fill)
+                    .padding(.horizontal, lines ? -6 : 0)
             )
             .contentShape(Rectangle())
         }
@@ -784,11 +803,13 @@ struct OWStatusLine: View {
                 .font(.system(size: 10))
                 .foregroundColor(iconColor)
                 .accessibilityHidden(true)
+                .owMark(spacing: 6)
             Text(line.text)
                 .font(OWFont.body(11))
                 .foregroundColor(line.kind == .problem ? OWColor.ink : OWColor.inkSoft)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        .owMarkedRow(spacing: 6)
     }
 
     private var icon: String {
@@ -817,7 +838,7 @@ struct OWPrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: ThemeManager.drawsLines ? OWLines.corner : 7, style: .continuous)
                     .fill(OWColor.accent.opacity(configuration.isPressed ? 0.85 : 1.0))
             )
             .foregroundColor(OWColor.onAccent)
@@ -832,15 +853,18 @@ struct OWRowButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let color: Color = tinted ? OWColor.success : (urgent ? OWColor.warn : OWColor.inkSoft)
+        let lines = ThemeManager.drawsLines
+        let pressed = configuration.isPressed
+        // On the flat page every button is the same grey, and what it is for is said by the colour of its words.
+        let fill = lines ? (pressed ? OWColor.line : OWColor.pillFill)
+            : (tinted || urgent ? color.opacity(pressed ? 0.22 : OWTheme.tintOpacity)
+                                : OWColor.pillFill.opacity(pressed ? 1.0 : 0.7))
         configuration.label
             .font(OWFont.body(11))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, lines ? 9 : 8)
+            .padding(.vertical, lines ? 4.5 : 5)   // 26 pt, as the lists
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(tinted || urgent
-                          ? color.opacity(configuration.isPressed ? 0.22 : OWTheme.tintOpacity)
-                          : OWColor.pillFill.opacity(configuration.isPressed ? 1.0 : 0.7))
+                RoundedRectangle(cornerRadius: lines ? OWLines.corner : 6, style: .continuous).fill(fill)
             )
             .foregroundColor(color)
             .contentShape(RoundedRectangle(cornerRadius: 6))
@@ -868,8 +892,7 @@ struct PortField: View {
                     .font(OWFont.body(11))
                     .frame(minWidth: 60, alignment: .leading)
             }
-            TextField("", text: $text)
-                .textFieldStyle(.roundedBorder)
+            field
                 .font(OWFont.value())
                 .frame(width: 70)
                 .accessibilityLabel("Port")
@@ -886,6 +909,18 @@ struct PortField: View {
                     let portStr = "\(newPort)"
                     if text != portStr { text = portStr }
                 }
+        }
+    }
+
+    /// The system's bezel on a card, the app's own field on the flat page. A text field's style can't be
+    /// chosen by a value, so this is a branch: the text is kept above it.
+    @ViewBuilder
+    private var field: some View {
+        if ThemeManager.drawsLines {
+            TextField("", text: $text).textFieldStyle(.plain).frame(minHeight: 16)
+                .owFieldFace(isError: !isValid && !text.isEmpty)
+        } else {
+            TextField("", text: $text).textFieldStyle(.roundedBorder)
         }
     }
 }

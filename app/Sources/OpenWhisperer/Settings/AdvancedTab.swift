@@ -20,7 +20,7 @@ struct AdvancedTab: View {
     @State private var oldVoiceFilesRemovedBanner = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        OWSections {
             OWCard {
                 VStack(alignment: .leading, spacing: 8) {
                     OWCardHeader(title: "Models", icon: "cpu",

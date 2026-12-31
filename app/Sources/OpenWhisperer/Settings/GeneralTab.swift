@@ -19,7 +19,7 @@ struct GeneralTab: View {
     @State private var diagnosticsCopied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        OWSections {
             modelLoadingBanner
             serverProblemBanner
             voiceProblemBanner

@@ -17,7 +17,7 @@ struct VoiceTab: View {
     @State private var voiceSections: [OWPickerSection] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        OWSections {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
                     OWCardHeader(title: "Sound", icon: "speaker.wave.2.fill",
@@ -101,7 +101,7 @@ struct VoiceTab: View {
                             .help("How loud replies are read aloud. 1× is normal; higher may clip.")
                             Text(SettingsData.multiplierLabel(selectedVolume))
                                 .font(OWFont.value())
-                                .foregroundColor(OWColor.inkSoft)
+                                .foregroundColor(OWColor.value)
                                 .frame(width: 40, alignment: .trailing)
                         }
                         .frame(maxWidth: .infinity)

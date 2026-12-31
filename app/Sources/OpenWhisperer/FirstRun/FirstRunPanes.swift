@@ -235,7 +235,7 @@ struct FirstRunAgentPane: View {
     @State private var lastResult: (platform: Platform, ok: Bool, message: String)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        OWSections(gap: 10) {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(ordered.enumerated()), id: \.element) { index, platform in

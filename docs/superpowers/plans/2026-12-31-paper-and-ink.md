@@ -50,13 +50,13 @@ what was changed and why.
 - [x] 3.1 Patch 3 applied, build and tests pass
 - [x] 3.2 Looked at: the tab and the header, in Light Glass and Dark
 - [x] 3.3 Commit
-- [ ] 3.4 The reference pictures for phases 4 to 6, drawn twice
+- [x] 3.4 The reference pictures for phases 4 to 6, drawn twice
 
 **4. Lines: the shared pieces and the tab bar**
-- [ ] 4.1 Patch 4 applied, build and tests pass
-- [ ] 4.2 The five old themes are the same as in 3.4
-- [ ] 4.3 Auto Paper looked at: strip, tab bar, sections, controls
-- [ ] 4.4 Commit
+- [x] 4.1 Patch 4 applied, build and tests pass
+- [x] 4.2 The five old themes are the same as in 3.4
+- [x] 4.3 Auto Paper looked at: strip, tab bar, sections, controls
+- [x] 4.4 Commit
 
 **5. Every window, one after the other**
 - [ ] 5.1 Dictation
@@ -1265,6 +1265,8 @@ index a5cab20..fef5679 100755
   `$R/3b-<theme>`; `same "$R/3-<theme>" "$R/3b-<theme>"` names the pictures that never come out the same twice
   (those with a spinner). Only they may differ later.
 
+**Differed:** 3.4 names no picture: all 198 pictures of the five themes came out the same twice, so in phase 4 none may differ.
+
 ~~~~diff phase-3
 diff --git a/app/Sources/OpenWhisperer/Settings/AgentsTab.swift b/app/Sources/OpenWhisperer/Settings/AgentsTab.swift
 index 1e370a3..e5cf727 100644
@@ -1338,6 +1340,10 @@ index 690907b..c3e8446 100644
 
   Marks in the tabs' own rows are still inside the text here: that is phase 5.
 - **4.4** `feat(ui): windows drawn with lines in Auto Paper, Paper and Ink`
+
+**Differed:** 4.3, two numbers. "Delete downloaded models…" is 26.5 pt high, not 26: its symbol is half a point higher than the
+line of text, in a theme of cards too. And as Advanced opens, the port's field has no darker edge than a list, because it is disabled
+while the server runs; `…-settings-advanced-problems.png` shows it enabled, with the darker edge.
 
 ~~~~diff phase-4
 diff --git a/app/Sources/OpenWhisperer/FirstRun/FirstRunPanes.swift b/app/Sources/OpenWhisperer/FirstRun/FirstRunPanes.swift

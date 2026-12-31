@@ -27,7 +27,7 @@ struct DictationTab: View {
     @State private var saveDebounce: DispatchWorkItem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        OWSections {
             howYouTalkCard
             languageCard
             appFocusCard

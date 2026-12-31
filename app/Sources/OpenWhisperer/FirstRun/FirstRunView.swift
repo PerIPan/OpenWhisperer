@@ -34,7 +34,7 @@ struct FirstRunView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header.owPlate()
+            header.owTopStrip()
             Divider().overlay(OWColor.line)
 
             if scrolls {

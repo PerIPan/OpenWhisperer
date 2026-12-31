@@ -140,7 +140,7 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
     for line in [
         "static var isGlassTheme: Bool { shared.look.isGlassTheme }",
         "let reduces = options.accessibilityDisplayShouldReduceTransparency",
-        "isGlassTheme: theme.isGlass, reducesTransparency: reduces)",
+        "structure: theme.structure,\n            isGlassTheme: theme.isGlass, reducesTransparency: reduces)",
         "registrar.access(self, keyPath: \\.look)",
         "forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main\n        ) { [weak self] _ in self?.apply() }",
     ] where !manager.contains(line) {
@@ -152,9 +152,10 @@ private func windowGlassFailures(in code: [String: String], count: (String, Stri
     }
     let ground = functionBody(named: "paintGround", in: manager) ?? ""
     for line in ["let glass = backdrop != nil && surfaces.isGlass", "window.isOpaque = !glass",
-                 "window.backgroundColor = glass ? groundClear :", "window.titlebarAppearsTransparent = glass"]
+                 "window.backgroundColor = glass ? groundClear :", "let drawsTitlebar = glass || drawsLines\n",
+                 "window.titlebarAppearsTransparent = drawsTitlebar\n"]
     where !ground.contains(line) {
-        failures.append("ThemeManager.paintGround must hold \"\(line)\": a window is see-through only while its backdrop draws glass")
+        failures.append("ThemeManager.paintGround must hold \"\(line)\": a window is see-through only while its backdrop draws glass, and its titlebar is the backdrop's there and in the themes of lines only")
     }
     if count(#"\.isOpaque\s*="#, manager) != 1 || count(#"\.titlebarAppearsTransparent\s*="#, manager) != 1 {
         failures.append("ThemeManager must decide in one place, paintGround, whether a window is see-through")

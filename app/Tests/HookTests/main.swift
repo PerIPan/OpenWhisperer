@@ -52,6 +52,7 @@ failures += jqBundleFailures()
 failures += bundledLicencesFailures()
 failures += bundledFontFailures()
 failures += valueWidthFailures()
+failures += linesStructureFailures()
 failures += appWordsFailures()
 
 if failures.isEmpty {

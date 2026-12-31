@@ -22,6 +22,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             OWTabBar(selection: $selection.tab, needsAttention: needsAttention)
+                .zIndex(1)   // in a theme of lines the first section's line falls on the bar's own
 
             if scrolls {
                 ScrollView { tab }
@@ -43,7 +44,8 @@ struct SettingsView: View {
             case .advanced:  AdvancedTab()
             }
         }
-        .padding(18)
+        // A theme of lines draws from edge to edge: its sections bring their own margins.
+        .padding(ThemeManager.drawsLines ? 0 : 18)
         .frame(width: Self.contentWidth, alignment: .topLeading)
     }
 

@@ -82,7 +82,7 @@ enum OWColor {
     static var success: Color { accentDeep }
     /// A button drawn as a link. The system's blue, but in a glass theme a colour the contrast checks
     /// cover: the gold of its other details, with Reduce Transparency too.
-    static var link: Color { ThemeManager.isGlassTheme ? accentDeep : Color(nsColor: .linkColor) }
+    static var link: Color { ThemeManager.isGlassTheme ? accentDeep : (ThemeManager.drawsLines ? ink : Color(nsColor: .linkColor)) }
     // Fills
     static var pillFill: Color { token(\.pillFill) }
     static var pickerBg: Color { token(\.pickerBg) }
@@ -90,12 +90,17 @@ enum OWColor {
     static var checkboxBorder: Color { token(\.checkboxBorder) }
     // Details of the controls that the glass themes draw in their own way.
     /// The empty part of a slider. On a white card the plain fill is hardly there.
-    static var track: Color { ThemeManager.isGlassTheme ? checkboxBorder.opacity(0.4) : pillFill }
+    static var track: Color { ThemeManager.isGlassTheme ? checkboxBorder.opacity(0.4) : (ThemeManager.drawsLines ? pickerBorder : pillFill) }
     /// The edge of a control that opens a list. Softer than a checkbox's, which has nothing but
     /// its edge: here the words and the arrows say what it is.
-    static var listBorder: Color { ThemeManager.isGlassTheme ? pickerBorder : checkboxBorder }
+    static var listBorder: Color { ThemeManager.isGlassTheme ? pickerBorder : (ThemeManager.drawsLines ? pickerBorder : checkboxBorder) }
     /// The arrows on it: the gold that can be seen on a white card.
-    static var listArrows: Color { ThemeManager.isGlassTheme ? accentDeep : accent.opacity(0.6) }
+    static var listArrows: Color { ThemeManager.isGlassTheme ? accentDeep : (ThemeManager.drawsLines ? inkFaint : accent.opacity(0.6)) }
+    /// The tick beside the chosen row of a list. `accent` is a fill: on Paper's page it is 2.2:1.
+    static var listTick: Color { ThemeManager.drawsLines ? accentDeep : accent }
+    /// A value alone in its place: a port, the volume, a count, a version, an engine's name. On the flat page it
+    /// is ink among grey text; on a card it is as grey as the text around it.
+    static var value: Color { ThemeManager.drawsLines ? ink : inkSoft }
     // Status semantics — warm equivalents of system red/amber/green so dots + badges don't
     // clash with the palette (the system colors are especially jarring in dark mode).
     static var recording: Color { token(\.recording) }
