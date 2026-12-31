@@ -15,18 +15,18 @@ Three themes drawn with lines in place of cards, a new font in every theme, a lo
 
 **In every theme**
 - **Text is set in Hanken Grotesk,** in the windows and in the overlay. It was Outfit. The headings in Settings stay in Fraunces.
-- **What was chosen or measured is monospaced:** the choice a closed list shows, the volume, the port, the version and the number of vocabulary terms. In Auto Paper, Paper and Ink the names of the two engines in Settings → General too.
-- **The logo in Settings is the four diamonds alone,** without the white tile around them. The app's icon is unchanged.
+- **What was chosen or measured is monospaced:** the choice a closed list shows, an app's name typed for App Focus, the volume, the port, the version and the number of vocabulary terms. In Auto Paper, Paper and Ink the names of the two engines in Settings → General too.
+- **The logo in Settings is the four diamonds alone,** without the white tile around them. On the coloured ground of the selected tab they take its text colour. The app's icon is unchanged.
 - **The Agents tab has a new symbol,** a > before a line, in place of the wand.
 
 **Connecting an agent**
-- **In first-run setup, the answer to Connect is scrolled into view.** What to do next stood below the part of the page that shows: for Codex, that the hook has to be approved once.
-- **A double click on Connect connects that agent only, and it stays connected.** In Settings → Agents the second click pressed Disconnect, which had taken Connect's place. In first-run setup it could connect another agent.
+- **In first-run setup, the answer to Connect stays in view,** in a strip under the list of agents. What to do next stood below the part of the page that shows: for Codex, that the hook has to be approved once. The list keeps its place and its order: an agent that was not found on the Mac could move up the list when it was connected.
+- **A double click on Connect or Disconnect presses that button only.** In Settings → Agents the second click could press the other one, which had taken its place: a new connection was removed again, a removed one came back. In first-run setup it could connect another agent.
 
 **Building from source**
-- **An app built with `build-dmg.sh` has the titlebar of a release.** The script writes into the app which macOS SDK it was built with. With Swift 6.4.2 the app said 14.0 there, and macOS 27.2 drew its windows with a lower titlebar and the title in the middle.
+- **An app built with `build-dmg.sh` has the titlebar of a release.** The script writes into the app which macOS SDK it was built with. With Swift 6.4.2 the app said 14.0 there, and macOS 27.2 drew its windows with a titlebar 4 points less high and the title in the middle.
 
-**Known:** a copy that was set to Cream, with **Overlay face** set to **Theme colour** and the style LED Bars, Graph or Curtain, now draws them on Paper's light page on a Mac set to light, where they stood on a dark one. In LED Bars and Curtain, yellow and green are faint there. The way round is **Glass** in Settings → Dictation → **Overlay face**.
+**Known:** a copy that was set to Cream, with **Overlay face** set to **Theme colour** or with Reduce Transparency on in macOS, and the style LED Bars, Graph or Curtain, now draws them on Paper's light page on a Mac set to light, where they stood on a dark one. In LED Bars and Curtain, yellow and green are faint there. The way round is **Glass** in Settings → Dictation → **Overlay face**; with Reduce Transparency on, it is the style **Wave** or the theme **Ink**.
 
 **After the update:** a copy whose theme was never picked opens in Auto Glass, as in 2.3.0, and a picked theme that is still there is kept. Accessibility and Microphone have to be allowed again, as after every update ([how](#first-launch-on-a-new-mac)). The agents' hooks and Pi's extension are unchanged since 2.1.2: nothing to approve or reload. After an update from 2.1.1 or older, run `/reload` in Pi.
 
