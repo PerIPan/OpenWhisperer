@@ -3574,7 +3574,33 @@ it has no guard at all:
 - [x] The version, 2.3.1, in both keys of `Info.plist` (2e14b4d)
 - [x] The release note, in the README and in `CHANGELOG.md`: also what a stored Light, Dark, Cream or Champagne opens in, and the way round for LED Bars (2e14b4d)
 - [x] The README's seven pictures drawn again, with `scripts/screenshots.sh`, and two new ones, General in Paper and in Ink (757beab)
-- [ ] The pull request, its checks, the merge
-- [ ] The tag, the DMG from GitHub's build, looked at before it is published (its version, the SDK it records, the fonts and licences in it), and the release page
-- [ ] The website: the entry in its changelog, the links to the DMG, its copies of the pictures
+- [x] The pull request, its checks, the merge (#68, squashed into main as 27e9f98; GitHub's check green on 4278028)
+- [x] The tag, the DMG from GitHub's build, looked at before it is published (its version, the SDK it records, the fonts and licences in it), and the release page
+- [x] The website: the entry in its changelog, the links to the DMG, its copies of the pictures
 - [ ] The owner's laptop: what to look at first is the design, section 10
+
+## 2.3.1 is out (31 Dec 2026)
+
+Published as Latest at 20:44 CET: tag `v2.3.1` on 27e9f98, `OpenWhisperer-2.3.1.dmg` from GitHub's own build
+(sha256 `4a9898ca48d69ac75994fe4bba4c7edd903138c1953f9a588b909dfb99781aa6`, 20,204,607 bytes). The release page opens
+with the note that the app is not notarized, then says that 2.3.1 was built on a Mac without a display.
+
+**Checked on the DMG before it was published,** in a copy of its app and in throwaway home folders:
+
+- Version 2.3.1 in both keys. The program records the SDK 26.2, so macOS draws a release's titlebar. arm64, the seal
+  valid, signed ad hoc.
+- Inside: Hanken Grotesk and Fraunces with their licences, no Outfit, the notices as in the repo, the speech program
+  with a valid seal. The hooks and Pi's extension are the repo's files, unchanged since 2.1.2.
+- Its own picture modes: the windows in Auto Glass (70), Auto Paper (70) and Light Glass (35), the overlay in Auto
+  Glass and Auto Paper (94 each), each with exit 0 and no fault. The 140 window pictures of the two themes that follow
+  the Mac and the 94 overlay pictures of Auto Paper are byte for byte the ones drawn from the local build of the same
+  tree, which were looked at in all eight themes.
+- The public download has the same sha256.
+
+**After the last read of 93ff58b..7279afe** (two readers, no fault that stops the release): the note says "only" and
+"or" under Known and gives both sides of the titlebar; AGENTS.md quotes the scroll bar fix as it was tried and says what
+shows of the fourth row over a refusal too; the check holds the order inside the guard (fd1e3cd, 4278028).
+
+The website has 2.3.1 since the same evening (its commits ac3528b and b561ee0). The worktree and the branch are gone.
+**Nothing of 2.3.1 was seen on a display** when it went out: the open boxes above and section 10 of the design are
+what waits for one.
