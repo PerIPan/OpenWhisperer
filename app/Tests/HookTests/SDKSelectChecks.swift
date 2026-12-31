@@ -1,6 +1,7 @@
 import Foundation
 
-/// `app/sdk-select.sh`: which macOS SDK `build-dmg.sh` builds with.
+/// `app/sdk-select.sh`: which macOS SDK `build-dmg.sh` and `screenshots.sh` build with, and that the app
+/// they make records it: macOS draws the titlebar and its own controls by that number.
 ///
 /// Since the Command Line Tools update of 15 Nov 2026 their default SDK (27.2) makes SwiftUI's
 /// `@State` a macro whose plugin (SwiftUIMacros) they don't ship, so the app target failed to
@@ -138,6 +139,51 @@ func sdkSelectFailures() -> [String] {
         if use.lowerBound > build.lowerBound { failures.append("build-dmg.sh picks the SDK after `swift build`") }
     } else {
         failures.append("build-dmg.sh doesn't call ow_use_buildable_sdk before `swift build`")
+    }
+
+    // ow_record_sdk, on a copy of this very program: it raises the number, keeps the least macOS, says so
+    // once, never lowers it, and leaves the file alone when it can't.
+    let program = base.appendingPathComponent("program")
+    let new = devDir("d", versions: ["99.1", "10.15"], defaultVersion: "99.1").dev.appendingPathComponent("SDKs")
+    do { try fm.copyItem(atPath: Bundle.main.executablePath ?? CommandLine.arguments[0], toPath: program.path) }
+    catch { failures.append("sdk-select: this program could not be copied to try ow_record_sdk on: \(error)") }
+    func recorded() -> [String] {
+        bash(#"vtool -show-build "$2" | awk '$1 == "minos" || $1 == "sdk" { print $2 }'"#, [program.path]).out.components(separatedBy: "\n")
+    }
+    func record(_ sdk: String, path: String = "/usr/bin:/bin") -> Run {
+        bash(#". "$1"; ow_record_sdk "$2""#, [program.path], env: ["SDKROOT": new.appendingPathComponent("MacOSX\(sdk).sdk").path, "PATH": path])
+    }
+    let before = recorded()
+    let untouched = try? Data(contentsOf: program)
+    r = record("99.1", path: "/bin")
+    if r.exit == 0 || !r.err.contains("vtool is not installed") || (try? Data(contentsOf: program)) != untouched {
+        failures.append("sdk-select: without vtool ow_record_sdk must say so, answer no and leave the file: exit \(r.exit) '\(r.out)' \(r.err)")
+    }
+    r = record("99.1")
+    if before.count != 2 || r.exit != 0 || r.out != "program records macOS SDK 99.1, which built it (it said \(before.last ?? ""))." || recorded() != [before[0], "99.1"] {
+        failures.append("sdk-select: ow_record_sdk must record the SDK and keep the least macOS: exit \(r.exit) '\(r.out)' \(r.err), \(before) became \(recorded())")
+    }
+    for sdk in ["99.1", "10.15"] {
+        r = record(sdk)
+        if r.exit != 0 || !r.out.isEmpty || recorded().last != "99.1" {
+            failures.append("sdk-select: ow_record_sdk must leave a number alone that is not lower than \(sdk): exit \(r.exit) '\(r.out)' \(r.err), \(recorded())")
+        }
+    }
+
+    // Both scripts call it on the copy they made, before anything is signed: signing covers the bytes, and
+    // macOS does not start a changed binary. A DMG without it is as good; pictures without it are not.
+    let pictures = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("scripts/screenshots.sh"), encoding: .utf8)) ?? ""
+    for (name, script, steps) in [
+        ("build-dmg.sh", dmg, ["\ncp \"$BINARY\" \"$APP_BUNDLE/Contents/MacOS/OpenWhisperer\"\n",
+                               "\now_record_sdk \"$APP_BUNDLE/Contents/MacOS/OpenWhisperer\" || true\n", "codesign --force"]),
+        ("screenshots.sh", pictures, ["\ncp \"$ROOT/app/.build/debug/OpenWhisperer\" \"$APP/MacOS/\"\n",
+                                      "\now_record_sdk \"$APP/MacOS/OpenWhisperer\" || fail ",
+                                      "codesign --force --sign - \"$ROOT/app/.build/screenshots.app\"", "--render-screenshots \"$OUT\""]),
+    ] {
+        let places = steps.map { script.range(of: $0)?.lowerBound }
+        if places.contains(nil) || places.compactMap({ $0 }) != places.compactMap({ $0 }).sorted() {
+            failures.append("\(name) must hold these in this order: \(steps.map { $0.trimmingCharacters(in: .newlines) })")
+        }
     }
 
     return failures

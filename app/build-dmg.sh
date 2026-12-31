@@ -45,6 +45,9 @@ mkdir -p "$APP_BUNDLE/Contents/Resources/pi"
 
 # Copy binary
 cp "$BINARY" "$APP_BUNDLE/Contents/MacOS/OpenWhisperer"
+# So that macOS draws its windows as it draws a release's (see sdk-select.sh). It changes the binary, so
+# it comes before the signing below. Without vtool the app is as good, and only looks different.
+ow_record_sdk "$APP_BUNDLE/Contents/MacOS/OpenWhisperer" || true
 
 # Copy SwiftPM resource bundles (e.g. swift-transformers Hub, swift-crypto) so
 # `Bundle.module` resolves them at runtime. WhisperKit pulls these in; without them

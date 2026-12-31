@@ -50,9 +50,14 @@ APP="$ROOT/app/.build/screenshots.app/Contents"
 rm -rf "$ROOT/app/.build/screenshots.app"
 mkdir -p "$APP/MacOS" "$APP/Resources"
 cp "$ROOT/app/.build/debug/OpenWhisperer" "$APP/MacOS/"
+# macOS draws the titlebar and its own controls by the SDK the binary records: without this the pictures
+# show a look that no release has (see sdk-select.sh).
+ow_record_sdk "$APP/MacOS/OpenWhisperer" || fail "the pictures would not look like a release"
 cp "$ROOT/app/Resources/Info.plist" "$APP/"
 cp "$ROOT"/app/Resources/*.ttf "$ROOT/app/Resources/AppIcon.icns" "$APP/Resources/"
 cp -R "$ROOT/hooks" "$ROOT/pi" "$APP/Resources/"
+# macOS does not start a changed binary that is not signed again.
+said="$(codesign --force --sign - "$ROOT/app/.build/screenshots.app" 2>&1)" || fail "the app could not be signed: $said"
 
 STAND_IN_HOME="$(mktemp -d "${TMPDIR:-/tmp}/ow-screenshots.XXXXXX")"
 trap 'rm -rf "$STAND_IN_HOME"' EXIT

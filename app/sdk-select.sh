@@ -1,7 +1,7 @@
-# Sourced by build-dmg.sh (and HookTests). Picks a macOS SDK the Command Line Tools can build
-# the app with.
+# Sourced by build-dmg.sh and scripts/screenshots.sh (and HookTests). Picks a macOS SDK the Command
+# Line Tools can build the app with, and writes into the app which one that was (ow_record_sdk, below).
 #
-# Why: from macOS SDK 27, SwiftUI's @State is a macro implemented in the SwiftUIMacros compiler
+# Why the first: from macOS SDK 27, SwiftUI's @State is a macro implemented in the SwiftUIMacros compiler
 # plugin. Full Xcode ships that plugin; the Command Line Tools (update of 15 Nov 2026) do not,
 # so with their default SDK (27.2) the app target fails with "plugin for module SwiftUIMacros
 # not found". An SDK below 27 still declares @State as a plain property wrapper.
@@ -70,4 +70,34 @@ ow_use_buildable_sdk() {
     [ -n "$picked" ] || return 0
     export SDKROOT="$picked"
     echo "Using $(basename "$picked"): the default SDK ($(ow_sdk_version "$sdk")) needs SwiftUI's macro plugin, which the Command Line Tools do not include."
+}
+
+# ow_record_sdk <binary>
+# Writes into a binary which SDK it was built with, where it says an older one. Never lowers it.
+#
+# Why: from macOS 26 on, titlebars and the system's controls are drawn by that number. A build with the
+# Command Line Tools records the least macOS the app runs on (14.0) in its place, so it had a lower
+# titlebar, with the title in the middle, than a release, which full Xcode builds and which records 26
+# or later. There the two agree, and nothing is changed.
+#
+# The SDK is the one swift build used: SDKROOT, or the default. The least macOS stays the binary's own.
+# A changed binary has to be signed again, or macOS does not start it. Returns 1 when the number could
+# not be read or written, and says why in one line; the binary is then as it was.
+ow_record_sdk() {
+    local app="${1##*/}" minos sdk used said
+    command -v vtool >/dev/null || { echo "vtool is not installed: $app does not record the SDK it was built with." >&2; return 1; }
+    used=$(ow_sdk_version "${SDKROOT:-$(xcrun --show-sdk-path 2>/dev/null)}") \
+        || { echo "The version of the SDK could not be read: $app does not record it." >&2; return 1; }
+    minos=$(vtool -show-build "$1" 2>/dev/null | awk '$1 == "minos" { print $2; exit }')
+    sdk=$(vtool -show-build "$1" 2>/dev/null | awk '$1 == "sdk" { print $2; exit }')
+    if ! [[ "$minos $sdk" =~ ^[0-9]+(\.[0-9]+){1,2}\ [0-9]+(\.[0-9]+){1,2}$ ]]; then
+        echo "$app does not say which SDK it was built with." >&2; return 1
+    fi
+    [ "$(ow_sdk_rank "$sdk")" -lt "$(ow_sdk_rank "$used")" ] || return 0
+    if ! said=$(vtool -set-build-version macos "$minos" "$used" -replace -output "$1.marked" "$1" 2>&1) \
+        || ! mv -f "$1.marked" "$1"; then
+        rm -f "$1.marked"
+        echo "$app could not be given the SDK $used it was built with: $said" >&2; return 1
+    fi
+    echo "$app records macOS SDK $used, which built it (it said $sdk)."
 }
