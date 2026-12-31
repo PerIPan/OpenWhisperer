@@ -13,7 +13,7 @@ struct SnapshotHome {
     private let folder: URL
 
     /// Make the folder, with the stored theme and `settings` (file name, content) in it, turn every
-    /// path of the app to it, and load the app's fonts and logo. Ends the program when it cannot:
+    /// path of the app to it, and load the app's fonts. Ends the program when it cannot:
     /// nothing is ever drawn from the user's own settings.
     @MainActor
     static func enter(mode: String, settings: [String: String]) -> SnapshotHome {
@@ -31,10 +31,6 @@ struct SnapshotHome {
         registerBundledFonts()
         if let missing = OWFont.missingNote { home.end(missing, code: 1) }
         NSApplication.shared.setActivationPolicy(.accessory)
-        // Without a login session macOS hands out an empty icon; the logo is in Settings.
-        if let logo = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) {
-            NSApplication.shared.applicationIconImage = logo
-        }
         return home
     }
 

@@ -28,17 +28,80 @@ struct OWCard<Content: View>: View {
 
 // MARK: - OWAppLogo
 
-/// The app's icon in the shape macOS gives it in the Dock. The icon file is a full square with white
-/// corners, which macOS cuts off there: drawn as it is, it shows as a white square.
+/// The logo: the four diamonds of the app's icon, without its white tile (the owner, 31 Dec 2026).
+/// `side` is the room it takes.
 struct OWAppLogo: View {
-    let icon: NSImage
     let side: CGFloat
+    /// One colour for all four, in four strengths: on the gold behind the selected tab the diamonds' own gold
+    /// can't be seen (1.0 to 1.4:1).
+    var tint: Color?
+    /// In hundredths of the mark's own width.
+    private static let squares: [(x: CGFloat, y: CGFloat, colour: UInt32, strength: Double)] = [
+        (50, 25, 0xD8C8AF, 0.6), (25, 50, 0xC3A67C, 1), (75, 50, 0xD1BB9B, 0.75), (50, 75, 0xCAB18D, 0.88),
+    ]
 
     var body: some View {
-        Image(nsImage: icon)
-            .resizable()
-            .frame(width: side, height: side)
-            .clipShape(RoundedRectangle(cornerRadius: side * 0.2237, style: .continuous))
+        ZStack {
+            ForEach(0..<4, id: \.self) { i in
+                let square = Self.squares[i]
+                RoundedRectangle(cornerRadius: side * 0.05)
+                    .fill(tint?.opacity(square.strength) ?? .ow(square.colour, square.colour))
+                    .frame(width: side * 0.32, height: side * 0.32)
+                    .rotationEffect(.degrees(45))
+                    .offset(x: side * (square.x - 50) / 100, y: side * (square.y - 50) / 100)
+            }
+        }
+        .frame(width: side, height: side)
+    }
+}
+
+// MARK: - OWSymbol
+
+/// A symbol of the app: one of SF Symbols, or the agents' >|.
+struct OWSymbol: View {
+    /// The one place that says what the agents' symbol is. "chevron.right.to.line" here brings Apple's back,
+    /// which has no gap: its tip touches the line, and at this size the two read as a mirrored K.
+    static let agents = ">|"
+    let name: String
+    let size: CGFloat
+    let weight: Font.Weight
+
+    /// The line beside Apple's chevron, in parts of the symbol's size: as thick and as high as the chevron is
+    /// drawn, and as far from its tip as makes 2 to 2.5 pt with the chevron's own empty side.
+    private var line: (width: CGFloat, height: CGFloat, gap: CGFloat) {
+        weight == .semibold ? (0.13, 0.88, 0.14) : (0.09, 0.85, 0.07)
+    }
+
+    var body: some View {
+        if name == ">|" {
+            HStack(spacing: size * line.gap) {
+                Image(systemName: "chevron.right")
+                // A drawn line, not a filled capsule: SwiftUI gives a view whole pixels, which made the
+                // capsule 1 pt wide in one place and 1.5 pt in another.
+                Upright(length: size * (line.height - line.width))
+                    .stroke(style: StrokeStyle(lineWidth: size * line.width, lineCap: .round))
+                    .frame(width: size * line.width)   // as high as the chevron's place, so that both have one middle
+            }
+            .fixedSize()
+            .font(.system(size: size, weight: weight))
+            // As much room at both sides as Apple's symbols have, or the pair stands right of the middle.
+            .padding(.leading, size * -0.065)
+            .padding(.trailing, size * 0.125)
+            .accessibilityHidden(true)   // VoiceOver would say "Forward"; what it stands for is written beside it
+        } else {
+            Image(systemName: name).font(.system(size: size, weight: weight))
+        }
+    }
+
+    private struct Upright: Shape {
+        let length: CGFloat
+
+        func path(in rect: CGRect) -> Path {
+            Path {
+                $0.move(to: CGPoint(x: rect.midX, y: rect.midY - length / 2))
+                $0.addLine(to: CGPoint(x: rect.midX, y: rect.midY + length / 2))
+            }
+        }
     }
 }
 
@@ -52,10 +115,9 @@ struct OWSign: View {
 
     var body: some View {
         let lines = ThemeManager.drawsLines
-        Image(systemName: symbol)
+        OWSymbol(name: symbol, size: lines ? 13 : 10, weight: lines ? .regular : .semibold)
             // accentDeep at full opacity: bright accent at 0.75 on white is ~1.9:1. In a theme of lines
             // it stands alone in the margin: the size of the text beside it, and the ink of a title.
-            .font(.system(size: lines ? 13 : 10, weight: lines ? .regular : .semibold))
             .foregroundColor(!lines ? OWColor.accentDeep : (inRow ? OWColor.inkSoft : OWColor.ink))
             // Its row is aligned by the top, and symbols differ in height: a place as high as the line of
             // text beside it (17 pt) puts each in the middle of that line.
@@ -601,7 +663,7 @@ struct ModernStatusRow: View {
 
     var body: some View {
         let lines = ThemeManager.drawsLines
-        HStack(spacing: 8) {
+        HStack(alignment: lines ? .top : .center, spacing: 8) {
             ZStack {
                 Circle()
                     .fill(dotColor.opacity(lines ? 0 : 0.18))
@@ -610,6 +672,7 @@ struct ModernStatusRow: View {
                     .fill(dotColor)
                     .frame(width: 7, height: 7)
             }
+            .frame(height: lines ? 17 : nil)   // the label's line, as OWSign
             .owMark(spacing: 8)
 
             VStack(alignment: .leading, spacing: 1) {
@@ -629,14 +692,15 @@ struct ModernStatusRow: View {
                 .font(OWFont.value())
                 .foregroundColor(OWColor.value)
                 .padding(.horizontal, lines ? 0 : 5)
-                .padding(.vertical, 2)
+                .padding(.vertical, lines ? 0 : 2)
+                .frame(height: lines ? 17 : nil)
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(lines ? Color.clear : OWColor.pillFill)
                 )
         }
         .owMarkedRow(spacing: 8)
-        .padding(.vertical, 4)
+        .padding(.vertical, lines ? 0 : 4)
         // On screen only the dot's colour says it.
         .accessibilityElement(children: .combine)
         .accessibilityValue(status.rawValue)
@@ -777,13 +841,14 @@ struct OWPermissionRow: View {
             }
             .owMarkedRow(spacing: 6)
             .padding(.horizontal, lines ? 0 : 6)
-            .padding(.vertical, 4)
+            .padding(.vertical, lines ? 1.5 : 4)
             .background(
                 RoundedRectangle(cornerRadius: lines ? OWLines.corner : 6)
                     .fill(fill)
                     .padding(.horizontal, lines ? -6 : 0)
+                    .padding(.vertical, lines ? -2.5 : 0)
             )
-            .contentShape(Rectangle())
+            .contentShape(Rectangle().inset(by: lines ? -2.5 : 0))
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -839,7 +904,7 @@ struct OWPrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(OWFont.body(11).weight(.medium))
             .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .padding(.vertical, ThemeManager.drawsLines ? 4.5 : 6)
             .background(
                 RoundedRectangle(cornerRadius: ThemeManager.drawsLines ? OWLines.corner : 7, style: .continuous)
                     .fill(OWColor.accent.opacity(configuration.isPressed ? 0.85 : 1.0))
@@ -865,7 +930,8 @@ struct OWRowButtonStyle: ButtonStyle {
         configuration.label
             .font(OWFont.body(11))
             .padding(.horizontal, lines ? 9 : 8)
-            .padding(.vertical, lines ? 4.5 : 5)   // 26 pt, as the lists
+            .padding(.vertical, lines ? 2 : 5)
+            .frame(minHeight: lines ? 26 : nil)   // as the lists, also with a symbol that is taller than the words
             .background(
                 RoundedRectangle(cornerRadius: lines ? OWLines.corner : 6, style: .continuous).fill(fill)
             )

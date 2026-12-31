@@ -18,7 +18,7 @@ struct AgentsTab: View {
         OWSections {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    OWCardHeader(title: "Coding agents", icon: "chevron.right.to.line",
+                    OWCardHeader(title: "Coding agents", icon: OWSymbol.agents,
                                  help: "Connect an agent so its replies are spoken aloud. Connecting adds a hook and a speak tool to that agent's own settings, and Disconnect removes them. Only each agent's standard folder is used. An agent that runs with another settings folder, such as one set in CLAUDE_CONFIG_DIR or CODEX_HOME, gets no voice until the same lines are added there by hand: the question mark next to its name shows them.")
 
                     ForEach(Array(Platform.allCases.enumerated()), id: \.element) { index, platform in
@@ -102,10 +102,13 @@ struct AgentsTab: View {
     private func agentRow(_ platform: Platform) -> some View {
         let connection = connections[platform] ?? .notConnected
         let isConnected = connection == .connected
-        return HStack(spacing: 8) {
+        // On the flat page the mark stands on the name's line, and the buttons in the middle of the row.
+        let lines = ThemeManager.drawsLines
+        return HStack(alignment: lines ? .top : .center, spacing: 8) {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
                 .foregroundColor(isConnected ? OWColor.live : OWColor.inkFaint)
+                .frame(height: lines ? 17 : nil)
                 .owMark(width: 14, spacing: 8)
 
             VStack(alignment: .leading, spacing: 1) {
@@ -143,12 +146,15 @@ struct AgentsTab: View {
             Button(isConnected ? "Reconnect" : "Connect") { connect(platform) }
                 .buttonStyle(OWRowButtonStyle(tinted: isConnected, urgent: !isConnected))
                 .accessibilityLabel("\(isConnected ? "Reconnect" : "Connect") \(platform.label)")
+                .frame(maxHeight: lines ? .infinity : nil)
             if connection.hasEntries {
                 Button("Disconnect") { disconnect(platform) }
                     .buttonStyle(OWRowButtonStyle())
                     .accessibilityLabel("Disconnect \(platform.label)")
+                    .frame(maxHeight: lines ? .infinity : nil)
             }
         }
+        .fixedSize(horizontal: false, vertical: lines)
         .owMarkedRow(spacing: 8)
     }
 

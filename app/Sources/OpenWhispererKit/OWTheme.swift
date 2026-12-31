@@ -149,13 +149,13 @@ public enum OWTheme: String, CaseIterable, Sendable, Equatable {
     public var summary: String {
         switch self {
         case .lightGlass:
-            return "White cards on frosted glass, edged in champagne gold. What is behind a window shows around them. Stays light whatever your Mac is set to."
+            return "White cards on frosted glass, edged in champagne gold. Stays light whatever your Mac is set to."
         case .darkGlass:
-            return "Near-black cards on smoked glass, edged in champagne gold. What is behind a window shows around them. Stays dark whatever your Mac is set to."
+            return "Near-black cards on smoked glass, edged in champagne gold. Stays dark whatever your Mac is set to."
         case .autoGlass:
             return "Light Glass or Dark Glass, as your Mac is set."
         case .autoPaper:
-            return "Paper or Ink, as your Mac is set."
+            return "Paper in light, Ink in dark, as your Mac is set."
         case .paper:
             return "Near-black text on flat paper, thin lines in place of cards. Stays light whatever your Mac is set to."
         case .ink:

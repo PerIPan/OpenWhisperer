@@ -56,7 +56,7 @@ private struct RecordingPlaceholderView: View {
         VStack(spacing: 12) {
             Image(systemName: "record.circle")
                 .font(.system(size: 34, weight: .light))
-                .foregroundColor(OWColor.accentDeep)
+                .foregroundColor(ThemeManager.drawsLines ? OWColor.ink : OWColor.accentDeep)
 
             Text("In development")
                 .font(OWFont.title(17))

@@ -40,7 +40,7 @@ struct DictationTab: View {
     private var howYouTalkCard: some View {
         OWCard {
             VStack(alignment: .leading, spacing: 10) {
-                OWCardHeader(title: "How you talk", icon: "mic.fill",
+                OWCardHeader(title: "How you talk", icon: ThemeManager.drawsLines ? "mic" : "mic.fill",
                              help: "How you start dictation (Hold-to-Talk, Press-to-Talk or Hands-Free), the trigger key, and how the app listens.")
 
                 OWPickerRow(label: "Mode", labelWidth: 74) {
@@ -63,9 +63,9 @@ struct DictationTab: View {
                 if !dictationManager.recorder.micPermission {
                     Button(action: { dictationManager.recorder.openMicSettings() }) {
                         Label("Grant Microphone Access", systemImage: "mic.slash")
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(maxWidth: .infinity, alignment: ThemeManager.drawsLines ? .center : .leading)
                     }
-                    .buttonStyle(OWRowButtonStyle())
+                    .buttonStyle(OWRowButtonStyle(urgent: ThemeManager.drawsLines))
                     Text("Required for built-in dictation")
                         .font(OWFont.caption())
                         .foregroundColor(OWColor.warn)

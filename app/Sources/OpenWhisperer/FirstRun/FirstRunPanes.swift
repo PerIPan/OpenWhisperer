@@ -24,6 +24,7 @@ struct FirstRunPermissionsPane: View {
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, ThemeManager.drawsLines ? -4 : 0)
 
                 OWInternalDivider()
 
@@ -34,6 +35,7 @@ struct FirstRunPermissionsPane: View {
                     .font(OWFont.caption(11))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, ThemeManager.drawsLines ? -4 : 0)
 
                 if !accessibilityManager.isGranted || !dictationManager.recorder.micPermission {
                     OWInternalDivider()
@@ -150,7 +152,7 @@ struct FirstRunVoicePane: View {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundColor(OWColor.accentDeep)
-                                .frame(width: 22, height: 22)
+                                .frame(width: 22, height: 22, alignment: ThemeManager.drawsLines ? .trailing : .center)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -181,7 +183,7 @@ struct FirstRunVoicePane: View {
 
                 Text("Non-default voices download the first time they're used.")
                     .font(OWFont.caption(11))
-                    .foregroundColor(OWColor.inkFaint)
+                    .foregroundColor(ThemeManager.drawsLines ? OWColor.inkSoft : OWColor.inkFaint)
 
                 OWInternalDivider()
 
@@ -229,10 +231,10 @@ struct FirstRunVoicePane: View {
 /// exactly the first-run state. Every new user got Claude Code JSON regardless of what they
 /// run. The manual config is still reachable, just no longer the opening move.
 struct FirstRunAgentPane: View {
+    @EnvironmentObject var selection: FirstRunSelection
     @State private var connected: [Platform: Bool] = [:]
     @State private var ordered: [Platform] = Platform.allCases
     @State private var present: Set<Platform> = []
-    @State private var lastResult: (platform: Platform, ok: Bool, message: String)?
 
     var body: some View {
         OWSections(gap: 10) {
@@ -245,7 +247,7 @@ struct FirstRunAgentPane: View {
                 }
             }
 
-            if let result = lastResult {
+            if let result = selection.answer {
                 OWCard {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
@@ -278,10 +280,13 @@ struct FirstRunAgentPane: View {
     private func row(_ platform: Platform) -> some View {
         let isConnected = connected[platform] ?? false
         let isPresent = present.contains(platform)
-        return HStack(spacing: 8) {
+        // On the flat page the mark stands on the name's line, and the buttons in the middle of the row.
+        let lines = ThemeManager.drawsLines
+        return HStack(alignment: lines ? .top : .center, spacing: 8) {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
                 .foregroundColor(isConnected ? OWColor.live : OWColor.inkFaint)
+                .frame(height: lines ? 17 : nil)
                 .owMark(width: 14, spacing: 8)
 
             VStack(alignment: .leading, spacing: 1) {
@@ -309,14 +314,16 @@ struct FirstRunAgentPane: View {
 
             Button(isConnected ? "Reconnect" : "Connect") { connect(platform) }
                 .buttonStyle(OWRowButtonStyle(tinted: isConnected, urgent: !isConnected && isPresent))
-                .frame(width: 104, alignment: ThemeManager.drawsLines ? .trailing : .center)
+                .frame(width: 104, alignment: lines ? .trailing : .center)
+                .frame(maxHeight: lines ? .infinity : nil)
         }
+        .fixedSize(horizontal: false, vertical: lines)
         .owMarkedRow(spacing: 8)
     }
 
     private func connect(_ platform: Platform) {
         let result = ConfigManager.applyHook(for: platform)
-        lastResult = (platform, result.success, result.message)
+        selection.answer = FirstRunAnswer(platform: platform, ok: result.success, message: result.message)
         if result.success { platform.save() }
         refresh()
     }

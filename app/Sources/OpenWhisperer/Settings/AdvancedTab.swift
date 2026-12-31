@@ -26,7 +26,7 @@ struct AdvancedTab: View {
                     OWCardHeader(title: "Models", icon: "cpu",
                                  help: "The on-device speech models. After a deletion the selected voice downloads again at once, and Whisper the next time Open Whisperer starts.")
 
-                    VStack(spacing: 0) {
+                    VStack(spacing: ThemeManager.drawsLines ? 8 : 0) {
                         ModernStatusRow(
                             label: "Whisper STT",
                             subtitle: dictationManager.sttModelReady
@@ -41,7 +41,7 @@ struct AdvancedTab: View {
                                 Label("Retry", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
                             }
                             .buttonStyle(OWRowButtonStyle(tinted: true))
-                            .padding(.bottom, 6)
+                            .padding(.bottom, ThemeManager.drawsLines ? 0 : 6)
                         }
                         OWInternalDivider()
                         ModernStatusRow(

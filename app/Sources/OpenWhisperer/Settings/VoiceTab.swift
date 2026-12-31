@@ -20,7 +20,7 @@ struct VoiceTab: View {
         OWSections {
             OWCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    OWCardHeader(title: "Sound", icon: "speaker.wave.2.fill",
+                    OWCardHeader(title: "Sound", icon: ThemeManager.drawsLines ? "speaker.wave.2" : "speaker.wave.2.fill",
                                  help: "The voice that reads replies aloud, and how loud it speaks. Non-default voices download on first use.")
 
                     OWPickerRow(label: "Voice", labelWidth: 74) {
@@ -40,7 +40,7 @@ struct VoiceTab: View {
                                 Image(systemName: dictationManager.ttsPlaying ? "speaker.wave.2.fill" : "play.fill")
                                     .font(.system(size: 9, weight: .bold))
                                     .foregroundColor(OWColor.accentDeep)
-                                    .frame(width: 22, height: 22)
+                                    .frame(width: 22, height: 22, alignment: ThemeManager.drawsLines ? .trailing : .center)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)

@@ -4,7 +4,17 @@ import OpenWhispererKit
 /// Which pane is showing. Outside the view so the window can be re-fronted onto a
 /// specific pane, the same reason `SettingsSelection` exists.
 final class FirstRunSelection: ObservableObject {
-    @Published var pane: FirstRunPane = .permissions
+    @Published var pane: FirstRunPane = .permissions { didSet { answer = nil } }
+    /// What Connect said, on the last pane.
+    @Published var answer: FirstRunAnswer?
+}
+
+struct FirstRunAnswer: Equatable {
+    /// Every press gives a new one, though Reconnect pressed twice says the same twice.
+    let id = UUID()
+    let platform: Platform
+    let ok: Bool
+    let message: String
 }
 
 /// First-run setup: four panes, skippable throughout, with download status in the chrome.
@@ -38,7 +48,14 @@ struct FirstRunView: View {
             Divider().overlay(OWColor.line)
 
             if scrolls {
-                ScrollView { page }.frame(height: 330)
+                ScrollViewReader { scroll in
+                    ScrollView { page.id("page") }
+                        // What Connect answered comes last on the page, below the fold: it is brought up.
+                        .onChange(of: selection.answer) {
+                            if selection.answer != nil { scroll.scrollTo("page", anchor: .bottom) }
+                        }
+                }
+                .frame(height: 330)
             } else {
                 page.fixedSize(horizontal: false, vertical: true)   // the height it takes in a ScrollView
             }
@@ -68,9 +85,9 @@ struct FirstRunView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // 15 above and below, not a section's 20: with 20 the first pane, both permissions missing, is
-            // 10 pt higher than its place and scrolls.
-            .padding(lines ? EdgeInsets(top: 15, leading: OWLines.textEdge, bottom: 15, trailing: OWLines.trailing) : EdgeInsets())
+            // As much as above a section. The first pane, both permissions missing, is then 8 pt less than
+            // its place: with more it scrolls.
+            .padding(lines ? EdgeInsets(top: 20, leading: OWLines.textEdge, bottom: 20, trailing: OWLines.trailing) : EdgeInsets())
             // Not on a card, so on glass it needs a plate: from the header down to just
             // below it and as wide as the window. It takes no room. Its lower edge gets the line
             // the other plates have. In a theme of lines there is no margin around it to cover.
@@ -146,6 +163,7 @@ struct FirstRunView: View {
                         .owMark(width: 14, spacing: 8)
                     Text(problem.text).font(OWFont.caption(11)).foregroundColor(OWColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.trailing, ThemeManager.drawsLines ? -8 : 0)   // the gap before the empty spacer
                     Spacer(minLength: 0)
                     Button("Try Again") { retry(problem.retry) }
                         .buttonStyle(OWRowButtonStyle())

@@ -504,7 +504,7 @@ struct InstructionView: View {
                     .font(.system(.body, design: .monospaced))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
+                    .padding(ThemeManager.drawsLines ? 0 : 12)
             }
 
             HStack {

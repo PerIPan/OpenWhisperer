@@ -211,13 +211,14 @@ struct GeneralTab: View {
     /// and the headline features. The version used to sit in the tab bar, where it
     /// read as a fifth, disabled tab.
     private var aboutCard: some View {
-        OWCard {
+        // The version stands in the name's line, so on the flat page the description may run under it. Not
+        // while an update is shown: its link stands on the second line.
+        let runsUnder = ThemeManager.drawsLines && updates.available == nil
+        return OWCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 10) {
-                    if let icon = NSApp.applicationIconImage {
-                        OWAppLogo(icon: icon, side: ThemeManager.drawsLines ? 28 : 40).owMark(spacing: 10)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
+                    OWAppLogo(side: ThemeManager.drawsLines ? 28 : 40).owMark(spacing: 10)
+                    VStack(alignment: .leading, spacing: ThemeManager.drawsLines ? 9 : 2) {
                         Text("Open Whisperer")
                             .font(OWFont.title(17))
                             .foregroundColor(OWColor.ink)
@@ -226,6 +227,7 @@ struct GeneralTab: View {
                             .foregroundColor(OWColor.inkSoft)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .padding(.trailing, runsUnder ? -26 : 0)   // the row's two gaps and the spacer
                     Spacer(minLength: 6)
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")")
@@ -241,6 +243,8 @@ struct GeneralTab: View {
                     }
                     // Beside the name's line, whose letters are taller.
                     .padding(.top, ThemeManager.drawsLines ? 6 : 0)
+                    .fixedSize(horizontal: runsUnder, vertical: false)
+                    .frame(width: runsUnder ? 0 : nil, alignment: .trailing)
                 }
                 .owMarkedRow(spacing: 10)
 
@@ -279,7 +283,7 @@ struct GeneralTab: View {
                 Text(title)
                     .font(OWFont.body(11))
                     .foregroundColor(OWColor.ink)
-                (Text(name).font(OWFont.value()).foregroundColor(OWColor.value) + Text(": " + detail).font(OWFont.caption(11)))
+                (Text(name).font(ThemeManager.drawsLines ? OWFont.value() : OWFont.caption(11)).foregroundColor(OWColor.value) + Text(": " + detail).font(OWFont.caption(11)))
                     .foregroundColor(OWColor.inkSoft)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -353,9 +357,9 @@ struct GeneralTab: View {
             }
         } else if sttLoading || ttsLoading {
             OWCard {
-                HStack(spacing: 9) {
-                    ProgressView().controlSize(.small).owMark(spacing: 9)
-                    VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: ThemeManager.drawsLines ? .top : .center, spacing: 9) {
+                    ProgressView().controlSize(.small).frame(height: ThemeManager.drawsLines ? 17 : nil).owMark(spacing: 9)
+                    VStack(alignment: .leading, spacing: ThemeManager.drawsLines ? 6 : 1) {
                         Text("Preparing models…")
                             .font(OWFont.body(11).weight(.semibold))
                             .foregroundColor(OWColor.ink)

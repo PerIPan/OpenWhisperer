@@ -64,11 +64,13 @@ private struct VocabularyEditorView: View {
 
             TextEditor(text: $text)
                 .font(.body.monospaced())
+                .padding(.vertical, lines ? 6 : 0)
+                .padding(.horizontal, lines ? 2 : 0)
                 .frame(minHeight: 220)
                 // The system's white or grey ground, or the flat page in a theme of lines.
                 .scrollContentBackground(lines ? .hidden : .automatic)
                 .background(shape.fill(lines ? OWColor.pickerBg : .clear))
-                .overlay(shape.stroke(lines ? AnyShapeStyle(OWColor.checkboxBorder) : AnyShapeStyle(.quaternary)))
+                .overlay(shape.inset(by: lines ? 0.5 : 0).stroke(lines ? AnyShapeStyle(OWColor.checkboxBorder) : AnyShapeStyle(.quaternary)))
                 .onChange(of: text) { _, newValue in save(newValue) }
         }
         .padding(16)

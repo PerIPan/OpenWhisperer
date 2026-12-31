@@ -8,7 +8,7 @@
 # own choice, not the app's default: the default, Auto Glass (autoglass), follows the Mac, and such a
 # theme, as Auto Paper (autopaper) is too, gives every picture twice, light and dark.
 #
-# The app is run from a folder shaped like its bundle, where its fonts, its logo and its hooks are, and
+# The app is run from a folder shaped like its bundle, where its fonts and its hooks are, and
 # with a home folder made for it, so that no setting of this Mac is read or changed.
 set -euo pipefail
 
@@ -54,7 +54,7 @@ cp "$ROOT/app/.build/debug/OpenWhisperer" "$APP/MacOS/"
 # show a look that no release has (see sdk-select.sh).
 ow_record_sdk "$APP/MacOS/OpenWhisperer" || fail "the pictures would not look like a release"
 cp "$ROOT/app/Resources/Info.plist" "$APP/"
-cp "$ROOT"/app/Resources/*.ttf "$ROOT/app/Resources/AppIcon.icns" "$APP/Resources/"
+cp "$ROOT"/app/Resources/*.ttf "$APP/Resources/"
 cp -R "$ROOT/hooks" "$ROOT/pi" "$APP/Resources/"
 # macOS does not start a changed binary that is not signed again.
 said="$(codesign --force --sign - "$ROOT/app/.build/screenshots.app" 2>&1)" || fail "the app could not be signed: $said"
