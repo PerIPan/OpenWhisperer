@@ -841,14 +841,13 @@ struct OWPermissionRow: View {
             }
             .owMarkedRow(spacing: 6)
             .padding(.horizontal, lines ? 0 : 6)
-            .padding(.vertical, lines ? 1.5 : 4)
+            .padding(.vertical, 4)
             .background(
                 RoundedRectangle(cornerRadius: lines ? OWLines.corner : 6)
                     .fill(fill)
                     .padding(.horizontal, lines ? -6 : 0)
-                    .padding(.vertical, lines ? -2.5 : 0)
             )
-            .contentShape(Rectangle().inset(by: lines ? -2.5 : 0))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { hovering in
@@ -856,6 +855,8 @@ struct OWPermissionRow: View {
             if hovering { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
         }
         .accessibilityLabel("\(label): \(granted ? "granted" : "not granted"). Opens System Settings.")
+        // The rows stand closer on the flat page, and the button keeps its height: it takes no click outside of its frame.
+        .padding(.vertical, lines ? -2.5 : 0)
     }
 }
 

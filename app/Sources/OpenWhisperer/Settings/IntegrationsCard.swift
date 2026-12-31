@@ -66,9 +66,10 @@ struct IntegrationsCard: View {
                     .foregroundColor(OWColor.inkFaint)
                     .rotationEffect(.degrees(isOpen ? 90 : 0))
             }
-            .padding(.leading, margin).contentShape(Rectangle()).padding(.leading, -margin)
+            .padding(.leading, margin).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .padding(.leading, -margin)   // on the button: it takes no click outside of its own frame, whatever its label's shape
         .accessibilityLabel(Integration.title)
         .accessibilityValue([isOpen ? "expanded" : "collapsed", summary].compactMap { $0 }.joined(separator: ", "))
         .overlay(alignment: .leading) {
