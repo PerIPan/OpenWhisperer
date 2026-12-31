@@ -1,4 +1,5 @@
 import Foundation
+import OpenWhispererKit
 
 /// The themes whose windows are one flat page with lines (`OWTheme.structure`). Which they are is in the
 /// Kit's checks. Here: that the app asks in one place, that every window's groups are put together by
@@ -15,11 +16,13 @@ func linesStructureFailures() -> [String] {
     for line in ["static var drawsLines: Bool { shared.look.structure == .lines }", "structure: theme.structure,"] where !manager.contains(line) {
         failures.append("ThemeManager must hold \"\(line)\": the windows' structure is part of the observed look")
     }
+    let themes = OWTheme.allCases.map { "\($0)" }
     for (name, text) in sources where name != "ThemeManager.swift" {
         if count(#"\.structure\b"#, in: text) > 0 { failures.append("\(name) asks a theme for its structure: ThemeManager.drawsLines is the observed answer") }
-        if count(#"\b[tT]heme\s*[!=]=\s*\."#, in: text) > 0 { failures.append("\(name) asks for one theme by name: what a theme does is said in OWTheme's switches") }
+        if count(#"\b[tT]heme\s*[!=]=\s*(?:OWTheme)?\."#, in: text)
+            + count(#"\[\s*(?:OWTheme)?\.(?:\#(themes.joined(separator: "|")))\b[^\]]*\]\s*\.contains\("#, in: text) > 0 { failures.append("\(name) asks for one theme by name: what a theme does is said in OWTheme's switches") }
         // Not `.paper`: the pages behind the pictures have a case of that name.
-        if count(#"\bcase \.(?:autoGlass|lightGlass|darkGlass|autoPaper|ink)\b"#, in: text) > 0 { failures.append("\(name) has a case for one theme: the switches over the themes are OWTheme's") }
+        if count(#"\bcase \.(?:\#(themes.filter { $0 != "paper" }.joined(separator: "|")))\b"#, in: text) > 0 { failures.append("\(name) has a case for one theme: the switches over the themes are OWTheme's") }
     }
 
     // The groups of a window.
@@ -60,8 +63,9 @@ func linesStructureFailures() -> [String] {
     }
     // A branch elsewhere is counted, so that a new one is looked at: two faces in OWBackdrop, the bar in a
     // card's header, the port's field, whose text is kept above it, and the Copy button of the instructions.
+    // `drawsLines` or `lines` may stand anywhere in the condition. Behind a name of its own it is not seen.
     let known = 5
-    let branches = sources.reduce(0) { $0 + count(#"\bif !?(?:(?:ThemeManager\.)?drawsLines|lines)\b(?!\.)"#, in: oneSpaced($1.code)) }
+    let branches = sources.reduce(0) { $0 + count(#"\b(?:if|guard|switch)\b[^{}]*?\b(?:drawsLines|lines)\b(?! ?[.=])[^{}]*\{"#, in: oneSpaced($1.code)) }
     if branches != known { failures.append("\(branches) branches ask how the windows are drawn, not \(known): choose a number or a colour instead, or make sure that nothing is typed or open inside, and count it here") }
     // The face of a closed list, once: three copies of it drifted before.
     let faces = sources.reduce(0) { $0 + count("\"chevron\\.up\\.chevron\\.down\"", in: $1.code) }

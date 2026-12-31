@@ -205,8 +205,13 @@ func owThemeFailures() -> [String] {
         failures.append("OWTheme has an empty summary")
     }
     // The themes the explanation names by label, and what the summaries promise about the Mac.
-    for theme in OWTheme.allCases where theme.isGlass || theme.structure == .lines || theme.appearance == .followsSystem {
-        if !OWTheme.explanation.contains(theme.label) {
+    // The longest first, and each taken out once it was looked for: "Paper" is in "Auto Paper" too.
+    var explanation = OWTheme.explanation
+    for theme in OWTheme.allCases.sorted(by: { $0.label.count > $1.label.count })
+    where theme.isGlass || theme.structure == .lines || theme.appearance == .followsSystem {
+        if explanation.contains(theme.label) {
+            explanation = explanation.replacingOccurrences(of: theme.label, with: "")
+        } else {
             failures.append("OWTheme.explanation must name \(theme.label), as the picker does")
         }
     }
