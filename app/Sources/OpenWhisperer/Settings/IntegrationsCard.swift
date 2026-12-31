@@ -83,7 +83,7 @@ struct IntegrationsCard: View {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
                 .foregroundColor(isConnected ? OWColor.live : OWColor.inkFaint)
-                .frame(width: 14)
+                .owMark(width: 14, spacing: 8)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 4) {
@@ -107,6 +107,7 @@ struct IntegrationsCard: View {
                 }
             }
         }
+        .owMarkedRow(spacing: 8)
     }
 
     private var checkAgain: some View {

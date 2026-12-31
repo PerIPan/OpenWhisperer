@@ -252,11 +252,13 @@ struct FirstRunAgentPane: View {
                             Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                                 .font(.system(size: 10))
                                 .foregroundColor(result.ok ? OWColor.live : OWColor.danger)
+                                .owMark(spacing: 6)
                             Text(result.message)
                                 .font(OWFont.body(11))
                                 .foregroundColor(OWColor.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        .owMarkedRow(spacing: 6)
                         // Codex silently skips untrusted hooks, so this is a hard blocker
                         // rather than a nicety. AGENTS.md promised "the setup window says
                         // so" for years while no setup window existed; this is that window.
@@ -280,7 +282,7 @@ struct FirstRunAgentPane: View {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
                 .foregroundColor(isConnected ? OWColor.live : OWColor.inkFaint)
-                .frame(width: 14)
+                .owMark(width: 14, spacing: 8)
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
@@ -307,8 +309,9 @@ struct FirstRunAgentPane: View {
 
             Button(isConnected ? "Reconnect" : "Connect") { connect(platform) }
                 .buttonStyle(OWRowButtonStyle(tinted: isConnected, urgent: !isConnected && isPresent))
-                .frame(width: 104)
+                .frame(width: 104, alignment: ThemeManager.drawsLines ? .trailing : .center)
         }
+        .owMarkedRow(spacing: 8)
     }
 
     private func connect(_ platform: Platform) {

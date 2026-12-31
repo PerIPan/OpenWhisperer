@@ -59,16 +59,16 @@ what was changed and why.
 - [x] 4.4 Commit
 
 **5. Every window, one after the other**
-- [ ] 5.1 Dictation
-- [ ] 5.2 Voice (nothing to change, looked at)
-- [ ] 5.3 Agents and Integrations
-- [ ] 5.4 Advanced (nothing to change, looked at)
-- [ ] 5.5 General
-- [ ] 5.6 First-run setup
-- [ ] 5.7 Vocabulary, instructions, Record Voice & Text
-- [ ] 5.8 The checks raised to 20 marks and 5 branches
-- [ ] 5.9 The five old themes are the same as in 3.4; Auto Paper draws 66 pictures and ends with 0; both test targets pass
-- [ ] 5.10 Commit
+- [x] 5.1 Dictation
+- [x] 5.2 Voice (nothing to change, looked at)
+- [x] 5.3 Agents and Integrations
+- [x] 5.4 Advanced (nothing to change, looked at)
+- [x] 5.5 General
+- [x] 5.6 First-run setup
+- [x] 5.7 Vocabulary, instructions, Record Voice & Text
+- [x] 5.8 The checks raised to 20 marks and 5 branches
+- [x] 5.9 The five old themes are the same as in 3.4; Auto Paper draws 66 pictures and ends with 0; both test targets pass
+- [x] 5.10 Commit
 
 **6. The overlay and the picture modes**
 - [ ] 6.1 Patch 6 applied, build and tests pass
@@ -2224,6 +2224,17 @@ same modifiers, which `linesStructureFailures()` reads; they are looked at on th
 - **5.9** The gate, then 4.2 again into `$R/5-<theme>`. And `windows autopaper` into `$R/5-autopaper`: **66 pictures,
   exit 0.** A piece that is drawn past the window's edge is reported only there.
 - **5.10** `feat(ui): every tab, setup and small window on one edge in lines`
+
+**Differed:** the patch applied as written. Two numbers were added to it, both read only in a theme of lines:
+
+- 5.5, `OWSign` in a row has a place 17 pt high, as its line of text. The two engine rows are aligned by the top, and the
+  loudspeaker stood 1.7 pt above the middle of "Text to speech".
+- 5.6, 15 pt above and below the title of setup's pane, not the design's 20. With 20 the first pane, both permissions
+  missing, was 340 pt high in a place of 330 and scrolled by 10 pt, which it does in no theme of cards. The window stays 520 x 499.
+
+**Differed:** 5.3, the circles stand in the middle of the agent's two lines, not level with its name. The table and the design ("top-aligned
+as today") took today's row for one aligned by the top; it is centred, in setup and in Advanced's two rows too, and the patch leaves that alone.
+Only hcGUI's circle, in the open Integrations, is on the first line, as today.
 
 ~~~~diff phase-5
 diff --git a/app/Sources/OpenWhisperer/ConfigManager.swift b/app/Sources/OpenWhisperer/ConfigManager.swift

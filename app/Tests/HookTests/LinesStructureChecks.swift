@@ -52,15 +52,15 @@ func linesStructureFailures() -> [String] {
         if hung != rows { failures.append("\(name): each .owMark(spacing:) needs a row with .owMarkedRow of the same spacing; marks \(hung), rows \(rows)") }
         if hung.count != count(#"\.owMark\("#, in: text) { failures.append("\(name): write .owMark(width: 14, spacing: 8), with plain numbers: this check reads them") }
     }
-    if marks < 4 { failures.append("only \(marks) marks found: the check of the margin reads nothing") }
+    if marks < 20 { failures.append("only \(marks) marks found: the check of the margin reads nothing") }
 
     // Numbers, never another view: a branch around a tab would throw away what is typed in it.
     if captures(#"(\bif\b|\bswitch\b)"#, in: code("OWLines.swift")).isEmpty == false || code("OWLines.swift").isEmpty {
         failures.append("OWLines' modifiers must choose by a value and hold no branch: SwiftUI makes a new view for each side of one")
     }
     // A branch elsewhere is counted, so that a new one is looked at: two faces in OWBackdrop, the bar in a
-    // card's header, and the port's field, whose text is kept above it.
-    let known = 4
+    // card's header, the port's field, whose text is kept above it, and the Copy button of the instructions.
+    let known = 5
     let branches = sources.reduce(0) { $0 + count(#"\bif !?(?:(?:ThemeManager\.)?drawsLines|lines)\b(?!\.)"#, in: oneSpaced($1.code)) }
     if branches != known { failures.append("\(branches) branches ask how the windows are drawn, not \(known): choose a number or a colour instead, or make sure that nothing is typed or open inside, and count it here") }
     // The face of a closed list, once: three copies of it drifted before.

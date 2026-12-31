@@ -72,11 +72,13 @@ struct AgentsTab: View {
                             Image(systemName: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                                 .font(.system(size: 10))
                                 .foregroundColor(result.ok ? OWColor.live : OWColor.danger)
+                                .owMark(spacing: 6)
                             Text(result.message)
                                 .font(OWFont.body(11))
                                 .foregroundColor(OWColor.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        .owMarkedRow(spacing: 6)
                         // The post-connect step is a hard blocker, so it stays on screen
                         // instead of living in a tooltip.
                         if let step = result.step {
@@ -104,7 +106,7 @@ struct AgentsTab: View {
             Image(systemName: isConnected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 10))
                 .foregroundColor(isConnected ? OWColor.live : OWColor.inkFaint)
-                .frame(width: 14)
+                .owMark(width: 14, spacing: 8)
 
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
@@ -147,6 +149,7 @@ struct AgentsTab: View {
                     .accessibilityLabel("Disconnect \(platform.label)")
             }
         }
+        .owMarkedRow(spacing: 8)
     }
 
     /// Re-read on every appear: the voice is chosen on another tab, and changing it can

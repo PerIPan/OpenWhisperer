@@ -57,6 +57,9 @@ struct OWSign: View {
             // it stands alone in the margin: the size of the text beside it, and the ink of a title.
             .font(.system(size: lines ? 13 : 10, weight: lines ? .regular : .semibold))
             .foregroundColor(!lines ? OWColor.accentDeep : (inRow ? OWColor.inkSoft : OWColor.ink))
+            // Its row is aligned by the top, and symbols differ in height: a place as high as the line of
+            // text beside it (17 pt) puts each in the middle of that line.
+            .frame(height: lines && inRow ? 17 : nil)
     }
 }
 

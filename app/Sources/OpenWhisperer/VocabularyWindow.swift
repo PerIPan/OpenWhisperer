@@ -54,6 +54,8 @@ private struct VocabularyEditorView: View {
     @State private var text: String = (try? String(contentsOf: Paths.sttVocabulary, encoding: .utf8)) ?? ""
 
     var body: some View {
+        let lines = ThemeManager.drawsLines
+        let shape = RoundedRectangle(cornerRadius: lines ? OWLines.corner : 6)
         VStack(alignment: .leading, spacing: 10) {
             Text("One term per line. Transcripts are fuzzy-corrected against these. Handy for names, jargon, and product names the model mishears.")
                 .font(OWFont.caption())
@@ -63,7 +65,10 @@ private struct VocabularyEditorView: View {
             TextEditor(text: $text)
                 .font(.body.monospaced())
                 .frame(minHeight: 220)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                // The system's white or grey ground, or the flat page in a theme of lines.
+                .scrollContentBackground(lines ? .hidden : .automatic)
+                .background(shape.fill(lines ? OWColor.pickerBg : .clear))
+                .overlay(shape.stroke(lines ? AnyShapeStyle(OWColor.checkboxBorder) : AnyShapeStyle(.quaternary)))
                 .onChange(of: text) { _, newValue in save(newValue) }
         }
         .padding(16)

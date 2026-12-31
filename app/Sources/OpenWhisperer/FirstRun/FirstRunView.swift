@@ -55,10 +55,12 @@ struct FirstRunView: View {
     private static let margin: CGFloat = 16
 
     private var page: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let lines = ThemeManager.drawsLines
+        let past = lines ? 0 : Self.margin
+        return VStack(alignment: .leading, spacing: lines ? 0 : 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(selection.pane.title)
-                    .font(OWFont.body(15).weight(.semibold))
+                    .font(lines ? OWFont.title(15) : OWFont.body(15).weight(.semibold))
                     .foregroundColor(OWColor.ink)
                 Text(selection.pane.subtitle)
                     .font(OWFont.caption(11))
@@ -66,30 +68,35 @@ struct FirstRunView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // 15 above and below, not a section's 20: with 20 the first pane, both permissions missing, is
+            // 10 pt higher than its place and scrolls.
+            .padding(lines ? EdgeInsets(top: 15, leading: OWLines.textEdge, bottom: 15, trailing: OWLines.trailing) : EdgeInsets())
             // Not on a card, so on glass it needs a plate: from the header down to just
             // below it and as wide as the window. It takes no room. Its lower edge gets the line
-            // the other plates have.
+            // the other plates have. In a theme of lines there is no margin around it to cover.
             .background {
                 OWColor.plate
                     .overlay(alignment: .bottom) {
                         if ThemeManager.surfaces.isGlass { OWColor.line.frame(height: 1) }
                     }
-                    .padding(.horizontal, -Self.margin).padding(.top, -Self.margin).padding(.bottom, -6)
+                    .padding(.horizontal, -past).padding(.top, -past).padding(.bottom, lines ? 0 : -6)
             }
             pane
         }
-        .padding(Self.margin)
+        .padding(lines ? 0 : Self.margin)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Chrome
 
     private var header: some View {
-        HStack(spacing: 8) {
+        let lines = ThemeManager.drawsLines
+        let step = lines ? OWColor.accentDeep : OWColor.accent
+        return HStack(spacing: 8) {
             ForEach(FirstRunPane.allCases, id: \.self) { p in
                 Circle()
-                    .fill(p == selection.pane ? OWColor.accent
-                          : (p.rawValue < selection.pane.rawValue ? OWColor.accent.opacity(0.35)
+                    .fill(p == selection.pane ? step
+                          : (p.rawValue < selection.pane.rawValue ? step.opacity(lines ? 0.6 : 0.35)
                                                                   : OWColor.inkFaint.opacity(0.3)))
                     .frame(width: 7, height: 7)
             }
@@ -106,8 +113,7 @@ struct FirstRunView: View {
                 .foregroundColor(OWColor.inkSoft)
                 .help("Close setup. Everything here is also in Settings, and you can reopen this from the menu bar.")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .owChrome(vertical: 10)
     }
 
     @ViewBuilder
@@ -137,37 +143,40 @@ struct FirstRunView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.system(size: 10)).foregroundColor(OWColor.danger)
-                        .frame(width: 14)
+                        .owMark(width: 14, spacing: 8)
                     Text(problem.text).font(OWFont.caption(11)).foregroundColor(OWColor.ink)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                     Button("Try Again") { retry(problem.retry) }
                         .buttonStyle(OWRowButtonStyle())
                 }
+                .owMarkedRow(spacing: 8)
             }
             ForEach(Array(models.working.enumerated()), id: \.offset) { _, line in
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).scaleEffect(0.6).frame(width: 14, height: 14)
+                        .owMark(width: 14, spacing: 8)
                     Text(line).font(OWFont.caption(11)).foregroundColor(OWColor.inkSoft)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                .owMarkedRow(spacing: 8)
             }
             if models.isReady {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 10)).foregroundColor(OWColor.live)
-                        .frame(width: 14)
+                        .owMark(width: 14, spacing: 8)
                     Text("Speech and voice models ready.")
                         .font(OWFont.caption(11)).foregroundColor(OWColor.inkSoft)
                 }
+                .owMarkedRow(spacing: 8)
             }
         }
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
         // The window grows for more lines. Without this the strip gave way instead: the usual two
         // download lines fitted, several failures at once were drawn over the footer and the pane.
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 6)
+        .owChrome(vertical: 6)
     }
 
     private func retry(_ what: SetupModels.Retry) {
@@ -185,7 +194,7 @@ struct FirstRunView: View {
                     if let p = selection.pane.previous { selection.pane = p }
                 }
                 .buttonStyle(OWRowButtonStyle())
-                .frame(width: 90)
+                .frame(width: 90, alignment: ThemeManager.drawsLines ? .leading : .center)
             }
             Spacer()
             Button(selection.pane.isLast ? "Done" : "Next") {
@@ -196,9 +205,8 @@ struct FirstRunView: View {
                 }
             }
             .buttonStyle(OWPrimaryButtonStyle())
-            .frame(width: 110)
+            .frame(width: 110, alignment: ThemeManager.drawsLines ? .trailing : .center)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .owChrome(vertical: 10)
     }
 }

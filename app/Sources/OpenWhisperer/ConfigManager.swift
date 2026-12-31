@@ -508,7 +508,7 @@ struct InstructionView: View {
             }
 
             HStack {
-                Button(action: {
+                let copy = Button(action: {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(instructions, forType: .string)
                     copied = true
@@ -517,6 +517,7 @@ struct InstructionView: View {
                     Label(copied ? "Copied!" : "Copy to Clipboard", systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(OWFont.body(11))
                 }
+                if ThemeManager.drawsLines { copy.buttonStyle(OWRowButtonStyle()) } else { copy }
                 Spacer()
             }
         }
