@@ -52,7 +52,12 @@ func connectPressFailures() -> [String] {
     if click.contains("clickCount") {
         failures.append("OWClick must go by time and place: macOS counts a click from 1 again when the pointer moved 2 pt")
     }
-    for part in ["event.type == .leftMouseUp, event.timestamp != seen else { return false }", "seen = time", "time - taken.time < NSEvent.doubleClickInterval + 0.2,",
+    // First, and before the refusal: an event that is refused counts as looked at too.
+    let first = "guard let event = NSApp.currentEvent, event.type == .leftMouseUp, event.timestamp != seen else { return false } let time = event.timestamp, place = event.locationInWindow seen = time if let taken,"
+    if !click.hasPrefix(" " + first) {
+        failures.append("OWClick.isRepeated() must begin with \"\(first)\"")
+    }
+    for part in ["time - taken.time < NSEvent.doubleClickInterval + 0.2,",
                  "hypot(place.x - taken.place.x, place.y - taken.place.y) < 10 { return true }", "taken = (time, place)"] where !click.contains(part) {
         failures.append("OWClick.isRepeated() must hold \"\(part)\"")
     }
