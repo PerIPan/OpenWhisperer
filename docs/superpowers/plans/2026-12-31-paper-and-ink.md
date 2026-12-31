@@ -77,10 +77,10 @@ what was changed and why.
 - [x] 6.4 Commit
 
 **7. Documents**
-- [ ] 7.1 Patch 7 applied (AGENTS.md, README)
-- [ ] 7.2 The README's seven pictures drawn again
-- [ ] 7.3 HookTests pass (they read the README)
-- [ ] 7.4 Commit
+- [x] 7.1 Patch 7 applied (AGENTS.md, README)
+- [x] 7.2 The README's seven pictures drawn again
+- [x] 7.3 HookTests pass (they read the README)
+- [x] 7.4 Commit
 
 **8. Four themes leave (one commit that can be dropped)**
 - [ ] 8.1 Patch 8 applied, build and both test targets pass
@@ -2867,6 +2867,16 @@ index eaecb16..be9f98d 100755
 - **7.3** The gate, and `windows autopaper` into `$R/7-autopaper` once more: 66 pictures, exit 0.
 - **7.4** `docs: the themes of lines, the fonts, and new pictures`
 
+**Differed:** 7.1, the patch applied as written, and these sentences of AGENTS.md were then changed to what was built. The README's are the patch's.
+
+- The themes of lines: which controls have an edge and that a checkbox stands on the text's edge; that a few places in tabs and small
+  windows ask `drawsLines` too; 15 pt around the title of a setup pane; and, new, whose the symbols are and where >| stands.
+- The fonts: the heights measured in the pictures in place of "a few points longer"; which three windows keep the system's monospaced text;
+  that an app's name in App Focus is not measured.
+- The screenshots: the order from 6.3. "Don't undo": why the titlebar is a transparent one while the window stays solid.
+- The link's sentence said "the solid themes" and then named another colour for three of them. Now "the other solid themes", in the patch of
+  phase 8 too, where the line is context. Tried: 8 applies.
+
 ~~~~diff phase-7
 diff --git a/AGENTS.md b/AGENTS.md
 index 3bea541..f7c1004 100644
@@ -3038,7 +3048,7 @@ index f7c1004..70aec02 100644
 -- **Contrast is unit-tested.** `OWThemeChecks` holds every text pair to 4.5:1 in every theme; Cream's `accentDeep` is `0x836334` for it. In the glass themes the edge of a checkbox is held at 3:1 too, and in the themes of lines, where the strip with the tabs has pairs of its own.
 +- **Contrast is unit-tested.** `OWThemeChecks` holds every text pair to 4.5:1 in every theme. In the glass themes the edge of a checkbox is held at 3:1 too, and in the themes of lines, where the strip with the tabs has pairs of its own.
  - **`--render-windows` and `--render-screenshots` work in an empty home folder of their own** (`SnapshotHome.enter`, before anything else, the only caller of `Paths.useStandIn`; removed at the end), with a recorder that never asks (`skipPermissionCheck`), no Accessibility watch, and a server and models that are only said to run (`ServerManager.stage`). A tab that opens is not passive: it asks for the microphone, stores what it has just read, and fetches a chosen voice's model. `pictureModeFailures()` (HookTests) holds each of these for both, that all three modes draw at two pixels per point, that `scripts/screenshots.sh` refuses the settings folder, that every Settings tab is in the screenshots, and that every titled window the app makes is drawn by `--render-windows`: a new window gets a `make()` that `show` uses too, and a scene.
- - **A link takes `.foregroundColor(OWColor.link)`.** The ink colour that `.owWindowBackdrop()` sets for labels without a colour reaches `.buttonStyle(.link)` too, and "Check now" looked like plain text (found in the pictures). It is the system's blue in the solid themes, `accentDeep`, which the contrast checks cover, in a glass theme, and the ink colour in a theme of lines, where a line under it says that it is a link.
+ - **A link takes `.foregroundColor(OWColor.link)`.** The ink colour that `.owWindowBackdrop()` sets for labels without a colour reaches `.buttonStyle(.link)` too, and "Check now" looked like plain text (found in the pictures). It is the system's blue in the other solid themes, `accentDeep`, which the contrast checks cover, in a glass theme, and ink in a theme of lines, where a line under it says that it is a link.
  - **First-run setup's download strip keeps its height** (`.fixedSize` in `FirstRunView`), and the window grows with it. Through 2.2.0 several failures at once were drawn over the footer; the usual two download lines fitted.
 diff --git a/README.md b/README.md
 index 834b7a6..407ac0d 100644
