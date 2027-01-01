@@ -9,13 +9,14 @@ The source is not in this repository. Download it once, into a folder of its own
   https://github.com/google/fonts/blob/main/ofl/fraunces/Fraunces%5BSOFT%2CWONK%2Copsz%2Cwght%5D.ttf
   ("Version 1.000;[b76b70a41]", 360,440 bytes; its sha256 is SOURCE_SHA256 below, and any other file is refused)
 
-  uv run --with fonttools==4.69.1 --with skia-pathops==0.9.2 python -I scripts/fraunces-cut/make.py <source.ttf> 500 Medium
+  uv run --with fonttools==4.69.1 --with skia-pathops==0.9.2 python -I scripts/fraunces-cut/make.py <source.ttf> 400 Regular
 
-With those two versions the Medium cut comes out the same file each time (1 Jan 2027):
-sha256 c75d8b8ee7bfb7cdd1b880bda70e077be7f78e327c8a5aec2898777d2db35e09.
+With those two versions the Regular cut comes out the same file each time (1 Jan 2027):
+sha256 89d3d14b9ef516292606d0ec97db2719af8a8e873a5332b512830f48e260807a
+(Medium, weight 500, which the app had for a few hours: c75d8b8ee7bfb7cdd1b880bda70e077be7f78e327c8a5aec2898777d2db35e09).
 
 Then set `OWFont.serifFace` in app/Sources/OpenWhisperer/Theme.swift to the family the script prints
-("Fraunces Medium"), run HookTests (`bundledFontFailures()` holds the name against the file) and draw
+("Fraunces Regular"), run HookTests (`bundledFontFailures()` holds the name against the file) and draw
 the windows and the README's pictures again: every heading changes.
 """
 from __future__ import annotations
@@ -77,6 +78,6 @@ def make(source: Path, weight: int, style: str, target: Path = TARGET) -> str:
 
 if __name__ == "__main__":
     if len(sys.argv) != 4 or not sys.argv[2].isdigit():
-        raise SystemExit("usage: make.py <Fraunces variable source .ttf> <weight, as 500> <style name, as Medium>")
+        raise SystemExit("usage: make.py <Fraunces variable source .ttf> <weight, as 400> <style name, as Regular>")
     family = make(Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3])
     print(f'{TARGET}: "{family}", weight {sys.argv[2]}. Now set OWFont.serifFace to "{family}".')

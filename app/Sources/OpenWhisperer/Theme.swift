@@ -140,7 +140,7 @@ enum OWFont {
     /// The families as `NSFont` and `Font.custom` know them. A name that is not found is not reported by
     /// SwiftUI, which draws in the system's font instead: the picture modes ask (`missingNote`).
     static let sans = "Hanken Grotesk"
-    static let serifFace = "Fraunces Medium"
+    static let serifFace = "Fraunces Regular"
     static var missingNote: String? {
         let missing = [sans, serifFace].filter { NSFont(name: $0, size: 12) == nil }
         return missing.isEmpty ? nil : "the font \(missing.joined(separator: " and ")) is not there: run it from the app's bundle, or the name in OWFont is wrong"
@@ -155,8 +155,9 @@ enum OWFont {
     private static func scaled(_ size: CGFloat) -> CGFloat { (size * scale).rounded() }
 
     /// Titles, in the brand's serif. The bundled cut is one static face, so the weight is in the file and
-    /// no `.weight()` changes it. Medium since 1 Jan 2027 (SemiBold through 2.3.1: the owner found the
-    /// headers "very bold, taking all focus"). Another weight: `scripts/fraunces-cut/make.py`.
+    /// no `.weight()` changes it. Regular since 1 Jan 2027 (SemiBold through 2.3.1: the owner found the
+    /// headers "very bold, taking all focus", saw Medium and Regular side by side, and took Regular).
+    /// Another weight: `scripts/fraunces-cut/make.py`.
     static func title(_ size: CGFloat = 15) -> Font { .custom(serifFace, size: scaled(size)) }
     static func serif(_ size: CGFloat = 15) -> Font { .custom(serifFace, size: scaled(size)) }
     /// Everything else that is read.
