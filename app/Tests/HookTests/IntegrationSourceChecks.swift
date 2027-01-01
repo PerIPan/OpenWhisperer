@@ -102,6 +102,27 @@ func integrationSourceFailures() -> [String] {
     where !readme[start.lowerBound..<end.lowerBound].contains(sentence) {
         failures.append("README.md must say of hcGUI word for word what the app says, where it describes Integrations: \"\(sentence)\"")
     }
+
+    // The README's own two sentences there. With Auto-Submit or in Hands-Free hcGUI reads only a prompt sent
+    // exactly as dictated. And Disconnect removes a file: a Pi that runs has loaded it already.
+    for sentence in ["After a changed prompt both can speak, unless **Speak** is set to Only when I dictate, Auto-Submit is on, or the mode is Hands-Free.",
+                     "After **Disconnect** a Pi that already runs keeps Open Whisperer's extension until `/reload` or its next start."]
+    where !readme[start.lowerBound..<end.lowerBound].contains(sentence) {
+        failures.append("README.md must say where it describes Integrations: \"\(sentence)\"")
+    }
+
+    // What both say of a prompt sent while Pi works is true as long as our extension hears one event of Pi's.
+    let pi = (try? String(contentsOf: Hook.repoRoot.appendingPathComponent("pi/openwhisperer.ts"), encoding: .utf8)) ?? ""
+    let events = captures(#"\bpi\.on\(\s*["'](\w+)["']"#, in: pi).map { $0[0] }
+    if events != ["before_agent_start"] {
+        failures.append("pi/openwhisperer.ts hears \(events), not before_agent_start alone: see whether a prompt sent while Pi works is still missed, "
+                        + "and change Integration.limit, README.md (Integrations, Troubleshooting) and AGENTS.md with it")
+    }
+    // Whoever hears nothing looks there, and may have no hcGUI.
+    let silent = readme.range(of: "**No audio after response:**").map { readme[$0.upperBound...] } ?? ""
+    if !silent.prefix(upTo: silent.range(of: "\n\n")?.lowerBound ?? silent.endIndex).contains("Open Whisperer does not see a prompt that is sent while Pi works") {
+        failures.append("README.md must say under \"No audio after response\" that a prompt sent while Pi works is not seen")
+    }
     return failures
 }
 

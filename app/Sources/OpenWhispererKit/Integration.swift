@@ -27,18 +27,25 @@ public enum Integration: CaseIterable, Sendable {
 
     public var withOpenWhisperer: String {
         switch self {
-        case .hcGUI: return "With its voice on, one line of Claude Code's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent."
+        case .hcGUI: return "With its voice on, one line of Claude Code's or Pi's answer to a dictated prompt is spoken by Open Whisperer; a voice can be chosen for each agent. Pi's answers need hcGUI 1.4.1 or newer and its extension in Pi."
         }
     }
 
-    /// Which answers it does not speak. The hook of a connected Claude Code claims the dictation, so
-    /// its `speak` call is what is heard and hcGUI stays silent (hcGUI's README says the same). It
-    /// claims only the exact words: after any change the note in `voice_turns` stays, and hcGUI, with
-    /// its hooks there, takes it. "Let", not "make": with Auto-Submit it goes by the exact words too.
-    /// "On request" is its key p ("Read aloud"): the last answer to any prompt, a claimed one included.
+    /// Which answers it does not speak. The hook of a connected Claude Code claims the dictation, and so
+    /// does the extension of a connected Pi, so its `speak` call is what is heard and hcGUI stays silent
+    /// (hcGUI's README says the same). It claims only the exact words: after any change the note in
+    /// `voice_turns` stays, and hcGUI, with its hooks or its extension there, takes it. "Let", not "make":
+    /// with Auto-Submit it goes by the exact words too. "On request" is its key p ("Read aloud"): the last
+    /// answer to any prompt, a claimed one included.
+    /// Pi has one case more. A prompt sent while Pi works is put into the run under way, and Pi (1.12.0)
+    /// sends no `before_agent_start` for it, the one event our extension hears: nothing is claimed and no
+    /// `speak` is asked for. "Let", and no promise: without its own extension in Pi hcGUI does not read
+    /// such an answer either, and a model can still call `speak` for it by an earlier turn's request.
+    /// "It" and "a connected one" are a Claude Code or a Pi: hcGUI speaks for no other agent of that tab.
+    /// Tried on 1 Jan 2027 with both extensions' own files and a scripted model (AGENTS.md, "Integrations").
     public var limit: String {
         switch self {
-        case .hcGUI: return "A Claude Code on this Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on this Mac. Those hooks also let hcGUI read a connected Claude Code aloud: on request, and when a dictated prompt was not sent exactly as dictated."
+        case .hcGUI: return "A Claude Code or a Pi on this Mac that is connected above is read aloud by Open Whisperer itself, in the voice of Settings → Voice, not by hcGUI. Disconnect leaves it to hcGUI, which then needs its own two hooks on this Mac, or for a Pi its own extension. Those also let hcGUI read a connected one aloud: on request, when a dictated prompt was sent while Pi worked (Open Whisperer does not see such a prompt), and when a dictated prompt was not sent exactly as dictated."
         }
     }
 

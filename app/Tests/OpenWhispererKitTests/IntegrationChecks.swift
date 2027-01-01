@@ -88,20 +88,31 @@ func integrationFailures() -> [String] {
     check("the names sent differ", Set(Integration.allCases.map { $0.product.lowercased() }).count == Integration.allCases.count)
     check("hcGUI's page", Integration.hcGUI.page.absoluteString == "https://github.com/PerIPan/herdr-core-GUI")
 
-    // What is said of hcGUI is what its source does (read 26 Dec 2026). Its voice speaks one line, not
-    // the answer, and only for Claude Code. With its voice off it still calls when a person has it read
-    // an answer aloud or opens its list of voices, so it does not call "only" while its voice is on.
+    // What is said of hcGUI is what its source does (read 26 Dec 2026, and 1.4.1 on 1 Jan 2027). Its voice
+    // speaks one line, not the answer, for Claude Code and, from 1.4.1 and with its extension in Pi, for Pi.
+    // With its voice off it still calls when a person has it read an answer aloud or opens its list of
+    // voices, so it does not call "only" while its voice is on.
     let does = Integration.hcGUI.withOpenWhisperer
     check("hcGUI's line says that one line is spoken", does.contains("one line of ") && !does.contains("read aloud"))
-    check("hcGUI's line names the one agent it speaks for", does.contains("Claude Code's answer to a dictated prompt"))
+    check("hcGUI's line names the two agents it speaks for, and no other", does.contains("Claude Code's or Pi's answer to a dictated prompt")
+          && !does.contains("Codex") && !does.contains("Antigravity"))
+    check("hcGUI's line says what Pi's answers need", does.contains("Pi's answers need hcGUI 1.4.1 or newer and its extension in Pi."))
     let limit = Integration.hcGUI.limit
-    check("hcGUI's limit names the Claude Code it does not speak for, whose voice is heard, and the way out",
-          limit.contains("A Claude Code on this Mac that is connected above") && limit.contains("not by hcGUI")
-          && limit.contains("in the voice of Settings → Voice") && limit.contains("Disconnect leaves it to hcGUI"))
-    // Its key p reads the last answer to any prompt. And the hook claims a prompt only when it is exactly
-    // the dictated words: hcGUI can take the rest.
-    check("hcGUI's limit names both exceptions, with hcGUI's hooks there too: on request, and a dictated prompt that was changed",
-          limit.contains("Those hooks also let hcGUI read a connected Claude Code aloud: on request, and when a dictated prompt was not sent exactly as dictated."))
+    check("hcGUI's limit names the agents it does not speak for, and no other, whose voice is heard, and the way out",
+          limit.contains("A Claude Code or a Pi on this Mac that is connected above") && limit.contains("not by hcGUI")
+          && limit.contains("in the voice of Settings → Voice") && limit.contains("Disconnect leaves it to hcGUI")
+          && limit.contains("its own two hooks on this Mac, or for a Pi its own extension")
+          && !limit.contains("Codex") && !limit.contains("Antigravity") && !limit.contains("an agent"))
+    // Three cases in which hcGUI can read a connected one, with its hooks or its extension there. Its key p
+    // reads the last answer to any prompt. Our extension hears nothing of a prompt sent while Pi works. And
+    // the hook, or our extension, claims a prompt only when it is exactly the dictated words.
+    check("hcGUI's limit names its three cases: on request, a prompt sent while Pi worked, and one that was changed",
+          limit.hasSuffix("Those also let hcGUI read a connected one aloud: on request, when a dictated prompt was sent while Pi worked (Open Whisperer does not see such a prompt), and when a dictated prompt was not sent exactly as dictated."))
+    // "Let", and no promise: without its own extension in Pi hcGUI does not read such a prompt's answer, and
+    // a model can still call `speak` by an earlier request.
+    for word in ["never", "always", "only hcgui", "nobody"] where limit.lowercased().contains(word) {
+        failures.append("Integration: hcGUI's limit promises more than was seen: \"\(word)\"")
+    }
     let when = Integration.hcGUI.whenItCalls
     check("hcGUI calls while its voice is on, and not only then",
           when.contains("once a second while its voice is on") && !when.contains("only"))
